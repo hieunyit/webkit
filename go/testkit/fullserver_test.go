@@ -21,7 +21,7 @@ import (
 // startFullServer runs the whole server (migrations, default core + inventory, standard middleware, `serve`) on a
 // free localhost port against WEBKIT_TEST_DB (skipping when unset) and returns its base URL and the app.
 // tracer (optional) is attached to the pool. The server stops when the test ends.
-func startFullServer(t *testing.T, tracer pgx.QueryTracer) (string, *webkit.App) {
+func startFullServer(t testing.TB, tracer pgx.QueryTracer) (string, *webkit.App) {
 	t.Helper()
 	dsn := os.Getenv("WEBKIT_TEST_DB")
 	if dsn == "" {
@@ -80,7 +80,7 @@ func startFullServer(t *testing.T, tracer pgx.QueryTracer) (string, *webkit.App)
 			t.Fatalf("server stopped: %v", err)
 		default:
 		}
-		if i > 100 {
+		if i > 600 { // a minute: an empty database is migrated first, and the write benchmark runs on loaded machines
 			t.Fatal("server did not start")
 		}
 		time.Sleep(100 * time.Millisecond)

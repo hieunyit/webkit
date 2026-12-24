@@ -1,0 +1,66 @@
+goos: linux
+goarch: amd64
+pkg: github.com/hieunyit/webkit/go/testkit
+cpu: Intel(R) Xeon(R) CPU E5-2696 v4 @ 2.20GHz
+BenchmarkPRF09_AuditedWrite/chain=off/writers=1-2         	     200	  12978832 ns/op	         8.000 sql/op	        77.05 writes/s	   53957 B/op	     756 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=1-2         	     200	  13867124 ns/op	         8.000 sql/op	        72.11 writes/s	   53964 B/op	     756 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=1-2         	     200	  12399049 ns/op	         8.000 sql/op	        80.65 writes/s	   53945 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=1-2         	     200	  13282009 ns/op	         8.000 sql/op	        75.29 writes/s	   53924 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=1-2         	     200	  13771308 ns/op	         8.000 sql/op	        72.61 writes/s	   53897 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=1-2         	     200	  13394463 ns/op	         8.000 sql/op	        74.66 writes/s	   55468 B/op	     768 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=1-2         	     200	  14803496 ns/op	         8.000 sql/op	        67.55 writes/s	   53938 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=1-2         	     200	  14111115 ns/op	         8.000 sql/op	        70.87 writes/s	   53966 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=1-2         	     200	  14419130 ns/op	         8.000 sql/op	        69.35 writes/s	   53948 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=1-2         	     200	  14798850 ns/op	         8.000 sql/op	        67.57 writes/s	   53940 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=4-2         	     200	   5069670 ns/op	         8.000 sql/op	       197.3 writes/s	   54170 B/op	     758 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=4-2         	     200	   5390867 ns/op	         8.000 sql/op	       185.5 writes/s	   54045 B/op	     756 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=4-2         	     200	   5434617 ns/op	         8.000 sql/op	       184.0 writes/s	   53915 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=4-2         	     200	   5229310 ns/op	         8.000 sql/op	       191.2 writes/s	   53915 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=4-2         	     200	   5518970 ns/op	         8.000 sql/op	       181.2 writes/s	   53914 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=4-2         	     200	   6559313 ns/op	         8.000 sql/op	       152.5 writes/s	   53951 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=4-2         	     200	   5300086 ns/op	         8.000 sql/op	       188.7 writes/s	   53921 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=4-2         	     200	   6788182 ns/op	         8.000 sql/op	       147.3 writes/s	   53931 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=4-2         	     200	   6482470 ns/op	         8.000 sql/op	       154.3 writes/s	   53941 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=4-2         	     200	   7600612 ns/op	         8.000 sql/op	       131.6 writes/s	   53923 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=10-2        	     200	   3984709 ns/op	         8.000 sql/op	       251.0 writes/s	   55846 B/op	     764 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=10-2        	     200	   4547382 ns/op	         8.000 sql/op	       219.9 writes/s	   53915 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=10-2        	     200	   4360755 ns/op	         8.000 sql/op	       229.3 writes/s	   53866 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=10-2        	     200	   4202584 ns/op	         8.000 sql/op	       237.9 writes/s	   54003 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=10-2        	     200	   4777309 ns/op	         8.000 sql/op	       209.3 writes/s	   54078 B/op	     759 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=10-2        	     200	   4768145 ns/op	         8.000 sql/op	       209.7 writes/s	   54041 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=10-2        	     200	   4235154 ns/op	         8.000 sql/op	       236.1 writes/s	   53785 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=10-2        	     200	   4237392 ns/op	         8.000 sql/op	       236.0 writes/s	   54051 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=10-2        	     200	   4195761 ns/op	         8.000 sql/op	       238.3 writes/s	   53826 B/op	     755 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=off/writers=10-2        	     200	   4888830 ns/op	         8.000 sql/op	       204.5 writes/s	   54075 B/op	     756 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=1-2          	     200	  17993712 ns/op	         8.000 sql/op	        55.57 writes/s	   55646 B/op	     773 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=1-2          	     200	  17403364 ns/op	         8.000 sql/op	        57.46 writes/s	   55690 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=1-2          	     200	  15939371 ns/op	         8.000 sql/op	        62.74 writes/s	   55695 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=1-2          	     200	  17284046 ns/op	         8.000 sql/op	        57.86 writes/s	   55691 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=1-2          	     200	  18925356 ns/op	         8.000 sql/op	        52.84 writes/s	   55890 B/op	     775 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=1-2          	     200	  19197661 ns/op	         8.000 sql/op	        52.09 writes/s	   55698 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=1-2          	     200	  16060787 ns/op	         8.000 sql/op	        62.26 writes/s	   55710 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=1-2          	     200	  18964455 ns/op	         8.000 sql/op	        52.73 writes/s	   55666 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=1-2          	     200	  15292777 ns/op	         8.000 sql/op	        65.39 writes/s	   55958 B/op	     778 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=1-2          	     200	  14296428 ns/op	         8.000 sql/op	        69.95 writes/s	   55695 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=4-2          	     200	   5994110 ns/op	         8.000 sql/op	       166.8 writes/s	   55877 B/op	     776 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=4-2          	     200	   6774814 ns/op	         8.000 sql/op	       147.6 writes/s	   55691 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=4-2          	     200	   7287307 ns/op	         8.000 sql/op	       137.2 writes/s	   55691 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=4-2          	     200	   6354224 ns/op	         8.000 sql/op	       157.4 writes/s	   55728 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=4-2          	     200	   6272060 ns/op	         8.000 sql/op	       159.4 writes/s	   55670 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=4-2          	     200	   5219110 ns/op	         8.000 sql/op	       191.6 writes/s	   55664 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=4-2          	     200	   3963206 ns/op	         8.000 sql/op	       252.3 writes/s	   55660 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=4-2          	     200	   4773451 ns/op	         8.000 sql/op	       209.5 writes/s	   55731 B/op	     775 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=4-2          	     200	   6445192 ns/op	         8.000 sql/op	       155.2 writes/s	   55688 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=4-2          	     200	   5014997 ns/op	         8.000 sql/op	       199.4 writes/s	   55690 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=10-2         	     200	   5901847 ns/op	         8.000 sql/op	       169.4 writes/s	   57914 B/op	     784 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=10-2         	     200	   5950111 ns/op	         8.000 sql/op	       168.1 writes/s	   55820 B/op	     775 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=10-2         	     200	   5853643 ns/op	         8.000 sql/op	       170.8 writes/s	   55607 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=10-2         	     200	   5367293 ns/op	         8.000 sql/op	       186.3 writes/s	   55743 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=10-2         	     200	   6281578 ns/op	         8.000 sql/op	       159.2 writes/s	   55670 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=10-2         	     200	   5029159 ns/op	         8.000 sql/op	       198.8 writes/s	   55702 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=10-2         	     200	   6079222 ns/op	         8.000 sql/op	       164.5 writes/s	   55668 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=10-2         	     200	   5785877 ns/op	         8.000 sql/op	       172.8 writes/s	   55729 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=10-2         	     200	   4675138 ns/op	         8.000 sql/op	       213.9 writes/s	   55614 B/op	     774 allocs/op
+BenchmarkPRF09_AuditedWrite/chain=on/writers=10-2         	     200	   5666147 ns/op	         8.000 sql/op	       176.5 writes/s	   55763 B/op	     774 allocs/op
+PASS
+ok  	github.com/hieunyit/webkit/go/testkit	119.816s
