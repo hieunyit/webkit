@@ -163,6 +163,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Fixed
 
+- Helm `config.observability.tracing.enabled`/`endpoint` had no effect; they are now written to `webkit.yaml` as `observability.tracing` and `observability.otlp_endpoint`. The default `networkPolicy.egress.otel.port` is now 4318 (the app exports OTLP over HTTP only).
 - Helm alerts `WebkitSLOErrorBudgetFastBurn`/`SlowBurn` now fire on low-traffic services: the 5xx ratio is no longer divided by at least 1 request/s. The ratio alerts require `metrics.prometheusRule.thresholds.error5xxMinCount` (default 5) failed requests in their window.
 - `deploy/db-roles.sql` lets the app login switch to `webkit_privacy` (without inheriting it), so the audit anonymisation job works when `WEBKIT_DB_PRIVACY_URL` is unset. Existing databases: run `GRANT webkit_privacy TO webkit_login WITH INHERIT FALSE, SET TRUE;`.
 - Stored data that cannot be read is no longer ignored (CQ-04). A session with unreadable pending data is treated as invalid; confirming an SSO link with an unreadable pending record returns `invalid_state_transition`; an unreadable setting is shown as the value in force (the secure side for the session and password policies, the default otherwise) and user preferences as defaults, logged and counted (`op="stored.decode"`). An IdP groups claim that is not a list of strings now grants no group.
@@ -305,6 +306,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Migration notes
 
+- Helm: if your values already set `config.observability.tracing.enabled: true`, the upgrade starts exporting traces. Use an OTLP/HTTP endpoint and open `networkPolicy.egress.otel`; a port you set there explicitly (for example 4317) is kept.
 - `202612290702` chỉ thay thân `core.plugin_approved_list`; `202612290703` chạy `ALTER TABLE core.machine_tx_proofs SET UNLOGGED`: bảng nhỏ nên viết lại tức thì, nhưng cần khoá ACCESS EXCLUSIVE; thời gian chờ khoá bị chặn bởi `db.migrate_lock_timeout` (mặc định 5s), sau một transaction dài trên bảng migration lỗi 55P03 và chạy lại được, không làm request máy xếp hàng. Đừng tắt timeout này khi chạy. Cả hai an toàn khi rolling deploy. Sau crash hoặc failover bảng proof rỗng: request máy đang chạy lúc đó bị từ chối, request sau bình thường.
 - Sau PgBouncer: nếu đã làm theo `docs/guides/pgbouncer.md` cũ, chạy `ALTER ROLE <app role> RESET plan_cache_mode;` để bỏ `force_custom_plan` trên role app.
 - Redis bắt buộc: trước khi nâng cấp, thêm `WEBKIT_REDIS_URL` vào Secret của app, sửa `networkPolicy.egress.redis` và cấp quyền cho tài khoản Redis (chi tiết ở mục Redis trong Breaking và `docs/guides/redis.md`).

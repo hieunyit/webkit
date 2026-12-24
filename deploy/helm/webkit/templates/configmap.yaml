@@ -11,7 +11,7 @@ metadata:
     {{- include "webkit.labels" . | nindent 4 }}
 data:
   webkit.yaml: |
-    {{- toYaml .Values.config | nindent 4 }}
+    {{- include "webkit.appConfig" . | nindent 4 }}
 {{- if .Values.migrate.enabled }}
 ---
 {{- /* Copy for the pre-install/pre-upgrade migrate Job, which runs before the release resources are created or updated.
@@ -29,5 +29,5 @@ metadata:
     "helm.sh/hook-delete-policy": before-hook-creation
 data:
   webkit.yaml: |
-    {{- toYaml .Values.config | nindent 4 }}
+    {{- include "webkit.appConfig" . | nindent 4 }}
 {{- end }}
