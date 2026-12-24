@@ -2,7 +2,7 @@
   "name": "@hieunyit/webkit-app",
   "version": "1.0.0",
   "description": "webkit admin app shell: routes, pages (IAM, RBAC, audit, system) and module registry",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/hieunyit/webkit.git",

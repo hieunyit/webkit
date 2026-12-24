@@ -25,7 +25,7 @@ Version và quan hệ giữa các sản phẩm: [COMPATIBILITY.md](COMPATIBILITY
    "publishConfig": { "registry": "https://npm.pkg.github.com", "access": "restricted" },
    "files": ["dist", "!dist/**/*.test.*", "src", "!src/**/*.test.*", "!src/**/*.stories.*", "!src/stories"]
    ```
-   Gói cũng có `description` và `license: "UNLICENSED"` (repo private, chưa có file LICENSE).
+   Gói cũng có `description` và `license: "MIT"` (file `LICENSE` ở gốc repo).
 
    `src` phải có trong gói:
    - `@hieunyit/webkit-ui` export `./styles.css` từ `src/styles/tokens.css`;

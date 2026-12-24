@@ -2,7 +2,7 @@
   "name": "@hieunyit/webkit-ui",
   "version": "1.0.0",
   "description": "webkit UI components (Radix + Tailwind), design tokens and form primitives",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/hieunyit/webkit.git",

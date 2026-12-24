@@ -764,3 +764,6 @@ Chi tiết: plugin-contract.md mục R.
 ## 2026-12-24 (S6, owner): thu hồi runner theo quyền manage trên scope
 - **Quyết định owner:** giữ nguyên hành vi revoke runner: ai có `<plugin>:manage` trên scope thì thu hồi được mọi runner trong scope đó, không kiểm người sở hữu runner. Lý do: gỡ ngay máy bị lộ hoặc máy của người nghỉ việc mà không cần chủ sở hữu.
 - **Cùng đợt:** `core_api.human_require` kiểm thêm `scope_module` của proof bằng plugin gọi (defence in depth, migration `202612290701`, giữ chữ ký).
+
+## 2026-12-24 (N-15): giấy phép MIT
+- Owner chọn MIT. Thêm `LICENSE` ở gốc repo; `web/packages/*`, `tools/webkit-plugin`, `tools/create-webkit-app` khai báo `license: "MIT"`; README bỏ dòng "chưa được cấp phép". Thay cho mục "LICENSE chờ owner" ở trên.
