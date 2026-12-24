@@ -11,6 +11,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Added
 
+- `db.CustomPlans(q)`: chạy câu lệnh của `q` (pool, connection hoặc transaction) với plan tạo theo giá trị bind mỗi lần chạy, dùng cho truy vấn có bộ lọc catch-all kiểu `($1 = '' OR col = $1)` và cursor keyset. Với exec mode mặc định `cache_statement` các câu chạy bằng `cache_describe` (statement không tên, không thêm round trip); mode khác giữ nguyên.
 - Tham chiếu cấu hình `docs/reference/config.md` sinh từ registry key (`make gen-config-docs`); `go test` thất bại khi file lệch mã (DOCP-04).
 - CI: web test coverage (`@vitest/coverage-v8`) with minimum thresholds in `web/vitest.config.ts`; job `test-web` fails when coverage drops below them (TST-08).
 - Gate chữ ký API Go public (ARC-03, PR #115): snapshot mọi khai báo export của các gói public; job `api-breaking` từ chối xoá, đổi chữ ký và thêm method vào interface do người dùng cài đặt, trừ khi PR được duyệt bằng nhãn `api-break-approved`. Cập nhật snapshot: `make api-surface-update`. Mỗi interface public được phân loại `impl:framework` hoặc người dùng cài đặt (ARC-05); thêm method chỉ là additive với `impl:framework`.
@@ -98,6 +99,8 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Changed
 
+- Hiệu năng: pool pgx không còn gửi `plan_cache_mode=force_custom_plan` (G6); mặc định server (`auto`) áp dụng, `jit=off` giữ nguyên, `plan_cache_mode` trong `db.url` vẫn ghi đè cho mọi pool. Truy vấn catch-all của core (jobs, notifications, imports/exports, saved filters, SCIM) xin custom plan qua `db.CustomPlans`. Cảnh báo khởi động về tham số phiên chỉ còn kiểm `statement_timeout` và `jit`. Cùng hai migration bên dưới, request máy của `machine_tx` nhanh hơn khoảng một nửa trên máy dev (16 -> 8 ms); danh sách trang sâu không hồi quy (docs/PERF.md "plan_cache_mode và xác thực máy").
+- Hiệu năng: `core.plugin_approved_list` viết lại bằng plpgsql (migration `202612290702`, cùng chữ ký, kết quả và quyền), không còn bị plan lại ở mỗi lần gọi trong `core.plugin_caller()`; `core.machine_tx_proofs` thành bảng UNLOGGED (migration `202612290703`), bằng chứng máy không còn ghi WAL và chờ flush. Ai được ghi bảng không đổi.
 - Defence in depth: `core_api.human_require` also checks that the proof scope belongs to the calling plugin (migration `202612290701`, same signature, errors and grants; the host already enforced this).
 - **Thay đổi hành vi:** `GET /me/personal-data` trả 500 `internal` và không gửi dữ liệu khi không ghi được audit hoặc không có nơi ghi audit (trước đây vẫn trả bundle). Bật MFA lúc đăng nhập và thêm yếu tố MFA trong `/me` chỉ xác nhận factor khi audit ghi được trong cùng transaction; trong `/me`, thông báo bảo mật lỗi cũng làm thao tác thất bại (CQ-03).
 - **Thay đổi hành vi:** app có component audit lõi mà `Deps.Audit` bị bọc bởi lớp không chuyển tiếp `RecordOutcome`/`RecordDenied` nay dừng ở `Build` với lỗi nêu tên method thiếu, thay vì chạy và âm thầm không ghi audit cho thao tác bị từ chối hay đăng nhập sai (ARC-06). App tự lắp không có component audit chỉ ghi một cảnh báo.
@@ -284,6 +287,8 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Migration notes
 
+- `202612290702` chỉ thay thân `core.plugin_approved_list`; `202612290703` chạy `ALTER TABLE core.machine_tx_proofs SET UNLOGGED` (bảng nhỏ, khoá ACCESS EXCLUSIVE ngắn). Cả hai an toàn khi rolling deploy. Sau crash hoặc failover bảng proof rỗng: request máy đang chạy lúc đó bị từ chối, request sau bình thường.
+- Sau PgBouncer: nếu đã làm theo `docs/guides/pgbouncer.md` cũ, chạy `ALTER ROLE <app role> RESET plan_cache_mode;` để bỏ `force_custom_plan` trên role app.
 - Redis bắt buộc: trước khi nâng cấp, thêm `WEBKIT_REDIS_URL` vào Secret của app, sửa `networkPolicy.egress.redis` và cấp quyền cho tài khoản Redis (chi tiết ở mục Redis trong Breaking và `docs/guides/redis.md`).
 - Helm / Secret: với công cụ dùng `helm template` đặt `pluginDB.existingSecret` (`docs/runbook.md` 2.1b); release cũ còn giữ `WEBKIT_DB_MIGRATE_URL` trong Secret của app thì làm theo `NOTES.txt` của chart.
 - Role plugin: `pg_hba` phải cho role `webkit_plugin_<id>` đăng nhập từ Job migrate; chạy `webkit-plugin sync` sau khi nâng cấp.
