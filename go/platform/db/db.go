@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -148,16 +149,86 @@ func PoolConfig(url string, opts Options) (*pgxpool.Config, error) {
 			cfg.ConnConfig.RuntimeParams["lock_timeout"] = strconv.FormatInt(opts.LockTimeout.Milliseconds(), 10)
 		}
 	}
-	// Perf (G6, docs/PERF.md): jit=off - JIT compile cost (100-400 ms) dwarfed the run time of every list query;
-	// plan_cache_mode=force_custom_plan - list queries use "(@x IS NULL OR col = @x)" catch-all filters and keyset
-	// cursors, which a cached generic plan cannot turn into index bounds (deep pages went O(offset)).
-	// The URL may override either.
-	for k, v := range map[string]string{"jit": "off", "plan_cache_mode": "force_custom_plan"} {
-		if _, exists := cfg.ConnConfig.RuntimeParams[k]; !exists {
-			cfg.ConnConfig.RuntimeParams[k] = v
-		}
+	// Perf (G6, docs/PERF.md): jit=off - JIT compile cost (100-400 ms) dwarfed the run time of every list query.
+	// The URL may override it. plan_cache_mode is left to the server (default auto): forcing custom plans on every
+	// session re-planned every statement, plpgsql bodies included, on every execution. The queries that need a
+	// custom plan (catch-all filters) ask for one through CustomPlans. A URL parameter plan_cache_mode still applies.
+	if _, exists := cfg.ConnConfig.RuntimeParams["jit"]; !exists {
+		cfg.ConnConfig.RuntimeParams["jit"] = "off"
 	}
 	return cfg, nil
+}
+
+// Querier is the query surface shared by a pool, a connection and a transaction (and the DBTX of sqlc stores).
+type Querier interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// CustomPlanQuerier runs every statement with a plan made for its bound values (see CustomPlans).
+type CustomPlanQuerier struct {
+	q     Querier
+	force bool
+}
+
+// CustomPlans returns q with every statement planned for its bound values at each execution (a custom plan), under
+// any plan_cache_mode except force_generic_plan. Use it for queries with catch-all filters such as
+// "($1 = ” OR col = $1)" or "($2::timestamptz IS NULL OR (created_at, id) < ($2, $3))": a cached generic plan
+// cannot turn them into index bounds, and a page deep in a keyset walk then reads every earlier row (G6, jobs deep
+// page 0.5 ms custom, 53-62 ms generic).
+//
+// With pgx's default exec mode (cache_statement: a named prepared statement per SQL text, whose plan PostgreSQL may
+// cache) the statements run as cache_describe instead: an unnamed statement, planned on every execution; the
+// description stays cached, so this costs no extra round trip. The other exec modes already use unnamed statements
+// and are left as they are, and so is a Querier whose exec mode cannot be read (neither a pool, a connection nor a
+// transaction). CopyFrom is passed through unchanged.
+func CustomPlans(q Querier) CustomPlanQuerier {
+	var mode pgx.QueryExecMode
+	known := true
+	switch v := q.(type) {
+	case *pgxpool.Pool:
+		mode = v.Config().ConnConfig.DefaultQueryExecMode
+	case *pgxpool.Conn:
+		mode = v.Conn().Config().DefaultQueryExecMode
+	case *pgx.Conn:
+		mode = v.Config().DefaultQueryExecMode
+	case pgx.Tx:
+		mode = v.Conn().Config().DefaultQueryExecMode
+	default:
+		known = false
+	}
+	return CustomPlanQuerier{q: q, force: known && mode == pgx.QueryExecModeCacheStatement}
+}
+
+func (c CustomPlanQuerier) args(args []any) []any {
+	if !c.force {
+		return args
+	}
+	return append([]any{pgx.QueryExecModeCacheDescribe}, args...)
+}
+
+func (c CustomPlanQuerier) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	return c.q.Exec(ctx, sql, c.args(args)...)
+}
+
+func (c CustomPlanQuerier) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	return c.q.Query(ctx, sql, c.args(args)...)
+}
+
+func (c CustomPlanQuerier) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	return c.q.QueryRow(ctx, sql, c.args(args)...)
+}
+
+// CopyFrom passes through to the wrapped Querier; it fails when that one has no CopyFrom.
+func (c CustomPlanQuerier) CopyFrom(ctx context.Context, table pgx.Identifier, columns []string, src pgx.CopyFromSource) (int64, error) {
+	cf, ok := c.q.(interface {
+		CopyFrom(context.Context, pgx.Identifier, []string, pgx.CopyFromSource) (int64, error)
+	})
+	if !ok {
+		return 0, fmt.Errorf("db: %T has no CopyFrom", c.q)
+	}
+	return cf.CopyFrom(ctx, table, columns, src)
 }
 
 // NewID generates a time-ordered UUIDv7 (spec 7.1).

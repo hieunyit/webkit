@@ -77,7 +77,7 @@ func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
 	if status != "" {
 		statuses = strings.Split(status, ",")
 	}
-	dbq := store.New(m.svc.DB)
+	dbq := store.New(db.CustomPlans(m.svc.DB)) // catch-all filters + keyset cursor: custom plans (G6)
 
 	var totalPtr *int64
 	if includeTotal {
