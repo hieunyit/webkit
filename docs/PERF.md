@@ -636,7 +636,44 @@ còn active theo trạng thái trong bộ nhớ) chỉ chạy lại ở lần g�
 có quyền ghi `core.machine_tx_proofs`, và mọi hàm gọi được trong transaction của plugin đều do code plugin điều khiển.
 
 Rủi ro còn lại: hàm plpgsql `core_api.*` khác (`human_require`, đọc directory) nay có thể dùng generic plan sau 5 lần gọi
-trong một phiên; chưa đo dưới tải. Builder động có thể chậm hơn ~0,5-1 ms mỗi trang ở vài dạng (đo trên DB dùng chung, nhiễu).
+trong một phiên; chưa đo dưới tải (đã đo tuần tự ở mục B8 ngay dưới). Builder động có thể chậm hơn ~0,5-1 ms mỗi trang ở vài
+dạng (đo trên DB dùng chung, nhiễu).
+
+### Hàm plpgsql `core_api` dưới `plan_cache_mode=auto` (B8, 2026-12-24)
+
+Đo phần "rủi ro còn lại" ở trên. DB `webkit_perf_s8` trên `webkit-db-1` (Postgres 16.15, dùng chung, có nhiễu), seed
+`tools/perf/seed.sql` cộng: plugin thử `b8p` (human_tx, machine_tx, core_read cho directory và stats), 1000 runner (service
+account, binding `b8p:runner` theo scope, credential), role đọc gắn cho 100 nhóm và 2000 user, 200 user ở thêm 40 nhóm,
+một session cho mỗi user active (28,6k), 30k sự kiện đăng nhập (audit 230k). Mỗi phiên psql gọi mỗi hàm 30-36 lần với tham
+số thay đổi (user/runner khác nhau, có và không có cursor, khoảng ngày 1-365); hai phiên `auto`, hai phiên đặt
+`SET plan_cache_mode = force_custom_plan` ở mức phiên. Thời gian là `\timing` phía client của cả câu `SELECT`, trung vị các
+lần gọi thứ 6 trở đi, ms. Plan từng câu bên trong lấy bằng `LOAD 'auto_explain'` (`log_nested_statements=on`,
+`log_analyze=on`, `log_level=notice`): generic plan nhận ra qua tham số `$n` trong điều kiện.
+
+| Hàm | `auto` | `force_custom_plan` | Plan sau lần gọi thứ 5 (`auto`) |
+|---|---|---|---|
+| `human_require` | 1,41 / 1,46 | 3,12 / 3,19 | generic cho 10/11 câu; tra theo khoá (`group_members_user_idx`, `sessions_user`, `users_pkey`, `role_bindings_subject_idx`) hoặc bảng rất nhỏ |
+| `machine_require` | 0,90 / 0,95 | 2,46 / 2,50 | generic; `machine_sa`, `role_bindings_scope_idx`, `users_pkey` |
+| `users_page` | 0,84 / 1,02 | 1,36 / 2,01 | vẫn custom |
+| `groups_page` | 0,61 / 0,57 | 2,38 / 2,36 | generic, Index Only Scan `groups_name_fold_idx` có cận keyset |
+| `group_members_page` | 0,64 / 0,63 | 1,12 / 1,20 | generic, `group_members_pkey` (group_id, user_id > cursor) |
+| `user_groups_page` | 0,47 / 0,42 | 1,03 / 0,96 | generic, `group_members_user_idx` |
+| `group_has_member` | 0,33 / 0,32 | 0,85 / 0,84 | generic, `group_members_user_idx` |
+| `users_search` | 0,78 / 0,83 | 0,75 / 0,85 | hàm đã đặt `force_generic_plan` (202612290500), không đổi |
+| `stats_audit_range` | 127 / 125 | 110 / 106 | generic: cùng Parallel Index Only Scan theo `occurred_at`, mất pruning partition lúc plan |
+| `stats_logins_range` | 84 / 66 | 36 / 38 | **generic chậm**: Index Only Scan theo `occurred_at` rồi lọc action, "Rows Removed by Filter: 200000" cho 30k dòng; custom dùng `(action, occurred_at)` |
+
+- Các hàm tra theo khoá nhanh hơn 1,7-4 lần dưới `auto` (bỏ planning mỗi lần gọi); không generic plan nào quét theo kích
+  thước bảng (Rows Removed by Filter tối đa 35, ở `group_has_member` là số membership khác của user). Không cần sửa.
+- `stats_logins_range` theo khoảng ngày (trung vị, lần gọi 6+): `auto` 34-61 ms ở 1-3 ngày và 59-141 ms từ 5 ngày; custom
+  31-51 ms ở mọi khoảng. Chi phí generic plan tăng theo toàn bộ audit trong khoảng chứ không theo số lần đăng nhập.
+- Sửa: migration `202612290800` đặt `plan_cache_mode = force_custom_plan` trên `stats_logins_range` và `stats_audit_range`
+  (`ALTER FUNCTION ... SET`, thiết lập của hàm thắng thiết lập của phiên). Planning dưới 2 % thời gian một lần gọi. Sau sửa,
+  `auto_explain` thấy custom plan ở mọi lần gọi; `stats_logins_range` 36 / 51 ms (33-52 ms ở mọi khoảng), `stats_audit_range`
+  102 / 111 ms. Test: `TestB8_StatsRangeFunctionsPlanPerCall`.
+- Chưa đo: `groups_search` (mọi truy vấn qua `EXECUTE`, plan lại mỗi lần gọi ở mọi mode), các hàm ghi theo khoá
+  (`audit_append`, `enqueue_job`, `notify_send`, `publish_event`), và tải đồng thời.
+
 ### Sau COR-11 (2026-12-24, cùng điều kiện nhiễu)
 
 `EventsBehindStalled`, `-benchtime=50x -count=3`: `dispatchers=1` cho `first-fast-ms` 1050-1095; `dispatchers=2/unordered` (`events.concurrency=2`, subscriber nhanh khai `Unordered`) cho 71-140. Với mặc định 1, một handler treo vẫn chặn mọi subscription như trước.

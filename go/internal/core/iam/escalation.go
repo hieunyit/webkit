@@ -39,7 +39,12 @@ func newGroupGrant(sm, sk *string, sid *uuid.UUID, code *string, perms []string)
 }
 
 func (s *Service) groupGrants(ctx context.Context, groupID uuid.UUID) ([]groupGrant, error) {
-	rows, err := store.New(s.DB).GroupBindingGrants(ctx, store.GroupBindingGrantsParams{GroupID: groupID, Now: s.now()})
+	return s.groupGrantsIn(ctx, s.DB, groupID)
+}
+
+// groupGrantsIn is groupGrants read through q (the batch transaction of :batchAdd, B8).
+func (s *Service) groupGrantsIn(ctx context.Context, q store.DBTX, groupID uuid.UUID) ([]groupGrant, error) {
+	rows, err := store.New(q).GroupBindingGrants(ctx, store.GroupBindingGrantsParams{GroupID: groupID, Now: s.now()})
 	if err != nil {
 		return nil, err
 	}
@@ -90,9 +95,10 @@ func (s *Service) checkGroupGrantable(ctx context.Context, actor module.Actor, g
 }
 
 // checkGroupGrantableUntil is checkGroupGrantable plus the term cap (EXT4 #2): the membership (expiresAt, nil =
-// permanent) may not outlive the caller's own grant of any of the group's roles at the binding's scope.
-func (s *Service) checkGroupGrantableUntil(ctx context.Context, actor module.Actor, groupID uuid.UUID, expiresAt *time.Time, targets ...uuid.UUID) error {
-	grants, err := s.groupGrants(ctx, groupID)
+// permanent) may not outlive the caller's own grant of any of the group's roles at the binding's scope. The group's
+// bindings are read through q (s.DB, or the caller's transaction).
+func (s *Service) checkGroupGrantableUntil(ctx context.Context, q store.DBTX, actor module.Actor, groupID uuid.UUID, expiresAt *time.Time, targets ...uuid.UUID) error {
+	grants, err := s.groupGrantsIn(ctx, q, groupID)
 	if err != nil {
 		return err
 	}

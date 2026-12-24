@@ -108,6 +108,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Changed
 
+- `POST /groups/{group_id}/members:batchAdd` sets `batch.Spec.Reapplicable`, so a batch of up to 200 members, its manager notifications included, no longer overflows PostgreSQL's subtransaction cache. Its `Spec.Lock` now locks the group, the users (`FOR SHARE`) and their existing memberships in id order, and the per-user checks (active user, anti-escalation, term cap) read through the batch transaction under those locks: a user disabled concurrently is either refused or disabled after the batch, never left as a member. A group deleted after the request started now answers 404 before any member is added. The summary notification to member managers is sent under one savepoint (one per manager only when a send fails). `POST /groups/{group_id}/members` runs the same checks in its insert transaction after locking the group and the user. Results, audit entries and denials are unchanged.
 - Page-token signing keys of core lists (pagination, roles, users, groups) and storage download links now read one source, `keys.page_token` of the loaded configuration (set from env `WEBKIT_KEYS_PAGE_TOKEN`), so its startup validation and length warning cover all of them; no behaviour change (B7-P).
 - `testkit.ConnectDB` also accepts the deprecated `WEBKIT_TEST_DB_URL` alias, and fails instead of skipping when `WEBKIT_TEST_REQUIRE_DB=1` and no database URL is set.
 - `docs/guides/module-authoring.md` is reorganised by task (create, declare, migrate, test, ship), followed by per-API reference sections.
@@ -170,6 +171,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Fixed
 
+- `core_api.stats_logins_range` and `core_api.stats_audit_range` always plan their audit query with the call's date range (`plan_cache_mode = force_custom_plan` on the function, migration `202612290800`). Since the pools stopped forcing custom plans, `stats_logins_range` switched to a generic plan after 5 calls in a session that scanned every audit event of the range: 2-3x slower from a 5-day range up. The other `core_api` functions were measured faster with generic plans and are unchanged (docs/PERF.md, B8).
 - Objects of a batch refused for lack of right by an in-process isolated (sealed) plugin are now audited (`authz.permission_denied`) with the core recorder; the target type comes from the route and only a permission the batch itself checked is recorded. Out-of-process plugins still only count the lost entry (`webkit_best_effort_failures_total{op="audit.permission_denied"}`) (B7-K).
 - A stored passkey that no longer decodes is logged and counted (`webkit_best_effort_failures_total{op="stored.decode"}`) instead of being skipped silently; it still cannot be used to sign in (B7-N10).
 - Expired job leases are also reclaimed by the background reclaim loop, so a process whose job workers are all busy in long or stuck handlers still requeues or fails jobs abandoned by a dead worker (B7-N08).
@@ -319,6 +321,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Migration notes
 
+- `202612290800` only runs `ALTER FUNCTION ... SET plan_cache_mode = force_custom_plan` on `core_api.stats_logins_range` and `core_api.stats_audit_range` (no table lock, signature and grants unchanged); an older binary works with it.
 - Helm: if your values already set `config.observability.tracing.enabled: true`, the upgrade starts exporting traces. Use an OTLP/HTTP endpoint and open `networkPolicy.egress.otel`; a port you set there explicitly (for example 4317) is kept.
 - `202612290702` chỉ thay thân `core.plugin_approved_list`; `202612290703` chạy `ALTER TABLE core.machine_tx_proofs SET UNLOGGED`: bảng nhỏ nên viết lại tức thì, nhưng cần khoá ACCESS EXCLUSIVE; thời gian chờ khoá bị chặn bởi `db.migrate_lock_timeout` (mặc định 5s), sau một transaction dài trên bảng migration lỗi 55P03 và chạy lại được, không làm request máy xếp hàng. Đừng tắt timeout này khi chạy. Cả hai an toàn khi rolling deploy. Sau crash hoặc failover bảng proof rỗng: request máy đang chạy lúc đó bị từ chối, request sau bình thường.
 - Sau PgBouncer: nếu đã làm theo `docs/guides/pgbouncer.md` cũ, chạy `ALTER ROLE <app role> RESET plan_cache_mode;` để bỏ `force_custom_plan` trên role app.

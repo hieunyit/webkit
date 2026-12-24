@@ -107,26 +107,65 @@ func (s *Service) handleBatchAddGroupMembers(w http.ResponseWriter, r *http.Requ
 		httpx.Fail(w, r, err)
 		return
 	}
-	batch.Handler(batch.Spec[batchAddMemberParams]{
+	batch.Handler(s.batchAddMembersSpec(groupID, g.Name))(w, r)
+}
+
+// batchAddMembersSpec is the batch spec of :batchAdd on groupID (B8). Lock takes, in this order, the group row (FOR
+// KEY SHARE, the lock the membership's foreign key takes anyway; first, like :batchRemove), the users (FOR SHARE: a
+// concurrent disable, which strips memberships, waits for the batch or runs before it) and their existing membership
+// rows (FOR UPDATE), each in id order (lockGroupMembersAdd). The user rows stay held FOR SHARE until the batch
+// commits: an UPDATE of one of those users (status, profile, last login) waits for the batch. A group deleted since
+// the request started answers 404 before any object runs. Apply then reads the user and the group's bindings through the batch
+// transaction, under those locks, and runs the single endpoint's checks (active user, anti-escalation, term cap)
+// before the insert.
+//
+// Reapplicable (B7-L): Apply changes state only through tx (the summary notification is Finish's, the audit entry
+// is deferred by the batch) and records no refusal of its own: a denial is returned and audited by the batch package,
+// exactly as with one savepoint per object. :batchAdd is all or nothing, so after a failure no object is applied
+// again; grouping only bounds the subtransactions of a large batch.
+func (s *Service) batchAddMembersSpec(groupID uuid.UUID, groupName string) batch.Spec[batchAddMemberParams] {
+	return batch.Spec[batchAddMemberParams]{
 		Deps: s.batchDeps, Permission: "group:manage",
+		Reapplicable: true,
 		Validate: func(p *batchAddMemberParams) []apierr.FieldError {
 			if p.ExpiresAt != nil && !p.ExpiresAt.After(s.now()) {
 				return []apierr.FieldError{apierr.Field("/expires_at", apierr.FieldOutOfRange, "Membership expiry must be in the future")}
 			}
 			return nil
 		},
+		Lock: func(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) error {
+			return lockGroupMembersAdd(ctx, tx, groupID, ids)
+		},
 		Apply: func(ctx context.Context, tx pgx.Tx, uid uuid.UUID, p *batchAddMemberParams) (*module.Change, error) {
 			actor, _ := module.ActorFrom(ctx)
-			if err := s.checkAddGroupMember(ctx, actor, groupID, uid, p.ExpiresAt); err != nil {
+			if err := s.checkAddGroupMember(ctx, tx, actor, groupID, uid, p.ExpiresAt); err != nil {
 				return nil, err
 			}
-			return nil, s.addGroupMemberIn(ctx, tx, actor, g.Name, groupID, uid, p.ExpiresAt, false)
+			return nil, s.addGroupMemberIn(ctx, tx, actor, groupName, groupID, uid, p.ExpiresAt, false)
 		},
 		Finish: func(ctx context.Context, tx pgx.Tx, ok []uuid.UUID, _ *batchAddMemberParams) error {
 			actor, _ := module.ActorFrom(ctx)
-			return s.notifyGroupMembersAdded(ctx, tx, actor, g.Name, groupID, len(ok)) // one notification per batch
+			return s.notifyGroupMembersAdded(ctx, tx, actor, groupName, groupID, len(ok)) // one notification per batch
 		},
-	})(w, r)
+	}
+}
+
+// lockGroupMembersAdd takes the locks of adding userIDs to groupID (POST /groups/{id}/members and :batchAdd), in
+// this order: the group row FOR KEY SHARE (404 when it is gone), the users FOR SHARE and their existing membership
+// rows FOR UPDATE, in id order. The checks of checkAddGroupMember, read through tx afterwards, then hold until commit.
+func lockGroupMembersAdd(ctx context.Context, tx pgx.Tx, groupID uuid.UUID, userIDs []uuid.UUID) error {
+	tag, err := tx.Exec(ctx, `SELECT 1 FROM core.groups WHERE id = $1 FOR KEY SHARE`, groupID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 { // deleted since loadGroup
+		return apierr.NotFound()
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM core.users WHERE id = ANY($1) ORDER BY id FOR SHARE`, userIDs); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `SELECT 1 FROM core.group_members WHERE group_id = $1 AND user_id = ANY($2) ORDER BY user_id FOR UPDATE`, groupID, userIDs)
+	return err
 }
 
 // POST /groups/{group_id}/members:batchRemove {ids: user ids} + If-Match of the group (like DELETE

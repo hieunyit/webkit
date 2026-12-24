@@ -336,16 +336,17 @@ func (s *Service) loadGroupMember(ctx context.Context, groupID, userID uuid.UUID
 
 // checkAddGroupMember is the pre-check of adding userID to groupID (POST /groups/{id}/members and :batchAdd): the
 // user must be active, and the actor may not grant the group's roles beyond its own (SECREV H3), nor for longer than
-// its own grant (EXT4 #2).
-func (s *Service) checkAddGroupMember(ctx context.Context, actor module.Actor, groupID, userID uuid.UUID, expiresAt *time.Time) error {
-	userExists, err := store.New(s.DB).ActiveUserExists(ctx, userID)
+// its own grant (EXT4 #2). The user and the group's bindings are read through q: s.DB for the single endpoint, the
+// batch transaction (after its Lock) for :batchAdd.
+func (s *Service) checkAddGroupMember(ctx context.Context, q store.DBTX, actor module.Actor, groupID, userID uuid.UUID, expiresAt *time.Time) error {
+	userExists, err := store.New(q).ActiveUserExists(ctx, userID)
 	if err != nil {
 		return err
 	}
 	if !userExists {
 		return apierr.Validation(apierr.Field("/user_id", "not_found_reference", "User not found or disabled"))
 	}
-	return s.checkGroupGrantableUntil(ctx, actor, groupID, expiresAt, userID) // H3 + EXT4 #2 term cap
+	return s.checkGroupGrantableUntil(ctx, q, actor, groupID, expiresAt, userID) // H3 + EXT4 #2 term cap
 }
 
 // addGroupMemberIn inserts a manual member, audits it and notifies the member managers of a privileged group, in a
@@ -428,14 +429,16 @@ func (s *Service) notifyGroupMembersAdded(ctx context.Context, tx pgx.Tx, actor 
 		bodyVI = fmt.Sprintf("Nhóm %s vừa có thêm %d thành viên mới.", groupName, n)
 		bodyEN = fmt.Sprintf("%d new members were added to group %s.", n, groupName)
 	}
+	ns := make([]module.Notification, 0, len(managers))
 	for _, mid := range managers {
-		notifyutil.SendBestEffort(ctx, s.Log, s.Notify, tx, module.Notification{
+		ns = append(ns, module.Notification{
 			UserID: mid,
 			Type:   "core.group_member_added",
 			Title:  module.I18n{"vi": "Nhóm có quyền vừa thêm thành viên", "en": "Member added to privileged group"},
 			Body:   module.I18n{"vi": bodyVI, "en": bodyEN},
 		})
 	}
+	notifyutil.SendAllBestEffort(ctx, s.Log, s.Notify, tx, ns) // one savepoint for all managers (B7-L)
 	return nil
 }
 
@@ -471,12 +474,15 @@ func (s *Service) handleAddGroupMember(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.Validation(fe...))
 		return
 	}
-	if err := s.checkAddGroupMember(r.Context(), actor, groupID, in.UserID, in.ExpiresAt); err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
-
+	// The checks run in the insert transaction, after locking the group and the user (lockGroupMembersAdd): a
+	// concurrent disable either commits first (the user is refused) or waits for this commit.
 	err = s.withTx(r.Context(), func(tx pgx.Tx) error {
+		if err := lockGroupMembersAdd(r.Context(), tx, groupID, []uuid.UUID{in.UserID}); err != nil {
+			return err
+		}
+		if err := s.checkAddGroupMember(r.Context(), tx, actor, groupID, in.UserID, in.ExpiresAt); err != nil {
+			return err
+		}
 		return s.addGroupMemberIn(r.Context(), tx, actor, g.Name, groupID, in.UserID, in.ExpiresAt, true)
 	})
 	if err != nil {
@@ -515,7 +521,7 @@ func (s *Service) handlePatchGroupMember(w http.ResponseWriter, r *http.Request)
 	actor, _ := module.ActorFrom(r.Context())
 	var check error
 	if in.ExpiresAt.Set { // EXT4 #2: the new term may not outlive the caller's own grant either
-		check = s.checkGroupGrantableUntil(r.Context(), actor, groupID, in.ExpiresAt.Value, userID)
+		check = s.checkGroupGrantableUntil(r.Context(), s.DB, actor, groupID, in.ExpiresAt.Value, userID)
 	} else {
 		check = s.checkGroupGrantable(r.Context(), actor, groupID, userID)
 	}
