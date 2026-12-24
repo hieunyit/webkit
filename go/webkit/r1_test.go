@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
-	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -15,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"gopkg.in/yaml.v3"
 
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -66,21 +66,14 @@ func r1Snapshot(t *testing.T, ps ...*r1Plugin) string {
 // r1DropSchemas drops the schemas (and goose tables) of plugins ids left by an earlier run.
 func r1DropSchemas(t *testing.T, ids ...string) {
 	t.Helper()
-	dsn := os.Getenv("WEBKIT_TEST_DB")
-	if dsn == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	dsn := testdb.URL(t)
 	conn, err := pgx.Connect(context.Background(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
 	for _, id := range ids {
-		for _, s := range []string{id, id + "_api"} {
-			if _, err := conn.Exec(context.Background(), `DROP SCHEMA IF EXISTS `+s+` CASCADE`); err != nil {
-				t.Fatal(err)
-			}
-		}
+		testdb.DropSchemas(t, conn, id, id+"_api")
 	}
 }
 

@@ -22,6 +22,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/migrations"
 	"github.com/hieunyit/webkit/go/internal/platform/keys"
 	"github.com/hieunyit/webkit/go/internal/platform/ratelimit"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -233,10 +234,7 @@ func TestEXT_OPS06_RotateKeys(t *testing.T) {
 
 func extPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	dsn := os.Getenv("WEBKIT_TEST_DB")
-	if dsn == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	dsn := testdb.URL(t)
 	pool, err := db.Connect(context.Background(), dsn, 5)
 	if err != nil {
 		t.Fatal(err)

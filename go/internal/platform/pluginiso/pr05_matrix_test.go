@@ -17,6 +17,7 @@ import (
 	corecatalog "github.com/hieunyit/webkit/contracts/core-api"
 	"github.com/hieunyit/webkit/go/internal/core/audit"
 	"github.com/hieunyit/webkit/go/internal/platform/pluginiso"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -154,7 +155,7 @@ type prEnv struct {
 
 func (e *prEnv) connect(id string) *pgx.Conn {
 	e.t.Helper()
-	cfg, err := pgx.ParseConfig(os.Getenv("WEBKIT_TEST_DB"))
+	cfg, err := pgx.ParseConfig(testdb.URL(e.t))
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -264,8 +265,8 @@ func setupPR05(t *testing.T) *prEnv {
 		pws: map[string]string{pa: "pr05-plugin-a-password-0123456789", pb: "pr05-plugin-b-password-0123456789"}}
 	clean := func() {
 		for _, id := range []string{pa, pb} {
-			for _, s := range []string{`DROP SCHEMA IF EXISTS ` + id + ` CASCADE`, `DROP SCHEMA IF EXISTS ` + id + `_api CASCADE`,
-				`DELETE FROM core.plugin_grants WHERE plugin_id = '` + id + `'`, `DELETE FROM core.plugins WHERE id = '` + id + `'`,
+			testdb.DropSchemas(t, core, id, id+"_api")
+			for _, s := range []string{`DELETE FROM core.plugin_grants WHERE plugin_id = '` + id + `'`, `DELETE FROM core.plugins WHERE id = '` + id + `'`,
 				`DELETE FROM core.jobs WHERE module = '` + id + `'`, `DELETE FROM core.plugin_notify_rate WHERE plugin_id = '` + id + `'`} {
 				_, _ = core.Exec(context.Background(), s)
 			}

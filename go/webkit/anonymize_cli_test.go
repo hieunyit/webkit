@@ -2,10 +2,10 @@ package webkit
 
 import (
 	"context"
-	"os"
 	"strings"
 	"testing"
 
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/platform/config"
 )
 
@@ -30,7 +30,7 @@ func TestCOR01_AnonymizeCopyConfirmDatabase(t *testing.T) {
 
 	pool := extPool(t) // migrated WEBKIT_TEST_DB
 	uid := extUser(t, pool)
-	t.Setenv("WEBKIT_DB_URL", os.Getenv("WEBKIT_TEST_DB"))
+	t.Setenv("WEBKIT_DB_URL", testdb.URL(t))
 	cfg, err := config.Load("../../webkit.yaml")
 	if err != nil {
 		t.Fatal(err)

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hieunyit/webkit/go/internal/core/auth"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/platform/config"
 )
 
@@ -56,7 +57,7 @@ func TestCOR09_RotateKeysCLIExitsNonZeroOnUndecryptableRows(t *testing.T) {
 	for _, n := range []string{"TOTP", "CSRF", "SSO_COOKIE", "PAGE_TOKEN"} {
 		t.Setenv("WEBKIT_KEYS_"+n, ring)
 	}
-	t.Setenv("WEBKIT_DB_URL", os.Getenv("WEBKIT_TEST_DB"))
+	t.Setenv("WEBKIT_DB_URL", testdb.URL(t))
 
 	// A secret sealed under v77, a key version absent from the keyring the command will load.
 	const ver = 77

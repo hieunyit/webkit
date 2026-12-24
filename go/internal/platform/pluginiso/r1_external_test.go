@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hieunyit/webkit/go/internal/platform/pluginiso"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 )
 
 // runDBAScript runs ProvisionSQL's psql script without psql: \set is skipped, :'<role>_password' becomes the
@@ -56,8 +57,8 @@ func TestR_1_ExternalProvisioning(t *testing.T) {
 	role := pluginiso.RoleName(id)
 	pw := "r1-external-password-0123456789"
 	clean := func() {
-		for _, s := range []string{`DROP SCHEMA IF EXISTS r1ext CASCADE`, `DROP SCHEMA IF EXISTS r1ext_api CASCADE`,
-			`DELETE FROM core.plugin_grants WHERE plugin_id = 'r1ext'`, `DELETE FROM core.plugin_read_grants WHERE reader_id = 'r1ext'`} {
+		testdb.DropSchemas(t, pool, "r1ext", "r1ext_api")
+		for _, s := range []string{`DELETE FROM core.plugin_grants WHERE plugin_id = 'r1ext'`, `DELETE FROM core.plugin_read_grants WHERE reader_id = 'r1ext'`} {
 			_, _ = pool.Exec(ctx, s)
 		}
 		var exists bool

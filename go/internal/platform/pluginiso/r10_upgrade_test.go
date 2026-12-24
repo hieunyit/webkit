@@ -4,7 +4,6 @@ import (
 	"context"
 	"io/fs"
 	"net/url"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/migrations"
 	"github.com/hieunyit/webkit/go/internal/platform/pluginiso"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
 
@@ -58,10 +58,7 @@ func r10Before(t *testing.T, limit string) fstest.MapFS {
 // the privileges of the plugin roles survive unchanged; a second run is a no-op. Runs in its own database
 // <test database>_r10up (dropped afterwards).
 func TestR10_UpgradeFromFirstRelease(t *testing.T) {
-	dsn := os.Getenv("WEBKIT_TEST_DB")
-	if dsn == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	u, err := url.Parse(dsn)
 	if err != nil {

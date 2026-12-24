@@ -105,6 +105,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Changed
 
+- `testkit.ConnectDB` also accepts the deprecated `WEBKIT_TEST_DB_URL` alias, and fails instead of skipping when `WEBKIT_TEST_REQUIRE_DB=1` and no database URL is set.
 - `docs/guides/module-authoring.md` is reorganised by task (create, declare, migrate, test, ship), followed by per-API reference sections.
 - Guides, the runbook and the architecture overview no longer carry internal batch, task or test IDs; some headings (and therefore their anchors) changed accordingly.
 - `create-webkit-app --webkit-ref` exits with code 2 while the `@hieunyit/webkit-*` npm packages are not published (the flag pins `go.mod` only; `web/package.json` would ask npm for `^1.0.0`). `--allow-unpublished` keeps the old behaviour with a warning.

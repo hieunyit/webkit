@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hieunyit/webkit/go/internal/platform/pluginiso"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 )
 
 // TestR_1_ProvisionRefusesBlockingConstraints (R-H2): the migrate job checks the real catalog. Each case creates tables
@@ -20,8 +21,8 @@ func TestR_1_ProvisionRefusesBlockingConstraints(t *testing.T) {
 	const id = "r1fk"
 	pw := "r1-fk-password-0123456789abc"
 	reset := func() {
-		for _, s := range []string{`DROP SCHEMA IF EXISTS r1fk CASCADE`, `DROP SCHEMA IF EXISTS r1fk_api CASCADE`,
-			`DELETE FROM core.plugin_grants WHERE plugin_id = 'r1fk'`} {
+		testdb.DropSchemas(t, pool, "r1fk", "r1fk_api")
+		for _, s := range []string{`DELETE FROM core.plugin_grants WHERE plugin_id = 'r1fk'`} {
 			if _, err := pool.Exec(ctx, s); err != nil {
 				t.Fatal(err)
 			}

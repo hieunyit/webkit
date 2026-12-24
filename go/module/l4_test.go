@@ -3,13 +3,13 @@ package module_test
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -109,10 +109,7 @@ func TestL4_WriteTxAuditEvent(t *testing.T) {
 
 // L4: with only Deps.DB, Write runs a real transaction: an audit failure rolls the row back.
 func TestL4_WriteRealRollback(t *testing.T) {
-	url := os.Getenv("WEBKIT_TEST_DB")
-	if url == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	url := testdb.URL(t)
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, url)
 	if err != nil {

@@ -2,9 +2,12 @@ package testdb
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -98,6 +101,47 @@ func TestURLSkipOrRequire(t *testing.T) {
 		t.Fatalf("alias URL must be accepted, got %q skip=%v fatal=%v", u, f.skip, f.fatal)
 	}
 }
+
+type nameRow string
+
+func (n nameRow) Scan(dest ...any) error { *dest[0].(*string) = string(n); return nil }
+
+type fakePool struct {
+	db    string
+	execs []string
+}
+
+func (p *fakePool) QueryRow(context.Context, string, ...any) pgx.Row { return nameRow(p.db) }
+func (p *fakePool) Exec(_ context.Context, sql string, _ ...any) (pgconn.CommandTag, error) {
+	p.execs = append(p.execs, sql)
+	return pgconn.CommandTag{}, nil
+}
+
+func TestDropSchemasGuard(t *testing.T) {
+	t.Setenv(EnvAllowDrop, "")
+	drop := func(p *fakePool) (f *fakeT) {
+		f = &fakeT{}
+		defer func() {
+			if r := recover(); r != nil && r != f {
+				panic(r)
+			}
+		}()
+		DropSchemas(f, p, "a", "a_api")
+		return f
+	}
+	dev := &fakePool{db: "webkit"}
+	if f := drop(dev); !f.fatal || len(dev.execs) != 0 {
+		t.Fatalf("disallowed database: want failure and no statement, got fatal=%v %q", f.fatal, dev.execs)
+	}
+	ok := &fakePool{db: "webkit_test"}
+	want := []string{`DROP SCHEMA IF EXISTS "a" CASCADE`, `DROP SCHEMA IF EXISTS "a_api" CASCADE`}
+	if f := drop(ok); f.fatal || !slices.Equal(ok.execs, want) {
+		t.Fatalf("test database: fatal=%v execs=%q", f.fatal, ok.execs)
+	}
+}
+
+// fakeT.Fatal is what the guard calls on refusal.
+func (f *fakeT) Fatal(...any) { f.fatal = true; panic(f) }
 
 // Integration: runs against the configured database when its name is allowed; otherwise proves the refusal
 // leaves the schema untouched.

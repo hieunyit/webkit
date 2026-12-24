@@ -2,7 +2,6 @@ package jobs_test
 
 import (
 	"context"
-	"os"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -13,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hieunyit/webkit/go/internal/core/jobs"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
@@ -214,7 +214,7 @@ func TestCOR11_RunningDeliveryKeepsItsLease(t *testing.T) {
 		t.Run("batch="+strconv.FormatBool(batch), func(t *testing.T) {
 			defer jobs.SetReclaimEvery(100 * time.Millisecond)()
 			other := testPool(t) // another replica
-			own, err := db.Connect(context.Background(), os.Getenv("WEBKIT_TEST_DB"), 5)
+			own, err := db.Connect(context.Background(), testdb.URL(t), 5)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -266,7 +266,7 @@ func TestCOR11_RunningDeliveryKeepsItsLease(t *testing.T) {
 			hang := make(chan struct{})
 			gone := hungSub("demo.long", "demo.long", false, &started, hang)
 			before := started.Load()
-			dead, err := db.Connect(context.Background(), os.Getenv("WEBKIT_TEST_DB"), 5)
+			dead, err := db.Connect(context.Background(), testdb.URL(t), 5)
 			if err != nil {
 				t.Fatal(err)
 			}

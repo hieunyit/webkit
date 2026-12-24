@@ -108,7 +108,7 @@ func perfSetup(b *testing.B, mod demoMod) *perfEnv {
 			b.Fatal(err)
 		}
 	}
-	b.Setenv("WEBKIT_TEST_DB", url) // testPool reads only the canonical variable
+	b.Setenv("WEBKIT_TEST_DB", url) // testPool connects to the benchmark database, not the configured one
 	testPool(b)                     // migrates and truncates
 	tr := &perfTracer{}
 	ctx := context.Background()

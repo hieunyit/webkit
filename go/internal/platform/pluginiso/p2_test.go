@@ -3,7 +3,6 @@ package pluginiso_test
 import (
 	"context"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -17,6 +16,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/audit"
 	"github.com/hieunyit/webkit/go/internal/migrations"
 	"github.com/hieunyit/webkit/go/internal/platform/pluginiso"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
@@ -64,9 +64,7 @@ func setup(t *testing.T) *env {
 	t.Helper()
 	core := connectDB(t)
 	ctx := context.Background()
-	if _, err := core.Exec(ctx, `DROP SCHEMA IF EXISTS `+pid+` CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	testdb.DropSchemas(t, core, pid)
 	sdb := stdlib.OpenDBFromPool(core)
 	defer func() { _ = sdb.Close() }()
 	fs := fstest.MapFS{"0001_init.sql": {Data: []byte(`-- +goose Up
@@ -76,7 +74,7 @@ CREATE VIEW ` + pid + `.leak AS SELECT id, email FROM core.users;
 	if err := migrations.Up(ctx, sdb, pid, fs); err != nil {
 		t.Fatal(err)
 	}
-	mainURL := os.Getenv("WEBKIT_TEST_DB")
+	mainURL := testdb.URL(t)
 	getenv := func(string) string { return "" }
 	pw, err := pluginiso.Password(pid, "test", getenv)
 	if err != nil {
@@ -127,10 +125,7 @@ func prepared(t *testing.T, core *pgxpool.Pool, id string) {
 
 func connectDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	dsn := os.Getenv("WEBKIT_TEST_DB")
-	if dsn == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	pool, err := db.Connect(ctx, dsn, 5)
 	if err != nil {

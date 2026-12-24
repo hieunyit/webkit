@@ -2,19 +2,16 @@ package webkit
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/pagination"
 )
 
 func TestDBStatementTimeoutWired(t *testing.T) {
-	url := os.Getenv("WEBKIT_TEST_DB")
-	if url == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	url := testdb.URL(t)
 	cfg := &config.Config{}
 	cfg.DB.URL, cfg.DB.MaxConns, cfg.DB.StatementTimeout = url, 3, 7*time.Second
 	a := New(cfg)
