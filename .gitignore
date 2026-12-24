@@ -17,6 +17,7 @@ storybook-static/
 !.orch/prompts/
 !.orch/run_agy.sh
 !.orch/agy-settings.json
+perf-out/
 *.log
 
 # e2e artefacts

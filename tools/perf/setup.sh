@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Perf environment (G6): fresh DB webkit_perf, migrate, seed (50k users/resources/jobs, 200k audit events), start server.
-# Usage: tools/perf/setup.sh [--i-know]   (PERF_DB, PERF_DB_HOST, PERF_OUT, PERF_HTTP_PORT, PERF_OPS_PORT optional; from repo root; needs docker + the compose db up). Writes .orch/g6/{env.sh,tokens.env,env.txt}.
+# Usage: tools/perf/setup.sh [--i-know]   (PERF_DB, PERF_DB_HOST, PERF_OUT, PERF_DB_PORT, PERF_HTTP_PORT, PERF_OPS_PORT optional; from repo root; needs docker + the compose db up). Writes .orch/g6/{env.sh,tokens.env,env.txt}.
 # Guard (PRF-07): PERF_DB must match ^webkit_(perf|bench|soak|g6)[a-z0-9_]*$ (the dev DB `webkit` is refused BEFORE anything
 # is dropped), and PERF_DB_HOST must be local unless --i-know. The DB is DROPPED and recreated. If setup fails midway the
 # half-built DB is dropped again (KEEP=1 keeps it); after success it stays for the server and tools/perf/teardown.sh removes it.
@@ -22,7 +22,7 @@ $GO go build -o $OUT/server ./cmd/server
 $GO go build -o $OUT/hashpw ./go/internal/cmd/hashpw
 k() { echo "1:$(head -c 32 /dev/zero | tr '\0' "$1" | base64)"; }
 cat > $OUT/env.sh <<EOT
-export WEBKIT_DB_URL='postgres://webkit:webkit@$DBHOST:5432/$DB?sslmode=disable'
+export WEBKIT_DB_URL='postgres://webkit:webkit@$DBHOST:${PERF_DB_PORT:-5432}/$DB?sslmode=disable'
 export WEBKIT_KEYS_PAGE_TOKEN='$(k a)' WEBKIT_KEYS_TOTP='$(k b)' WEBKIT_KEYS_CSRF='$(k c)' WEBKIT_KEYS_SSO_COOKIE='$(k d)'
 export WEBKIT_REDIS_URL='${PERF_REDIS_URL:-redis://localhost:6379/0}' WEBKIT_REDIS_PREFIX='wkperf:$DB:'
 export WEBKIT_SMTP_URL='smtp://localhost:1025?tls=none'

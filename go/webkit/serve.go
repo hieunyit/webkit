@@ -251,7 +251,9 @@ func spaChain(dir string, secure middleware.SecurityHeadersOptions) http.Handler
 // spaHandler serves the built SPA; unknown paths (client routes) fall back to index.html.
 // Security headers (strict CSP without unsafe-inline, nosniff, frame-ancestors 'none', Referrer-Policy...) are applied by the caller.
 func spaHandler(dir string) http.Handler {
-	fsrv := http.FileServer(http.Dir(dir))
+	root := http.Dir(dir)
+	fsrv := http.FileServer(root)
+	sums := &sourceSums{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := path.Clean("/" + r.URL.Path) // R2-S7: resolve ./ and ../ before any filesystem access
 		if strings.ContainsRune(r.URL.Path, 0) {
@@ -262,13 +264,23 @@ func spaHandler(dir string) http.Handler {
 			apierr.Write(w, r, apierr.New("not_found"))
 			return
 		}
+		if ext := path.Ext(p); ext == ".br" || ext == ".gz" { // variants are reached by Accept-Encoding only
+			apierr.Write(w, r, apierr.New("not_found"))
+			return
+		}
 		if st, err := os.Stat(dir + p); err != nil || st.IsDir() { // #nosec G703 -- p is path.Clean of an absolute path
 			w.Header().Set("Cache-Control", "no-cache")
+			if servePrecompressed(w, r, root, sums, "/index.html") {
+				return
+			}
 			http.ServeFile(w, r, dir+"/index.html")
 			return
 		}
 		if strings.HasPrefix(p, "/assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			if servePrecompressed(w, r, root, sums, p) {
+				return
+			}
 		}
 		r2 := r.Clone(r.Context())
 		r2.URL.Path = p

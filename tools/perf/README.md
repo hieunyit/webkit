@@ -14,3 +14,5 @@ Guards (PRF-07), all in `guard.sh`:
 Test the guards (no DB, no docker needed): `tools/perf/guard_test.sh`.
 
 Go microbenchmarks against a committed allocation baseline (no DB): `tools/perf/benchcmp.sh`, self-test `tools/perf/benchcmp_test.sh`; see docs/PERF.md "Gate microbench".
+
+Audited-write benchmark (PRF-09, needs Postgres): `BENCH_SET=write tools/perf/benchcmp.sh run|check`, baseline `bench/baseline-write.txt`; see docs/PERF.md "PRF-09".

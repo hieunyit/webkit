@@ -984,6 +984,7 @@ func (e PluginState) Valid() bool {
 
 // Defines values for PluginStateReason.
 const (
+	BreakerExhausted    PluginStateReason = "breaker_exhausted"
 	BreakerTripped      PluginStateReason = "breaker_tripped"
 	CapabilityViolation PluginStateReason = "capability_violation"
 	DependencyMissing   PluginStateReason = "dependency_missing"
@@ -995,6 +996,8 @@ const (
 // Valid indicates whether the value is a known member of the PluginStateReason enum.
 func (e PluginStateReason) Valid() bool {
 	switch e {
+	case BreakerExhausted:
+		return true
 	case BreakerTripped:
 		return true
 	case CapabilityViolation:
@@ -2877,6 +2880,9 @@ type Plugin struct {
 	// Tier R1: hạng tài nguyên, quyết định giới hạn mặc định
 	Tier      PluginTier `json:"tier"`
 	TrippedAt *time.Time `json:"tripped_at"`
+
+	// TrippedUntil Thời điểm plugin bị ngắt (state tripped) tự quay lại phục vụ; null khi không tự phục hồi (state_reason breaker_exhausted, hoặc plugins.breaker.auto_recover=false) hoặc khi plugin không bị ngắt.
+	TrippedUntil *time.Time `json:"tripped_until"`
 
 	// UpdatedAt RFC 3339 UTC có hậu tố Z
 	UpdatedAt        Timestamp `json:"updated_at"`
@@ -7400,7 +7406,7 @@ type ServerInterface interface {
 	// DisablePlugin Tắt plugin (cần phiên nâng cấp; dữ liệu và role binding giữ nguyên)
 	// (POST /plugins/{plugin_id}:disable)
 	DisablePlugin(w http.ResponseWriter, r *http.Request, pluginId PluginId, params DisablePluginParams)
-	// EnablePlugin Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped)
+	// EnablePlugin Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped ngay, không chờ tripped_until)
 	// (POST /plugins/{plugin_id}:enable)
 	EnablePlugin(w http.ResponseWriter, r *http.Request, pluginId PluginId, params EnablePluginParams)
 	// GetPrivacyNotice Phiên bản hiện tại của thông báo xử lý dữ liệu cá nhân
@@ -8278,7 +8284,7 @@ func (_ Unimplemented) DisablePlugin(w http.ResponseWriter, r *http.Request, plu
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// EnablePlugin Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped)
+// EnablePlugin Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped ngay, không chờ tripped_until)
 // (POST /plugins/{plugin_id}:enable)
 func (_ Unimplemented) EnablePlugin(w http.ResponseWriter, r *http.Request, pluginId PluginId, params EnablePluginParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -44656,7 +44662,7 @@ type StrictServerInterface interface {
 	// DisablePlugin Tắt plugin (cần phiên nâng cấp; dữ liệu và role binding giữ nguyên)
 	// (POST /plugins/{plugin_id}:disable)
 	DisablePlugin(ctx context.Context, request DisablePluginRequestObject) (DisablePluginResponseObject, error)
-	// EnablePlugin Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped)
+	// EnablePlugin Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped ngay, không chờ tripped_until)
 	// (POST /plugins/{plugin_id}:enable)
 	EnablePlugin(ctx context.Context, request EnablePluginRequestObject) (EnablePluginResponseObject, error)
 	// GetPrivacyNotice Phiên bản hiện tại của thông báo xử lý dữ liệu cá nhân

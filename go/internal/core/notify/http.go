@@ -53,7 +53,7 @@ func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dbq := store.New(m.svc.DB)
+	dbq := store.New(db.CustomPlans(m.svc.DB)) // catch-all filters + keyset cursor: custom plans (G6)
 	var isRead *bool
 	if isReadStr != "" {
 		b, err := strconv.ParseBool(isReadStr)

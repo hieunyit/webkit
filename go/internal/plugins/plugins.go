@@ -39,7 +39,8 @@ const (
 	ReasonCapabilityViolation = "capability_violation"
 	ReasonIncompatible        = "incompatible"
 	ReasonDependencyMissing   = "dependency_missing"
-	ReasonBreakerTripped      = "breaker_tripped"
+	ReasonBreakerTripped      = "breaker_tripped"   // tripped, returns to service by itself at tripped_until
+	ReasonBreakerExhausted    = "breaker_exhausted" // tripped, no automatic recovery: an operator must :enable it
 )
 
 // AllStates lists the API states (metrics, OpenAPI enum).
@@ -63,6 +64,9 @@ type Row struct {
 	ApprovedHash     string
 	Approved         json.RawMessage
 	TrippedAt        *time.Time
+	TrippedUntil     *time.Time // cooldown deadline of a tripped row; nil = no automatic recovery
+	TripStreak       int        // consecutive trips (backoff exponent); 0 after a manual :enable
+	RecoveredAt      *time.Time // last automatic recovery
 	UpdatedBy        *uuid.UUID
 	UpdatedAt        time.Time
 	Version          int64
@@ -99,8 +103,17 @@ type Config struct {
 	MaxRateLimit     float64       // ceiling of limits.rate_limit (default 5000, R1; was 1000)
 	BreakerThreshold int           // panics/5xx within BreakerWindow that trip the plugin (default 20)
 	BreakerWindow    time.Duration // default 60s
-	CacheTTL         time.Duration // gate cache TTL when NOTIFY is lost (default 30s)
-	CoreVersion      string        // webkit version checked against webkit_compat
+	// Automatic recovery (docs/DECISIONS.md "2026-12-23: cầu dao plugin tự phục hồi"): a trip lasts BreakerCooldown, a
+	// re-trip within BreakerResetAfter of the last recovery doubles it up to BreakerMaxCooldown, and the plugin stays
+	// tripped for an operator after BreakerMaxRecoveries consecutive trips. BreakerManual restores the old behaviour.
+	BreakerCooldown      time.Duration // default 5m, bounded [30s, 1h]
+	BreakerMaxCooldown   time.Duration // default 1h, bounded [BreakerCooldown, 24h]
+	BreakerResetAfter    time.Duration // healthy period that resets the backoff (default 30m, min 1m)
+	BreakerMaxRecoveries int           // consecutive automatic recoveries before an operator is required (default 5)
+	BreakerManual        bool          // true: never recover automatically (plugins.breaker.auto_recover: false)
+	BreakerRecoverEvery  time.Duration // how often a pod checks for expired cooldowns (default 5s; tests shorten it)
+	CacheTTL             time.Duration // gate cache TTL when NOTIFY is lost (default 30s)
+	CoreVersion          string        // webkit version checked against webkit_compat
 	// DevAutoApprove (R-04, plugins.approval.dev_auto_approve, never in production): the first install of an isolated
 	// plugin is approved by the deploy, as before R-04, for local development and test harnesses. Trusted plugins
 	// still need the committed snapshot.
@@ -136,7 +149,29 @@ func (c *Config) defaults() {
 	if c.CacheTTL <= 0 {
 		c.CacheTTL = 30 * time.Second
 	}
+	if c.BreakerCooldown <= 0 {
+		c.BreakerCooldown = 5 * time.Minute
+	}
+	c.BreakerCooldown = min(max(c.BreakerCooldown, MinBreakerCooldown), time.Hour)
+	if c.BreakerMaxCooldown <= 0 {
+		c.BreakerMaxCooldown = time.Hour
+	}
+	c.BreakerMaxCooldown = min(max(c.BreakerMaxCooldown, c.BreakerCooldown), 24*time.Hour)
+	if c.BreakerResetAfter <= 0 {
+		c.BreakerResetAfter = 30 * time.Minute
+	}
+	c.BreakerResetAfter = max(c.BreakerResetAfter, time.Minute)
+	if c.BreakerMaxRecoveries <= 0 {
+		c.BreakerMaxRecoveries = 5
+	}
+	if c.BreakerRecoverEvery <= 0 {
+		c.BreakerRecoverEvery = 5 * time.Second
+	}
 }
+
+// MinBreakerCooldown is the shortest cooldown: shorter than this a failing plugin would flap faster than the gate
+// cache (30 s TTL when NOTIFY is lost) and the failure window (default 1 min) can observe.
+const MinBreakerCooldown = 30 * time.Second
 
 // DefaultDBPool is the plugin pool size of the light tier (Q2: 2). A manifest without a tier is standard (R1).
 const DefaultDBPool = 2
@@ -221,10 +256,21 @@ func (c Config) effective(l module.PluginLimits, tier string) Limits {
 	return out
 }
 
-// Hooks are the callbacks the app wires (audit of plugin.tripped).
+// TripInfo describes a breaker transition for the audit hooks.
+type TripInfo struct {
+	Cause        string        // panic, http_5xx, watchdog_*; empty on recovery
+	Streak       int           // consecutive trips including this one
+	Cooldown     time.Duration // 0 when no automatic recovery follows
+	AutoRecovers bool
+}
+
+// Hooks are the callbacks the app wires (audit of plugin.tripped and plugin.recovered).
 type Hooks struct {
 	// OnTrip writes the plugin.tripped audit row (system actor) once a breaker opens.
-	OnTrip func(ctx context.Context, tx pgx.Tx, id string, cause string) error
+	OnTrip func(ctx context.Context, tx pgx.Tx, id string, info TripInfo) error
+	// OnRecover writes the plugin.recovered audit row (system actor) when the cooldown ended and the plugin was
+	// returned to service by the breaker (not by an operator: that is plugin.enabled).
+	OnRecover func(ctx context.Context, tx pgx.Tx, id string, info TripInfo) error
 	// OnGitApprove writes plugin.capabilities_approved for an approval by the deploy (R1, approval_mode git).
 	OnGitApprove func(ctx context.Context, tx pgx.Tx, id, prevHash, newHash, fileSHA256, commit string) error
 }
@@ -236,12 +282,14 @@ type Manager struct {
 	log *slog.Logger
 	db  *pgxpool.Pool
 	// listenURL is db.listen_url (Q2): the DSN of the LISTEN webkit_plugins connection ("" = the pool's).
-	listenURL string
-	hooks     Hooks
-	ws        Workspaces    // plan v2 A5: per-plugin scratch directories (nil = no Deps.Workspace)
-	git       *GitApprovals // R1: committed plugins.capabilities.json (nil = none)
-	now       func() time.Time
-	trip      func(ctx context.Context, id, cause string) error // nil = Trip; tests inject failures
+	listenURL   string
+	hooks       Hooks
+	ws          Workspaces    // plan v2 A5: per-plugin scratch directories (nil = no Deps.Workspace)
+	git         *GitApprovals // R1: committed plugins.capabilities.json (nil = none)
+	now         func() time.Time
+	clockSet    bool                                              // SetClock was called (tests): the breaker uses m.now instead of the database clock
+	grantsDirty atomic.Bool                                       // a breaker state change committed but its grants were not re-applied (retried by breakerLoop)
+	trip        func(ctx context.Context, id, cause string) error // nil = Trip; tests inject failures
 
 	plugins map[string]*Plugin
 	order   []string
@@ -296,7 +344,7 @@ func (m *Manager) SetLogger(l *slog.Logger) {
 }
 
 // SetClock overrides time (tests).
-func (m *Manager) SetClock(f func() time.Time) { m.now = f }
+func (m *Manager) SetClock(f func() time.Time) { m.now, m.clockSet = f, true }
 
 // Register parses and validates a plugin's manifest. A broken manifest or id != Name() is a startup error.
 func (m *Manager) Register(mod module.Plugin) (*Plugin, error) {
@@ -515,7 +563,8 @@ func (m *Manager) Refresh(ctx context.Context) error {
 	// rows is now m.rows: setRow may write it as soon as the lock is released, so pick the breakers to reset here.
 	var reset []*Plugin
 	for id, r := range rows {
-		if p := m.plugins[id]; p != nil && r.State != plugingate.Tripped && prev[id].State == plugingate.Tripped {
+		if p := m.plugins[id]; p != nil && r.State != plugingate.Tripped &&
+			(prev[id].State == plugingate.Tripped || !sameInstant(r.RecoveredAt, prev[id].RecoveredAt)) {
 			reset = append(reset, p)
 		}
 	}
@@ -572,6 +621,11 @@ func (m *Manager) publishStateMetricsLocked() {
 			t = 1
 		}
 		metrics.PluginTripped.WithLabelValues(id).Set(t)
+		until := 0.0
+		if r := m.rows[id]; st == plugingate.Tripped && r.TrippedUntil != nil {
+			until = float64(r.TrippedUntil.Unix())
+		}
+		metrics.PluginTrippedUntil.WithLabelValues(id).Set(until)
 	}
 }
 
@@ -680,10 +734,12 @@ func (m *Manager) reconcile(ctx context.Context, finalize bool) error {
 			switch {
 			case reason != "":
 				state, why = plugingate.Failed, reason
+			case r.ApprovedHash != p.Hash:
+				// Before the breaker state: a plugin whose capabilities changed while it was tripped waits for approval,
+				// and no pod (old or new) can recover it to active.
+				state = plugingate.PendingApproval
 			case r.State == plugingate.Tripped:
 				state, why = plugingate.Tripped, r.StateReason
-			case r.ApprovedHash != p.Hash:
-				state = plugingate.PendingApproval
 			}
 			if !ok || r.State != state || r.StateReason != why || r.VersionInstalled != p.Manifest.Version ||
 				!sameViolations(r.Violations, viol) {
@@ -691,7 +747,9 @@ func (m *Manager) reconcile(ctx context.Context, finalize bool) error {
 					m.log.Warn("plugin capabilities changed since the last approval; waiting for approval", "plugin", id)
 				}
 				if _, err := tx.Exec(ctx, `UPDATE core.plugins SET state=$2, state_reason=$3, violations=$4,
-					version_installed=$5, updated_at=$6, version=version+1 WHERE id=$1`,
+					version_installed=$5, updated_at=$6,
+					tripped_at=CASE WHEN $2='tripped' THEN tripped_at END, tripped_until=CASE WHEN $2='tripped' THEN tripped_until END,
+					version=version+1 WHERE id=$1`,
 					id, state, why, vj, p.Manifest.Version, now); err != nil {
 					return err
 				}
@@ -734,13 +792,13 @@ type querier interface {
 }
 
 const rowCols = `id, enabled, state, state_reason, violations, version_installed, approved_capabilities_hash,
-	approved_capabilities, tripped_at, updated_by, updated_at, version`
+	approved_capabilities, tripped_at, tripped_until, trip_streak, recovered_at, updated_by, updated_at, version`
 
 func scanRow(s pgx.Row) (Row, error) {
 	var r Row
 	var viol []byte
 	err := s.Scan(&r.ID, &r.Enabled, &r.State, &r.StateReason, &viol, &r.VersionInstalled, &r.ApprovedHash,
-		&r.Approved, &r.TrippedAt, &r.UpdatedBy, &r.UpdatedAt, &r.Version)
+		&r.Approved, &r.TrippedAt, &r.TrippedUntil, &r.TripStreak, &r.RecoveredAt, &r.UpdatedBy, &r.UpdatedAt, &r.Version)
 	if err == nil {
 		r.Violations = besteffort.Decode[[]Violation](context.Background(), "plugin.violations", viol, "plugin", r.ID)
 	}
@@ -793,3 +851,10 @@ func (m *Manager) CheckRequires() {
 
 // errNoDB is returned by write operations when no database is attached.
 var errNoDB = errors.New("plugins: no database")
+
+func sameInstant(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
+}

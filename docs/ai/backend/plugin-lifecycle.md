@@ -1,6 +1,6 @@
 # Duyệt capability lần cài đầu, trạng thái plugin và workspace
 
-Mỗi plugin có một dòng trong `core.plugins` (`state`: `active`, `pending_approval`, `failed`, `tripped`, `missing`; `enabled` là ý định của quản trị viên). Lõi đối chiếu bản build với dòng này khi khởi động ([`reconcile`](../../../go/internal/plugins/plugins.go)) và mọi pod nhận thay đổi qua `LISTEN webkit_plugins`.
+Mỗi plugin có một dòng trong `core.plugins` (`state`: `active`, `pending_approval`, `failed`, `tripped`, `missing`; `enabled` là ý định của quản trị viên; `tripped` do cầu dao có hạn `tripped_until` và tự về `active` khi hết hạn, `:disable` thì không bao giờ tự bật lại: docs/DECISIONS.md "2026-12-23: cầu dao plugin tự phục hồi"). Lõi đối chiếu bản build với dòng này khi khởi động ([`reconcile`](../../../go/internal/plugins/plugins.go)) và mọi pod nhận thay đổi qua `LISTEN webkit_plugins`.
 
 ## Duyệt khi cài và khi nâng cấp
 

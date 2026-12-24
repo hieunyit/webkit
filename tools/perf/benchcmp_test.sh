@@ -21,5 +21,14 @@ gen base 100 1000 10
 gen new 100 1200 10; if check; then die "20% more B/op must fail"; fi
 gen new 100 1000 10 B; if check; then die "renamed benchmark must fail"; fi
 gen new 100 1000 10; if MIN_SAMPLES=10 check; then die "too few samples must fail"; fi
+# PRF-09: sql/op is gated at 10%, and the write set allows 10% more allocs.
+sqlgen() { printf 'pkg: github.com/hieunyit/webkit/go/x\n' >"$d/$1"
+  for _ in 1 2; do printf 'BenchmarkA-2 100 100 ns/op %s sql/op 1000 B/op %s allocs/op\n' "$2" "$3" >>"$d/$1"; done; }
+sqlgen base 8 700; sqlgen new 8 700; check || die "equal sql/op must pass"
+sqlgen new 9 700; if check; then die "one more SQL statement must fail"; fi
+gen new 100 1000 700; if check; then die "a run without sql/op must fail"; fi
+sqlgen new 8 770; if check; then die "10% more allocs must fail in the go set"; fi
+BENCH_SET=write check || die "10% more allocs must pass in the write set"
+sqlgen new 8 771; if BENCH_SET=write check; then die "more than 10% more allocs must fail in the write set"; fi
 printf 'FAIL\n' >"$d/new"; if check; then die "a run without results must fail"; fi
 echo ok

@@ -415,7 +415,7 @@ func (m *Module) handleListFilters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target := r.URL.Query().Get("target")
-	rows, err := store.New(m.svc.DB).ListSavedFilters(r.Context(), store.ListSavedFiltersParams{Me: a.ID, Target: target})
+	rows, err := store.New(db.CustomPlans(m.svc.DB)).ListSavedFilters(r.Context(), store.ListSavedFiltersParams{Me: a.ID, Target: target})
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return

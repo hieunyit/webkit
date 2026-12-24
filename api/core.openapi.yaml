@@ -8,6 +8,7 @@ info:
     - version: 1.0.0
       date: '2026-12-23'
       changes:
+        - 'Plugin: cầu dao tự phục hồi. Plugin bị ngắt (state tripped) có thêm tripped_until (date-time, null khi không tự phục hồi): đến lúc đó plugin tự quay lại phục vụ (enabled), không cần :enable; :enable vẫn phục hồi ngay. state_reason có thêm breaker_exhausted (đã vượt số lần tự phục hồi liên tiếp, chỉ :enable mới gỡ) bên cạnh breaker_tripped (sẽ tự phục hồi). :disable một plugin đang bị ngắt gỡ trạng thái ngắt và để plugin tắt vĩnh viễn. Thêm audit plugin.recovered. Mã lỗi và HTTP status của route plugin trong lúc bị ngắt không đổi (404 plugin_disabled, state tripped).'
         - 'GET /audit-events nhận thêm occurred_until (tuỳ chọn): cận trên loại trừ (khoảng nửa mở [occurred_after, occurred_until)), không mất phần giây lẻ; không dùng chung với occurred_before. occurred_before giữ nguyên nghĩa (cận trên bao gồm).'
         - 'PluginCapabilities có thêm human_tx (boolean, tuỳ chọn, thử nghiệm CH05): plugin khai human_tx mới được gắn người dùng của phiên cookie đang sống vào transaction ghi của plugin; chỉ có khi plugin khai, nằm trong approval hash. Xem docs/architecture/human-transaction-authorization.md.'
         - 'Integration profile (A4): PluginCapabilities có thêm integrations (id profile tích hợp do vận hành cấu hình trong webkit.yaml plugins.integrations.<id>; chỉ có khi plugin khai, nằm trong approval hash). Thêm GET /integration-policies (chính sách hiện tại, đã duyệt, hiệu lực = giao của hai bên, danh sách thay đổi widen/narrow, plugin sử dụng) và POST /integration-policies/{integration_id}:approve (super admin, phiên nâng cấp, policy_hash phải khớp: 409 capability_hash_mismatch; audit plugin.integration_policy_approved). Thay đổi mở rộng (thêm host/port, allow_private, HTTP, đổi credential, tăng timeout/max_response_mb) chờ duyệt; thu hẹp áp dụng ngay.'
@@ -5994,8 +5995,8 @@ paths:
   /plugins/{plugin_id}:enable:
     post:
       operationId: enablePlugin
-      summary: Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped)
-      x-summary-en: Enable plugin (requires elevated session; clears tripped state)
+      summary: Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped ngay, không chờ tripped_until)
+      x-summary-en: Enable plugin (requires elevated session; clears tripped state at once, without waiting for tripped_until)
       description: >-
         Từ chối 409 dependency_disabled (kèm missing[]) khi một plugin trong requires chưa bật, 409 plugin_failed khi
         plugin lỗi lúc khởi động (sửa và khởi động lại), 409 capability_not_approved khi năng lực đổi chưa được duyệt.
@@ -10200,7 +10201,7 @@ components:
           enum: [enabled, disabled, failed, tripped, missing, pending_approval]
         state_reason:
           type: string
-          enum: [init_failed, deps_failed, capability_violation, incompatible, dependency_missing, breaker_tripped]
+          enum: [init_failed, deps_failed, capability_violation, incompatible, dependency_missing, breaker_tripped, breaker_exhausted]
         is_enabled:
           description: Ý định của quản trị viên; state vẫn có thể là failed, tripped hoặc pending_approval
           type: boolean
@@ -10229,6 +10230,12 @@ components:
               kind: {type: string}
               value: {type: string}
         tripped_at:
+          type: ['string', 'null']
+          format: date-time
+        tripped_until:
+          description: >-
+            Thời điểm plugin bị ngắt (state tripped) tự quay lại phục vụ; null khi không tự phục hồi
+            (state_reason breaker_exhausted, hoặc plugins.breaker.auto_recover=false) hoặc khi plugin không bị ngắt.
           type: ['string', 'null']
           format: date-time
         capabilities:

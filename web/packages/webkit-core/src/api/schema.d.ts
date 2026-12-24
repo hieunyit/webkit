@@ -2063,7 +2063,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped)
+         * Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped ngay, không chờ tripped_until)
          * @description Từ chối 409 dependency_disabled (kèm missing[]) khi một plugin trong requires chưa bật, 409 plugin_failed khi plugin lỗi lúc khởi động (sửa và khởi động lại), 409 capability_not_approved khi năng lực đổi chưa được duyệt. Ghi audit plugin.enabled. Mọi pod cập nhật qua LISTEN/NOTIFY (≤ 1 giây; TTL 30 giây dự phòng).
          */
         post: operations["enablePlugin"];
@@ -3614,7 +3614,7 @@ export interface components {
             /** @enum {string} */
             state: "enabled" | "disabled" | "failed" | "tripped" | "missing" | "pending_approval";
             /** @enum {string} */
-            state_reason?: "init_failed" | "deps_failed" | "capability_violation" | "incompatible" | "dependency_missing" | "breaker_tripped";
+            state_reason?: "init_failed" | "deps_failed" | "capability_violation" | "incompatible" | "dependency_missing" | "breaker_tripped" | "breaker_exhausted";
             /** @description Ý định của quản trị viên; state vẫn có thể là failed, tripped hoặc pending_approval */
             is_enabled: boolean;
             /** @description can_disable của manifest */
@@ -3633,6 +3633,11 @@ export interface components {
             }[];
             /** Format: date-time */
             tripped_at?: string | null;
+            /**
+             * Format: date-time
+             * @description Thời điểm plugin bị ngắt (state tripped) tự quay lại phục vụ; null khi không tự phục hồi (state_reason breaker_exhausted, hoặc plugins.breaker.auto_recover=false) hoặc khi plugin không bị ngắt.
+             */
+            tripped_until?: string | null;
             capabilities: components["schemas"]["PluginCapabilities"];
             capabilities_hash: string;
             approved_capabilities?: components["schemas"]["PluginCapabilities"] | null;
