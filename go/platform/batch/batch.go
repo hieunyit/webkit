@@ -10,7 +10,8 @@
 //   - caps the batch at Spec.Max (default MaxItems = 200): more ids, or a filter matching more, is 422
 //     batch_too_large with the extensions count and max, so the client chunks by ids;
 //   - runs every object in a savepoint of ONE transaction; checks Spec.Permission (plus Spec.MorePermissions) on
-//     the scope of EACH object (Spec.Scope), exactly like the single-object route;
+//     the scope of EACH object (Spec.Scope), exactly like the single-object route; with Spec.Reapplicable, objects
+//     past the 48th share group savepoints so the transaction stays under PostgreSQL's 64 cached subtransactions;
 //   - AllOrNothing (default): any failing object rolls everything back and answers 422 batch_failed with
 //     errors[] {id, code, message}; PerItem: failing objects roll back to their savepoint, the others commit, and
 //     the answer is 200 with a result per id;
@@ -168,8 +169,20 @@ type Spec[P any] struct {
 	// "" derives it from the route ("/role-bindings:batchDelete" -> "role_binding").
 	TargetType string
 	// Apply changes ONE object in tx (a savepoint) and returns its audit Change, or nil when it audited by itself.
-	// An *apierr.Error (4xx) fails this object; any other error aborts the request (500).
+	// An *apierr.Error (4xx) fails this object; any other error aborts the request (500). Apply runs once per object
+	// unless Reapplicable is set.
 	Apply func(ctx context.Context, tx pgx.Tx, id uuid.UUID, p *P) (*module.Change, error)
+	// Reapplicable (opt-in, default false) keeps large batches under PostgreSQL's 64 cached subtransactions per
+	// backend: past the 48th object, objects share at most 12 group savepoints instead of one savepoint each. When
+	// an object of a group fails, the group rolls back and the objects that had succeeded in it are applied again, so
+	// Apply may run several times for one object (once more per later failure in its group; never after a failure
+	// in AllOrNothing, which rolls back anyway). Set it only when Apply:
+	//   - changes state only through tx (deferring everything else with AfterCommit), and records no refusal
+	//     outcome of its own for an object that then succeeds;
+	//   - is deterministic for the rows Lock holds: run again on the same transaction state it gives the same result.
+	// Results, hooks and audit entries are then those of one savepoint per object. Savepoints Apply opens itself
+	// still count against the 64: an Apply that releases its own savepoints should not set it.
+	Reapplicable bool
 }
 
 type afterKey struct{}
@@ -482,34 +495,138 @@ func run[P any](w http.ResponseWriter, r *http.Request, s Spec[P], ids []uuid.UU
 			}
 		}
 		verdicts := map[string]error{} // one Authz.Check per (perm, scope)
+		// failAt records err as the result of object m; out (set around Apply) tells whether Apply already audited
+		// its own refusal. An error that is not a per-object failure is returned: it aborts the request.
+		failAt := func(m member, out *apierr.Outcome, err error) error {
+			e, ok := apierr.As(err)
+			if !ok || e.Status >= http.StatusInternalServerError {
+				return err
+			}
+			if apierr.IsDenial(e) {
+				if out == nil || !outAudited(out) {
+					denials = append(denials, denial{id: m.id, scope: m.sc, err: e})
+				}
+			}
+			code, msg := e.Code, e.Detail
+			if len(e.Fields) > 0 {
+				code, msg = e.Fields[0].Code, e.Fields[0].Message
+			}
+			if e.Code == apierr.CodeETagMismatch { // If-Match of this object failed (412 semantics)
+				code, msg = CodeETagMismatch, staleMessage
+			}
+			if msg == "" {
+				msg = e.Title
+			}
+			results[m.i] = Result{ID: m.id, Status: "error", Code: code, Message: msg}
+			failed++
+			return nil
+		}
+		// runApply applies object m in q (its savepoint or its group's) and records its Change. applyErr fails the
+		// object; fatal aborts the request.
+		runApply := func(q pgx.Tx, m member) (applyErr error, out *apierr.Outcome, fatal error) {
+			ictx, o := apierr.WithOutcome(bctx)
+			var iv *itemVersion
+			if s.versioned() {
+				iv = &itemVersion{want: want[m.id]}
+				ictx = context.WithValue(ictx, versionKey{}, iv)
+			}
+			c, e := s.Apply(ictx, q, m.id, p)
+			if e == nil && s.Versions == nil && iv != nil && !iv.checked {
+				return nil, o, fmt.Errorf("batch: Spec.Versioned but Apply did not call batch.CheckVersion for %s", m.id)
+			}
+			if e == nil && c != nil {
+				c.Audit.BatchID = batchID
+				e = deps.Record(bctx, q, c)
+			}
+			return e, o, nil
+		}
+		// B7-L: a savepoint released after a write keeps its subtransaction id until the commit, and more than 64
+		// overflow the backend's subxid cache: every snapshot in the cluster then reads pg_subtrans while this
+		// transaction runs. With Spec.Reapplicable, the first savepointBudget objects get a savepoint each (released
+		// counts them) and the rest share at most maxGroups group savepoints (applyGrouped); without it, every object
+		// keeps its own savepoint.
+		released, grouped, groupSize := 0, false, 1
+		var grp pgx.Tx       // open group savepoint
+		var members []member // objects applied in grp so far
+		var gHooks, gAudits int
+		applyOne := func(m member) error {
+			sp, e := beginSavepoint(bctx, tx, "webkit_batch_item") // a failing object must not poison the transaction
+			if e != nil {
+				return e
+			}
+			mark, amark := len(hooks), audits.Len()
+			e, out, fatal := runApply(sp, m)
+			if fatal != nil {
+				_ = sp.Rollback(bctx)
+				return fatal
+			}
+			if e != nil {
+				_ = sp.Rollback(bctx)
+				hooks = hooks[:mark] // the object's after-commit work and audit entries are void
+				audits.Truncate(amark)
+				return failAt(m, out, e)
+			}
+			if e := sp.Commit(bctx); e != nil {
+				return e
+			}
+			released++
+			return nil
+		}
+		closeGroup := func() error {
+			if grp == nil {
+				return nil
+			}
+			e := grp.Commit(bctx)
+			grp, members = nil, nil
+			released++
+			return e
+		}
+		// applyGrouped applies m in the open group savepoint. When an object fails, the group rolls back (with the
+		// after-commit work and audit entries of its objects) and the objects that had succeeded in it are applied
+		// again in a new group: their earlier run left nothing behind, so every object's result and effects are those
+		// of one savepoint per object.
+		applyGrouped := func(m member) error {
+			for work := []member{m}; len(work) > 0; {
+				cur := work[0]
+				work = work[1:]
+				if grp == nil {
+					var e error
+					if grp, e = beginSavepoint(bctx, tx, "webkit_batch_group"); e != nil {
+						return e
+					}
+					gHooks, gAudits = len(hooks), audits.Len()
+				}
+				e, out, fatal := runApply(grp, cur)
+				if fatal != nil {
+					return fatal
+				}
+				if e == nil {
+					if members = append(members, cur); len(members) >= groupSize {
+						if e := closeGroup(); e != nil {
+							return e
+						}
+					}
+					continue
+				}
+				_ = grp.Rollback(bctx)
+				hooks = hooks[:gHooks]
+				audits.Truncate(gAudits)
+				again := members
+				grp, members = nil, nil
+				if mode == AllOrNothing {
+					again = nil // the batch rolls back anyway: their results stay ok and nothing is applied again
+				}
+				if fe := failAt(cur, out, e); fe != nil {
+					return fe
+				}
+				work = append(again, work...)
+			}
+			return nil
+		}
 		for i, id := range ids {
 			results[i] = Result{ID: id, Status: "ok"}
 			var sc *module.ScopeRef
-			var out *apierr.Outcome // set around Apply: tells whether Apply already audited its own refusal
-			fail := func(err error) error {
-				e, ok := apierr.As(err)
-				if !ok || e.Status >= http.StatusInternalServerError {
-					return err // not a per-object failure: abort the request
-				}
-				if apierr.IsDenial(e) {
-					if out == nil || !outAudited(out) {
-						denials = append(denials, denial{id: id, scope: sc, err: e})
-					}
-				}
-				code, msg := e.Code, e.Detail
-				if len(e.Fields) > 0 {
-					code, msg = e.Fields[0].Code, e.Fields[0].Message
-				}
-				if e.Code == apierr.CodeETagMismatch { // If-Match of this object failed (412 semantics)
-					code, msg = CodeETagMismatch, staleMessage
-				}
-				if msg == "" {
-					msg = e.Title
-				}
-				results[i] = Result{ID: id, Status: "error", Code: code, Message: msg}
-				failed++
-				return nil
-			}
+			fail := func(err error) error { return failAt(member{i: i, id: id, sc: sc}, nil, err) }
 			if s.Scope != nil {
 				var ok bool
 				if sc, ok = scopes[id]; !ok {
@@ -547,39 +664,20 @@ func run[P any](w http.ResponseWriter, r *http.Request, s Spec[P], ids []uuid.UU
 					continue
 				}
 			}
-			ictx, o := apierr.WithOutcome(bctx)
-			out = o
-			var iv *itemVersion
-			if s.versioned() {
-				iv = &itemVersion{want: want[id]}
-				ictx = context.WithValue(bctx, versionKey{}, iv)
+			m := member{i: i, id: id, sc: sc}
+			if s.Reapplicable && !grouped && released >= savepointBudget {
+				grouped, groupSize = true, max(1, (len(ids)-i+maxGroups-1)/maxGroups)
 			}
-			sp, e := tx.Begin(ictx) // savepoint: a failing object must not poison the transaction
-			if e != nil {
+			apply := applyOne
+			if grouped {
+				apply = applyGrouped
+			}
+			if e := apply(m); e != nil {
 				return e
 			}
-			mark, amark := len(hooks), audits.Len()
-			c, e := s.Apply(ictx, sp, id, p)
-			if e == nil && s.Versions == nil && iv != nil && !iv.checked {
-				_ = sp.Rollback(ictx)
-				return fmt.Errorf("batch: Spec.Versioned but Apply did not call batch.CheckVersion for %s", id)
-			}
-			if e == nil && c != nil {
-				c.Audit.BatchID = batchID
-				e = deps.Record(bctx, sp, c)
-			}
-			if e != nil {
-				_ = sp.Rollback(bctx)
-				hooks = hooks[:mark] // the object's after-commit work and audit entries are void
-				audits.Truncate(amark)
-				if fe := fail(e); fe != nil {
-					return fe
-				}
-				continue
-			}
-			if e := sp.Commit(bctx); e != nil {
-				return e
-			}
+		}
+		if e := closeGroup(); e != nil {
+			return e
 		}
 		if failed > 0 && mode == AllOrNothing {
 			return errRollback
@@ -620,6 +718,57 @@ func run[P any](w http.ResponseWriter, r *http.Request, s Spec[P], ids []uuid.UU
 	}
 	httpx.JSON(w, http.StatusOK, Response{BatchID: batchID, Mode: mode, Total: len(ids), Succeeded: len(ids) - failed,
 		Failed: failed, Results: results})
+}
+
+// savepointBudget and maxGroups bound the subtransactions a Reapplicable batch keeps (B7-L): savepointBudget objects with a
+// savepoint each, then at most maxGroups group savepoints, under PostgreSQL's 64 cached subxids per backend.
+const (
+	savepointBudget = 48
+	maxGroups       = 12
+)
+
+// savepoint is the savepoint of one object or group, as the pgx.Tx Apply works in: Commit releases it and Rollback
+// rolls back to it and releases it. pgx's own nested Rollback leaves the savepoint open, and every write after it
+// then assigns that open subtransaction an id as well, one more per failed object (B7-L).
+type savepoint struct {
+	pgx.Tx
+	name   string
+	closed bool
+}
+
+func beginSavepoint(ctx context.Context, tx pgx.Tx, name string) (*savepoint, error) {
+	if _, err := tx.Exec(ctx, "SAVEPOINT "+name); err != nil {
+		return nil, err
+	}
+	return &savepoint{Tx: tx, name: name}, nil
+}
+
+func (sp *savepoint) Commit(ctx context.Context) error {
+	if sp.closed {
+		return pgx.ErrTxClosed
+	}
+	sp.closed = true
+	_, err := sp.Exec(ctx, "RELEASE SAVEPOINT "+sp.name)
+	return err
+}
+
+func (sp *savepoint) Rollback(ctx context.Context) error {
+	if sp.closed {
+		return pgx.ErrTxClosed
+	}
+	sp.closed = true
+	if _, err := sp.Exec(ctx, "ROLLBACK TO SAVEPOINT "+sp.name); err != nil {
+		return err
+	}
+	_, err := sp.Exec(ctx, "RELEASE SAVEPOINT "+sp.name)
+	return err
+}
+
+// member is one object of the batch that reached Apply: its index in ids, id and scope.
+type member struct {
+	i  int
+	id uuid.UUID
+	sc *module.ScopeRef
 }
 
 func outAudited(o *apierr.Outcome) bool { _, a := o.Written(); return a }

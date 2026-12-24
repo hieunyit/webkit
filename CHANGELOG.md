@@ -11,6 +11,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Added
 
+- `batch.Spec.Reapplicable` (opt-in): past 48 objects, the batch shares at most 12 group savepoints so its transaction keeps under PostgreSQL's 64 cached subtransactions; when an object of a group fails, the group's successful objects are applied again, so `Apply` must change state only through `tx` (or `batch.AfterCommit`) and be deterministic under `Spec.Lock`. Set on the core user, role binding and job batches and on the inventory plugin (B7-L).
 - MIT license (`LICENSE`); the npm packages and the two CLIs declare `"license": "MIT"`.
 - `PATCH /settings` accepts `null` for a `core` or `policies` key: the stored value is removed and the key returns to its default.
 - The SPA build writes Brotli and gzip variants of `index.html` and `assets/*`, and the server picks one by `Accept-Encoding` (PRF-04). API responses are still never compressed.
@@ -168,6 +169,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 - A stored passkey that no longer decodes is logged and counted (`webkit_best_effort_failures_total{op="stored.decode"}`) instead of being skipped silently; it still cannot be used to sign in (B7-N10).
 - Expired job leases are also reclaimed by the background reclaim loop, so a process whose job workers are all busy in long or stuck handlers still requeues or fails jobs abandoned by a dead worker (B7-N08).
 - `GET /imports/{import_id}/rows` always returns `changes` and `errors` (empty arrays when none), as the OpenAPI contract requires (B7-I).
+- `go/platform/batch`: a failed object no longer leaves its savepoint open (each later write used to add one more subtransaction), and with `Spec.Versioned` a refusal that `Apply` audited itself is no longer audited a second time (B7-L).
 - Stored data that cannot be read is no longer ignored (CQ-04). A session with unreadable pending data is treated as invalid; confirming an SSO link with an unreadable pending record returns `invalid_state_transition`; an unreadable setting is shown as the value in force (the secure side for the session and password policies, the default otherwise) and user preferences as defaults, logged and counted (`op="stored.decode"`). An IdP groups claim that is not a list of strings now grants no group.
 - An unreadable stored `core.session` or `core.password_policy` no longer falls back to a looser `webkit.yaml` value: MFA is required and the stricter of the configured and built-in limits applies. A session with unreadable pending data is also deleted.
 - `PATCH /settings` repairs an unreadable stored setting: the patch is merged onto the value `GET` shows for the key, so it never stores a looser session or password policy than the one in force (`null` removes the stored value).

@@ -20,7 +20,7 @@ func (m *Module) batchDeps() module.Deps {
 // where :cancel compares If-Match, after that visibility check (etag_mismatch when stale).
 func (m *Module) handleBatchCancel(w http.ResponseWriter, r *http.Request) {
 	batch.Handler(batch.Spec[batch.None]{
-		Deps: m.batchDeps, Lock: batch.LockRows("core.jobs"), Versioned: true, // Permission "": cancelJobIn authorizes each job (route: Authenticated, like :cancel)
+		Deps: m.batchDeps, Lock: batch.LockRows("core.jobs"), Versioned: true, Reapplicable: true, // Permission "": cancelJobIn authorizes each job (route: Authenticated, like :cancel)
 		Apply: func(ctx context.Context, tx pgx.Tx, id uuid.UUID, _ *batch.None) (*module.Change, error) {
 			return nil, m.cancelJobIn(ctx, tx, id, func(j *JobRecord) error { return batch.CheckVersion(ctx, j.Version) })
 		},
@@ -33,6 +33,7 @@ func (m *Module) handleBatchRetry(w http.ResponseWriter, r *http.Request) {
 	batch.Handler(batch.Spec[batch.None]{
 		Deps: m.batchDeps, Mode: batch.PerItem, Permission: "system:manage",
 		Lock: batch.LockRows("core.jobs"), Versions: batch.RowVersions("core.jobs"),
+		Reapplicable: true, // B7-L: state through tx only, deterministic under Lock
 		Apply: func(ctx context.Context, tx pgx.Tx, id uuid.UUID, _ *batch.None) (*module.Change, error) {
 			return nil, m.retryJobIn(ctx, tx, id, nil)
 		},

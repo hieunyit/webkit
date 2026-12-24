@@ -43,6 +43,7 @@ func (s *Service) handleBatchDisableUsers(w http.ResponseWriter, r *http.Request
 	batch.Handler(batch.Spec[batchDisableParams]{
 		Deps: s.batchDeps, Permission: "user:manage",
 		Lock: batch.LockRows("core.users"), Versions: batch.RowVersions("core.users"),
+		Reapplicable: true, // B7-L: state through tx only, deterministic under Lock
 		Validate: func(p *batchDisableParams) []apierr.FieldError {
 			if p.Reason = strings.TrimSpace(p.Reason); p.Reason == "" {
 				return []apierr.FieldError{apierr.Field("/reason", apierr.FieldRequired, "A reason is required")}
@@ -63,6 +64,7 @@ func (s *Service) handleBatchEnableUsers(w http.ResponseWriter, r *http.Request)
 	batch.Handler(batch.Spec[batch.None]{
 		Deps: s.batchDeps, Permission: "user:manage",
 		Lock: batch.LockRows("core.users"), Versions: batch.RowVersions("core.users"),
+		Reapplicable: true, // B7-L: state through tx only, deterministic under Lock
 		Apply: func(ctx context.Context, tx pgx.Tx, id uuid.UUID, _ *batch.None) (*module.Change, error) {
 			return nil, s.enableUserIn(ctx, tx, id)
 		},
@@ -75,6 +77,7 @@ func (s *Service) handleBatchResendInvitation(w http.ResponseWriter, r *http.Req
 	batch.Handler(batch.Spec[batch.None]{
 		Deps: s.batchDeps, Mode: batch.PerItem, Permission: "user:manage",
 		Lock: batch.LockRows("core.users"), Versions: batch.RowVersions("core.users"),
+		Reapplicable: true, // B7-L: state through tx only, deterministic under Lock
 		Apply: func(ctx context.Context, tx pgx.Tx, id uuid.UUID, _ *batch.None) (*module.Change, error) {
 			email, tok, err := s.resendInvitationIn(ctx, tx, id)
 			if err != nil {
