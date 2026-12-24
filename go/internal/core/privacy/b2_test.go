@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 
@@ -18,6 +17,7 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/audit"
 	"github.com/hieunyit/webkit/go/internal/core/privacy"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -132,7 +132,7 @@ func TestB2_2_NoticeMiddlewareFailsClosed(t *testing.T) {
 	}
 
 	// Latest notice unreadable (closed pool, empty cache).
-	broken, err := db.Connect(ctx, os.Getenv("WEBKIT_TEST_DB"), 2)
+	broken, err := db.Connect(ctx, testdb.URL(t), 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestB2_2_NoticeMiddlewareFailsClosed(t *testing.T) {
 	expectUnavailable("latest notice", w, reached)
 
 	// Latest notice cached, acknowledgement unreadable.
-	p2, err := db.Connect(ctx, os.Getenv("WEBKIT_TEST_DB"), 2)
+	p2, err := db.Connect(ctx, testdb.URL(t), 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA core TO `+role+`; GRANT UPDATE ON core.audi
 	user := b2User(t, pool, "disabled")
 	b2AuditAs(t, amod, pool, user, "Chrome/120")
 
-	u, err := url.Parse(os.Getenv("WEBKIT_TEST_DB"))
+	u, err := url.Parse(testdb.URL(t))
 	if err != nil {
 		t.Fatal(err)
 	}

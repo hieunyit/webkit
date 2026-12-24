@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/webkit"
 	inventory "github.com/hieunyit/webkit/plugins/inventory/backend"
@@ -23,10 +24,7 @@ import (
 // tracer (optional) is attached to the pool. The server stops when the test ends.
 func startFullServer(t testing.TB, tracer pgx.QueryTracer) (string, *webkit.App) {
 	t.Helper()
-	dsn := os.Getenv("WEBKIT_TEST_DB")
-	if dsn == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	dsn := testdb.URL(t)
 	ring := "1:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 	for _, k := range []string{"TOTP", "CSRF", "SSO_COOKIE", "PAGE_TOKEN"} {
 		t.Setenv("WEBKIT_KEYS_"+k, ring)

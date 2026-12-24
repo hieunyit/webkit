@@ -13,6 +13,7 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/platform/ratelimit"
 	"github.com/hieunyit/webkit/go/internal/platform/rediskit"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 )
 
 func TestRedis_ServeRequiresURL(t *testing.T) {
@@ -26,10 +27,7 @@ func TestRedis_ServeRequiresURL(t *testing.T) {
 // Two pods share a limit through Redis and write nothing to core.rate_limits; with Redis down they share it through
 // PostgreSQL.
 func TestRedis_RouteLimiter(t *testing.T) {
-	dsn := os.Getenv("WEBKIT_TEST_DB")
-	if dsn == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	dsn := testdb.URL(t)
 	pool, err := pgxpool.New(t.Context(), dsn)
 	if err != nil {
 		t.Fatal(err)

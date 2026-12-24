@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -28,10 +29,7 @@ func (m t2Mod) Migrations() fs.FS { return m.fsys }
 
 func t2Pool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	url := os.Getenv("WEBKIT_TEST_DB")
-	if url == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	url := testdb.URL(t)
 	p, err := db.Connect(context.Background(), url, 4)
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +43,7 @@ func t2Pool(t *testing.T) *pgxpool.Pool {
 func t2App(t *testing.T, schema string, yaml string, params map[string]string, files map[string]string) *App {
 	t.Helper()
 	cfg := loadT2Config(t, yaml)
-	cfg.DB.URL = os.Getenv("WEBKIT_TEST_DB")
+	cfg.DB.URL = testdb.URL(t)
 	if len(params) > 0 {
 		var o []string
 		for k, v := range params {
@@ -129,7 +127,7 @@ func TestT_2_MigrateLockTimeout(t *testing.T) {
 			fsys[n] = &fstest.MapFile{Data: []byte(s)}
 		}
 		cfg := loadT2Config(t, yaml)
-		cfg.DB.URL = os.Getenv("WEBKIT_TEST_DB")
+		cfg.DB.URL = testdb.URL(t)
 		a := New(cfg)
 		a.comps = append(a.comps, component{mod: t2Mod{name: "t2lock", fsys: fsys}})
 		return run(a)

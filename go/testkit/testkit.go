@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 
 	"github.com/google/uuid"
@@ -22,6 +21,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/audit"
 	"github.com/hieunyit/webkit/go/internal/core/reporting"
 	"github.com/hieunyit/webkit/go/internal/migrations"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -100,13 +100,11 @@ func New(t *testing.T, authz Authz, mods ...module.Module) *Env {
 	return e
 }
 
-// ConnectDB opens WEBKIT_TEST_DB (skipping the test when unset) and applies the core migrations.
+// ConnectDB opens WEBKIT_TEST_DB and applies the core migrations. With no URL configured it skips the test, or fails
+// it when WEBKIT_TEST_REQUIRE_DB=1.
 func ConnectDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	dsn := os.Getenv("WEBKIT_TEST_DB")
-	if dsn == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	pool, err := db.Connect(ctx, dsn, 5)
 	if err != nil {

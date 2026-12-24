@@ -12,15 +12,17 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/platform/config"
 )
 
 // NTF-02: a security notice always lands in-app; the email job exists only when SMTP is configured.
 func TestNTF02_SecurityNoticeSMTPOptional(t *testing.T) {
-	dsn, api, smtpAddr := os.Getenv("WEBKIT_TEST_DB"), os.Getenv("WEBKIT_TEST_MAILPIT"), os.Getenv("WEBKIT_TEST_SMTP")
-	if dsn == "" || api == "" || smtpAddr == "" {
-		t.Skip("WEBKIT_TEST_DB / WEBKIT_TEST_MAILPIT / WEBKIT_TEST_SMTP not set")
+	api, smtpAddr := os.Getenv("WEBKIT_TEST_MAILPIT"), os.Getenv("WEBKIT_TEST_SMTP")
+	if api == "" || smtpAddr == "" {
+		t.Skip("WEBKIT_TEST_MAILPIT / WEBKIT_TEST_SMTP not set")
 	}
+	dsn := testdb.URL(t)
 	ring := "1:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 	for _, k := range []string{"TOTP", "CSRF", "SSO_COOKIE", "PAGE_TOKEN"} {
 		t.Setenv("WEBKIT_KEYS_"+k, ring)

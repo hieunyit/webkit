@@ -17,6 +17,7 @@ import (
 	corecatalog "github.com/hieunyit/webkit/contracts/core-api"
 	"github.com/hieunyit/webkit/go/internal/core/audit"
 	"github.com/hieunyit/webkit/go/internal/platform/pluginiso"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -154,7 +155,7 @@ type prEnv struct {
 
 func (e *prEnv) connect(id string) *pgx.Conn {
 	e.t.Helper()
-	cfg, err := pgx.ParseConfig(os.Getenv("WEBKIT_TEST_DB"))
+	cfg, err := pgx.ParseConfig(testdb.URL(e.t))
 	if err != nil {
 		e.t.Fatal(err)
 	}

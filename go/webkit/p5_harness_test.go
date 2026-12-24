@@ -9,7 +9,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hieunyit/webkit/go/internal/platform/ops"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 )
@@ -41,10 +41,7 @@ func p5DBApp(t *testing.T, ids []string, ps ...module.Plugin) *p5Env {
 // p5DBAppWith is p5DBApp with setup run on the app before Start (R1: App.PluginGitApprovals).
 func p5DBAppWith(t *testing.T, setup func(*App), ids []string, ps ...module.Plugin) *p5Env {
 	t.Helper()
-	dsn := os.Getenv("WEBKIT_TEST_DB")
-	if dsn == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	dsn := testdb.URL(t)
 	p5Keys(t)
 	t.Setenv("WEBKIT_DB_URL", dsn)
 	cfg, err := config.Load("../../webkit.yaml")
