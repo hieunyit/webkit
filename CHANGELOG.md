@@ -11,6 +11,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Added
 
+- Config `jobs.redis_redispatch_after` (default `1m`) and `jobs.redis_dispatch_claim_timeout` (default `5s`) for the Redis job transport: how long a published job may stay queued before it is published again, and how soon another pod takes over a publish that was claimed but never completed.
 - Guide `docs/guides/module-vs-plugin.md`: when to write a plain module and when a plugin.
 - `make docs-check` (CI) now fails when reader-facing docs (README, SECURITY, ARCHITECTURE, runbook, `docs/guides`, `docs/ai`, `docs/reference`) carry internal task, batch or review IDs; the remaining ones were removed.
 - `batch.Spec.Reapplicable` (opt-in): past 48 objects, the batch shares at most 12 group savepoints so its transaction keeps under PostgreSQL's 64 cached subtransactions; when an object of a group fails, the group's successful objects are applied again, so `Apply` must change state only through `tx` (or `batch.AfterCommit`) and be deterministic under `Spec.Lock`. Set on the core user, role binding and job batches and on the inventory plugin (B7-L).
@@ -172,6 +173,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Fixed
 
+- Redis job transport: when a pod stopped after it claimed a due job for publishing and before it published it, the job waited a full minute before another pod published it. The claim is now confirmed after the publish, and an unconfirmed claim is taken over after `jobs.redis_dispatch_claim_timeout` (5 s). A job still runs at most once; a second stream entry is acknowledged without running it.
 - `core_api.stats_logins_range` and `core_api.stats_audit_range` always plan their audit query with the call's date range (`plan_cache_mode = force_custom_plan` on the function, migration `202612290800`). Since the pools stopped forcing custom plans, `stats_logins_range` switched to a generic plan after 5 calls in a session that scanned every audit event of the range: 2-3x slower from a 5-day range up. The other `core_api` functions were measured faster with generic plans and are unchanged (docs/PERF.md, B8).
 - Objects of a batch refused for lack of right by an in-process isolated (sealed) plugin are now audited (`authz.permission_denied`) with the core recorder; the target type comes from the route and only a permission the batch itself checked is recorded. Out-of-process plugins still only count the lost entry (`webkit_best_effort_failures_total{op="audit.permission_denied"}`) (B7-K).
 - A stored passkey that no longer decodes is logged and counted (`webkit_best_effort_failures_total{op="stored.decode"}`) instead of being skipped silently; it still cannot be used to sign in (B7-N10).

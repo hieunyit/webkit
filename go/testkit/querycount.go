@@ -24,7 +24,7 @@ type QueryCounter struct {
 // measured then would otherwise be charged for them. Each entry ends in a space so a name never matches a longer one.
 var backgroundSQL = []string{
 	"-- name: ReclaimExpiredLeases ", "-- name: ClaimDueJob ", "-- name: ClaimDueDelivery ", "-- name: NextJobDue ", "-- name: NextDeliveryDue ",
-	"-- name: ClaimJobForRedisDispatch ", "-- name: ResetJobRedisDispatch ", "-- name: ClaimDueDeliveriesForSubscription ",
+	"-- name: ClaimJobForRedisDispatch ", "-- name: ResetJobRedisDispatch ", "-- name: ConfirmJobRedisDispatch ", "-- name: ClaimDueDeliveriesForSubscription ",
 	"-- name: StartDelivery ", "-- name: StartDeliveries ", "-- name: MarkDeliveryDelivered ", "-- name: MarkDeliveryFailed ",
 	"-- name: MarkDeliveriesDelivered ", "-- name: MarkDeliveriesFailed ", "-- name: RetryDelivery ", "-- name: RetryDeliveries ",
 	"-- name: ReclaimStuckDeliveries ", "-- name: ClaimDueSchedule ", "-- name: ListUnregisteredDueSchedules ", "-- name: AdvanceSchedule ",
