@@ -1,4 +1,4 @@
-# Sidecar cho plugin: ffmpeg, PDF bằng headless Chrome, ClamAV (R3)
+# Sidecar cho plugin: ffmpeg, PDF bằng headless Chrome, ClamAV
 
 Plugin chạy trong process của lõi (mức `trusted` hoặc `isolated`). Nó không được exec binary, mở socket thô hay tự tạo
 HTTP client (pluginlint chặn). Việc nặng hoặc cần binary ngoài thì đưa vào **container riêng** (sidecar trong cùng Pod,

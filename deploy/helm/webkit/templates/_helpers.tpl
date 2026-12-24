@@ -153,3 +153,20 @@ cluster (ClusterIP) behind the NetworkPolicy.
 {{- fail "observability.pprof needs service.type=ClusterIP and networkPolicy.enabled=true: otherwise the profiles on the ops port are reachable from outside the intended scrapers" -}}
 {{- end -}}
 {{- end }}
+
+{{/*
+webkit.yaml of the pods: .Values.config, except that observability.tracing.{enabled,endpoint} are written as the keys the
+app reads, observability.tracing (bool) and observability.otlp_endpoint.
+*/}}
+{{- define "webkit.appConfig" -}}
+{{- $c := deepCopy .Values.config -}}
+{{- $o := $c.observability | default dict -}}
+{{- if kindIs "map" $o.tracing -}}
+{{- $t := $o.tracing -}}
+{{- $_ := set $o "tracing" (eq (toString ($t.enabled | default false)) "true") -}}
+{{- with $t.endpoint -}}
+{{- $_ := set $o "otlp_endpoint" . -}}
+{{- end -}}
+{{- end -}}
+{{- toYaml $c -}}
+{{- end -}}

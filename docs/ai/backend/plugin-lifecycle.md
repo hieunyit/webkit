@@ -10,7 +10,7 @@ Mỗi plugin có một dòng trong `core.plugins` (`state`: `active`, `pending_a
 - Dòng `core.plugins` thiếu nghĩa là bản duyệt rỗng. Core chặn quyền đọc qua `core_api` và `plugin_read` của role đó.
 - Công tắc dev `plugins.approval.dev_auto_approve` (hoặc `WEBKIT_PLUGINS_APPROVAL_DEV_AUTO_APPROVE`), mặc định tắt: bản deploy duyệt lần cài đầu của plugin `isolated`; không áp dụng cho `trusted`; Build bị từ chối nếu bật cùng `deploy_env: production`. Nguồn: [go/webkit/plugins.go](../../../go/webkit/plugins.go), `Manager.firstInstallUnapproved` trong [caps.go](../../../go/internal/plugins/caps.go).
 
-Chi tiết: [hướng dẫn plugin](../../guides/plugins.md) mục Approval mode, [quyết định R-04](../../DECISIONS.md), [API duyệt](../../../go/internal/plugins/api.go) và `TestA2_*`, `TestR04_*` trong [go/webkit](../../../go/webkit/a2_bootstrap_test.go).
+Chi tiết: [hướng dẫn plugin](../../guides/plugins.md) mục Approval mode, [quyết định duyệt lần cài đầu](../../DECISIONS.md), [API duyệt](../../../go/internal/plugins/api.go) và test khởi động trong [go/webkit](../../../go/webkit/a2_bootstrap_test.go).
 
 ## Đọc dữ liệu giữa các plugin
 

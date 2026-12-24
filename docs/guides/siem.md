@@ -1,4 +1,4 @@
-# Luật mẫu cho SIEM (SEC-27, spec 9.4)
+# Luật mẫu cho SIEM (spec 9.4)
 
 webkit gửi cảnh báo bảo mật theo hai đường độc lập. Nên bật cả hai.
 
@@ -61,7 +61,7 @@ index hoặc sourcetype chứa NDJSON ở trên, và giữ nguyên đường d�
 title: webkit break-glass account used
 id: 6f0b7a52-3c1e-4d0a-9f6a-1d2c3b4a5e01
 status: stable
-description: Local password login while SSO is enforced (SEC-27). Every occurrence must be verified with the user.
+description: Local password login while SSO is enforced. Every occurrence must be verified with the user.
 logsource: {product: webkit, service: audit}
 detection:
   sel:

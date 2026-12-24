@@ -76,6 +76,13 @@ refused 'observability.pprof needs' "${on[@]}" --set service.type=LoadBalancer
 refused 'observability.pprof needs' --set pluginDB.existingSecret=p --set service.type=NodePort \
   --set 'extraEnv[0].name=WEBKIT_OBSERVABILITY_PPROF' --set-string 'extraEnv[0].value=true'
 
+# observability.tracing.{enabled,endpoint} reach the app as the keys it reads.
+trc="$(doc "$(t --set config.observability.tracing.enabled=true --set config.observability.tracing.endpoint=http://otel:4318)" ConfigMap w-webkit-app-config)"
+has "$trc" 'tracing: true' "observability.tracing.enabled does not reach the app"
+has "$trc" 'otlp_endpoint: http://otel:4318' "observability.tracing.endpoint does not reach the app"
+has "$app" 'tracing: false' "tracing is not off by default"
+hasnt "$app" 'otlp_endpoint' "an empty tracing endpoint is written"
+
 # /tmp follows the config.
 tmp() { doc "$(t "$@")" Deployment w-webkit | sed -n 's/.*sizeLimit: //p'; }
 eq() { [ "$1" = "$2" ] || die "/tmp is $1, want $2"; }

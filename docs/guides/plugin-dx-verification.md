@@ -1,6 +1,6 @@
-# Plugin DX verification (PR-16C)
+# Plugin DX verification
 
-Plan v2 PR-16C asked for proof that a new plugin author can use the v2 SDK end to end with the CLI and the public
+This page proves that a new plugin author can use the v2 SDK end to end with the CLI and the public
 test kit, without touching the core. The proof is a fixture, not a business plugin: `plugins/_dxfix`. The leading `_`
 keeps it out of `webkit-plugin sync`, `cmd/server/plugins_gen.go`, `plugins.capabilities.json`, `plugins.lock` and the
 web build, so it is never shipped or enabled, and it changes neither the approval hash of `inventory` nor any other
@@ -37,8 +37,8 @@ capability diff) passed on it as an ordinary plugin before the move.
 | Gate | `dx-verification.test.mjs` | `sync`, `explain` (hash `sha256v2:bad0a3b8...`), `doctor`, `check` clean |
 
 What the kit cannot prove (and the guide must not claim): the real integration policy (hosts, ports, CIDR, redirects,
-credentials, approval) is core behaviour covered by `TestA4_*` in `go/internal/plugins`; the Kit only models its
-outcome. The same holds for the database-level grants of a profile (`TestPR15E_*`).
+credentials, approval) is core behaviour covered by the tests in `go/internal/plugins`; the Kit only models its
+outcome. The same holds for the database-level grants of a profile.
 
 Run it: `go test ./plugins/_dxfix/backend/` (add `WEBKIT_TEST_DB=<a dedicated database>` for the CRUD tests; testkit
 drops and recreates the plugin schema) and `node --test tools/webkit-plugin/test/dx-verification.test.mjs`.
@@ -53,7 +53,7 @@ drops and recreates the plugin schema) and `node --test tools/webkit-plugin/test
 | 4 | unit test reading `Deps.Config` | the Kit had an empty config; a test needed its own `ConfigSection` implementation | Fixed: `moduletest.Config` (`Kit.Config.Set`) |
 | 5 | scratch files | the generated `backend/plugin.go` comment says "no file writes outside the temp dir" and does not mention `Deps.Workspace`, so `os.MkdirTemp` is the path of least resistance | Fixed: template comment, plus the analyzer hint `workspace/prefer-deps-workspace` |
 | 6 | editing Go after `sync` | `doctor` fails `WEBKIT-LOCK-001` (plugins.lock out of date) after any source edit. The hint says `webkit-plugin sync`; `webkit-plugin dev` does sync + doctor on every change | Open by design; use `dev` while writing |
-| 7 | Kit capabilities | `moduletest.New` approves the four directory views whatever `plugin.yaml` says; `CapabilitiesFromManifest` builds a manifest-driven set but cannot be plugged into a Kit | Open: the fixture asserts the manifest set in its own test (`TestManifestCapabilitiesDriveTheKit`) |
+| 7 | Kit capabilities | `moduletest.New` approves the four directory views whatever `plugin.yaml` says; `CapabilitiesFromManifest` builds a manifest-driven set but cannot be plugged into a Kit | Open: the fixture asserts the manifest set in its own test |
 | 8 | actor-scoped datasets in tests | `Datasets.Deny(permission)` is global, not per actor; "who may see what" is the provider's job (as in the core), so a test must put the check in the provider function | Open by design, shown in `TestUsersByStatusIsActorScoped` |
 | 9 | where to put a hidden fixture | `new` refuses ids starting with `_`, so a test-only plugin is generated as `dxfix`, moved to `_dxfix` and its import paths rewritten (and rewritten back in the Node test) | Open: a `new --test-fixture` option would remove it |
 | 10 | linting a fixture | `./...` skips `_` directories: `go vet ./plugins/_dxfix/...` matches nothing and `make lint` does not reach it. Name the package: `go vet ./plugins/_dxfix/backend/` and `golangci-lint run ./plugins/_dxfix/backend/` | Open, documented here |

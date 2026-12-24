@@ -254,7 +254,7 @@ Máy chạy chung với các container khác và các agent khác chạy test so
 - Kết nối = max `pg_stat_activity` của DB (lấy mẫu 1 s), trong ngoặc là phần của role plugin. CPU DB = `usage_usec` cgroup của container Postgres (chỉ Postgres này). WAL = `pg_current_wal_lsn()` chênh lệch. Chờ pool = tăng của `webkit_db_pool_wait_count_total` (core `plugin=""` / tổng các pool plugin).
 
 ### 5 plugin tổng hợp
-`tools/perf/plugins-lt.sh` chép repo vào thư mục tạm, chạy `webkit-plugin new lt1..lt5` (sinh skeleton, sync `cmd/server/plugins_gen.go` trong cây tạm), thêm route `GET /ltN/{id}` và `POST /ltN` (INSERT + audit trong một transaction, qua `Deps.Tx`/`Deps.Audit`), index `created_at`, rồi build server. Repo thật không bị đổi. Mỗi plugin có role và pool riêng như production (`webkit_plugin_ltN`), `rate_limit: 500` để giới hạn 50 req/s mặc định của plugin không cắt tải đo.
+`tools/perf/plugins-lt.sh` chép repo vào thư mục tạm, chạy `webkit-plugin new lt1..lt5` (sinh skeleton, sync `cmd/server/plugins_gen.go` trong cây tạm), thêm route `GET /ltN/{id}` và `POST /ltN` (INSERT + audit trong một transaction, qua `Deps.Tx`/`Deps.Audit`), index `created_at`, rồi build server. Repo thật không bị đổi. Script xoá và tạo lại DB `$DB` (mặc định `webkit_perf_q2`) nên chỉ nhận tên DB tạm theo `tools/perf/guard.sh`. Mỗi plugin có role và pool riêng như production (`webkit_plugin_ltN`), `rate_limit: 500` để giới hạn 50 req/s mặc định của plugin không cắt tải đo.
 
 ### Kết quả (trung vị 3 lần)
 | Cấu hình | Kết nối (plugin) | Chờ pool core / plugin | p95 core đọc / ghi (ms) | p95 plugin đọc / ghi (ms) | CPU DB s/s (ms/req) | WAL MB/s (KB/req) | Ghi `core.rate_limits` |

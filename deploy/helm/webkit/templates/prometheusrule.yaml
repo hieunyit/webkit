@@ -20,12 +20,14 @@ spec:
   groups:
     - name: webkit.alerts
       rules:
+        # The 5xx ratio alerts have no traffic floor (no traffic = NaN, which never fires); instead their window must
+        # hold error5xxMinCount failures, so that one failure on a quiet service does not page.
         - alert: WebkitHigh5xxRate
           expr: |
-            sum(rate(webkit_http_requests_total{status=~"5.."}[5m]))
-            /
-            clamp_min(sum(rate(webkit_http_requests_total[5m])), 1)
-            > {{ .Values.metrics.prometheusRule.thresholds.error5xxRate }}
+            ((sum(rate(webkit_http_requests_total{status=~"5.."}[5m])) / sum(rate(webkit_http_requests_total[5m])))
+            > {{ .Values.metrics.prometheusRule.thresholds.error5xxRate }})
+            and
+            sum(increase(webkit_http_requests_total{status=~"5.."}[5m])) >= {{ .Values.metrics.prometheusRule.thresholds.error5xxMinCount | default 5 }}
           for: 5m
           labels:
             severity: critical
@@ -201,11 +203,13 @@ spec:
         # OPS-08: SLO availability {{ .Values.metrics.prometheusRule.slo.availability }} per month; error budget burn rate (see docs/runbook.md)
         - alert: WebkitSLOErrorBudgetFastBurn
           expr: |
-            (sum(rate(webkit_http_requests_total{status=~"5.."}[1h])) / clamp_min(sum(rate(webkit_http_requests_total[1h])), 1))
+            (sum(rate(webkit_http_requests_total{status=~"5.."}[1h])) / sum(rate(webkit_http_requests_total[1h])))
             > (14.4 * (1 - {{ .Values.metrics.prometheusRule.slo.availability }}))
             and
-            (sum(rate(webkit_http_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(webkit_http_requests_total[5m])), 1))
+            (sum(rate(webkit_http_requests_total{status=~"5.."}[5m])) / sum(rate(webkit_http_requests_total[5m])))
             > (14.4 * (1 - {{ .Values.metrics.prometheusRule.slo.availability }}))
+            and
+            sum(increase(webkit_http_requests_total{status=~"5.."}[1h])) >= {{ .Values.metrics.prometheusRule.thresholds.error5xxMinCount | default 5 }}
           for: 2m
           labels:
             severity: critical
@@ -213,8 +217,10 @@ spec:
             summary: "Ngân sách lỗi SLO cháy nhanh trên {{ include "webkit.fullname" . }}"
         - alert: WebkitSLOErrorBudgetSlowBurn
           expr: |
-            (sum(rate(webkit_http_requests_total{status=~"5.."}[6h])) / clamp_min(sum(rate(webkit_http_requests_total[6h])), 1))
+            (sum(rate(webkit_http_requests_total{status=~"5.."}[6h])) / sum(rate(webkit_http_requests_total[6h])))
             > (6 * (1 - {{ .Values.metrics.prometheusRule.slo.availability }}))
+            and
+            sum(increase(webkit_http_requests_total{status=~"5.."}[6h])) >= {{ .Values.metrics.prometheusRule.thresholds.error5xxMinCount | default 5 }}
           for: 30m
           labels:
             severity: warning

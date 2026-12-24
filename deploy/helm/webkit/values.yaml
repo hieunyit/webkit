@@ -253,7 +253,7 @@ networkPolicy:
     otel:
       enabled: false
       cidrs: []
-      port: 4317
+      port: 4318                   # OTLP/HTTP
     siem:
       enabled: false
       cidrs: []
@@ -290,6 +290,8 @@ metrics:
       availability: 0.995 # OPS-08: monthly availability objective; projects adjust
     thresholds:
       error5xxRate: 0.01
+      # Failed (5xx) requests a window needs before WebkitHigh5xxRate and the SLO burn alerts can fire.
+      error5xxMinCount: 5
       p95LatencySeconds: 0.3
       jobQueueBacklog: 500
       jobQueueAgeSeconds: 900
@@ -429,9 +431,11 @@ config:
     # not memory contents. Switch it on only while diagnosing. Needs service.type ClusterIP and networkPolicy.enabled;
     # narrow networkPolicy.prometheus.podSelector to Prometheus first. See docs/runbook.md.
     pprof: false
+    # OpenTelemetry traces over OTLP/HTTP (not gRPC). Written to webkit.yaml as observability.tracing and
+    # observability.otlp_endpoint. To switch it on, also open networkPolicy.egress.otel (cidrs of the collector).
     tracing:
       enabled: false
-      endpoint: ""
+      endpoint: ""                 # http://otel-collector:4318 (plain HTTP); host:port or https://... uses TLS
   seed:
     roles: ""
   sso:
