@@ -26,7 +26,9 @@ func q2Pool(t *testing.T) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if err := migrations.Up(ctx, stdlib.OpenDBFromPool(pool), "core", migrations.Core()); err != nil {
+	sdb := stdlib.OpenDBFromPool(pool)
+	defer func() { _ = sdb.Close() }()
+	if err := migrations.Up(ctx, sdb, "core", migrations.Core()); err != nil {
 		t.Fatal(err)
 	}
 	return pool
