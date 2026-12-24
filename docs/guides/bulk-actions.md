@@ -39,7 +39,7 @@ lô và gửi từng lô ≤ 200.
   `invalid_state_transition`, `idp_managed`, `last_super_admin`...), hoặc `etag_mismatch` khi version cũ.
 - `per_item`: id lỗi bị rollback về savepoint của nó, các id khác commit. Luôn 200.
 
-**Lô lớn (B7-L)**: mặc định mỗi id chạy trong một savepoint riêng. PostgreSQL chỉ cache 64 subtransaction mỗi
+**Lô lớn**: mặc định mỗi id chạy trong một savepoint riêng. PostgreSQL chỉ cache 64 subtransaction mỗi
 backend; savepoint đã ghi rồi release vẫn giữ id tới lúc commit, nên lô hơn 64 id thành công làm cache tràn (mọi
 snapshot trong cluster phải đọc `pg_subtrans` khi transaction còn chạy). Spec bật `Reapplicable: true` thì 48 id
 đầu vẫn mỗi id một savepoint, các id sau chia nhau tối đa 12 savepoint nhóm. Khi một id trong nhóm lỗi, cả nhóm

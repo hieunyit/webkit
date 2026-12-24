@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { anchors, check, links, slug } from './docs-check.mjs';
+import { anchors, check, internalIds, links, slug } from './docs-check.mjs';
 
 test('slugs follow GitHub', () => {
   assert.equal(slug('2.0b Nâng cấp, rollback và nhiều replica'), '20b-nâng-cấp-rollback-và-nhiều-replica');
@@ -42,5 +42,40 @@ test('broken files and anchors are reported', (t) => {
     'a.md:4: missing anchor: docs/b.md#khong-co',
     'a.md:5: missing anchor: #nope',
     'a.md:6: missing file: ../elsewhere.md',
+  ]);
+});
+
+test('internal IDs are found, legitimate tokens are not', () => {
+  const ids = (md) => internalIds(md).map((m) => m.id);
+  for (const planted of ['SEC-02', 'COR-01', 'TST-06', 'N-08', 'PR-16', 'R-H1', 'B7-L', 'B7-DOCP09', 'X8', 'P7', 'L4', 'PR #89']) {
+    assert.deepEqual(ids(`## Tiêu đề (${planted})`), [planted]);
+  }
+  assert.deepEqual(ids('`TestL_X8_*`, `TestP_5_Isolated`'), ['TestL_X8_*', 'TestP_5_Isolated']);
+  assert.deepEqual(ids('<!-- other agents add their section below -->'), ['<!-- other agents']);
+  assert.deepEqual(
+    ids(
+      [
+        'risk L1 to L3 (L3); `p7_test.go`, `go/webkit/p5_*_test.go`, `202612221000_p7_plugin_hardening.sql`',
+        'WEBKIT-ENV-001…005, WEBKIT-CAP-001/002, RFC 9457, HTTP/2, UTF-16, SHA-256, PG16, S3, V2, NAT64, G201/G202, N+1',
+        'rg -n -A3 x; `^[A-Z0-9_]+$`; DECISIONS 2026-12-12, spec 9.4, I18n',
+        '<!-- core-api-catalog:begin -->',
+      ].join('\n'),
+    ),
+    [],
+  );
+});
+
+test('internal IDs fail only in reader-facing docs', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-check-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const files = ['README.md', 'docs/guides/core-api/a.md', 'docs/runbook.md', 'docs/DECISIONS.md', 'CHANGELOG.md', 'docs/improvement/TASKS.md'];
+  for (const rel of files) {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), 'ok\nsee SEC-02\n');
+  }
+  assert.deepEqual(check(root, files), [
+    'README.md:2: internal ID: SEC-02',
+    'docs/guides/core-api/a.md:2: internal ID: SEC-02',
+    'docs/runbook.md:2: internal ID: SEC-02',
   ]);
 });
