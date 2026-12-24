@@ -191,6 +191,13 @@ Các thay đổi này không nằm trong `### Breaking` nhưng có thể ảnh h
 | `human_tx`, `machine_tx`, `CoreStats` là Experimental. | Không dựa vào chúng ổn định qua các bản MINOR ([public-api.md](public-api.md)). |
 | Test tích hợp từ chối xoá schema `core`, và `testkit` (`ResetModuleSchema`, `NewWithDB`) từ chối xoá schema module, trên database có tên không giống DB test. | Đổi tên DB test, hoặc đặt `WEBKIT_TEST_ALLOW_DROP=1`. Dùng `WEBKIT_TEST_DB`. |
 
+## Chuẩn bị cho bản major sau: `config.strict` mặc định `true`
+
+Bản hiện tại giữ `config.strict=false`: cảnh báo cấu hình chỉ được ghi log. **Bản major kế tiếp sẽ đổi mặc định thành `true`**, khi đó mỗi cảnh báo chặn khởi động.
+
+- **Việc nên làm ngay:** đặt `WEBKIT_CONFIG_STRICT=true` (bắt đầu ở staging hoặc CI) để sớm tìm key lạ, key không còn tác dụng và khoá quá yếu.
+- Phạm vi kiểm và cách xử lý key của riêng dự án: [runbook](../runbook.md). Tham chiếu: [`config.strict`](../reference/config.md).
+
 ## Cấu hình khoá và page token
 
 Bản hiện tại không đổi định dạng khoá. Production bắt buộc `WEBKIT_KEYS_PAGE_TOKEN`. Khoá này không theo keyring: đổi nó làm cursor phân trang và link tải đã ký hết hiệu lực. Cách xoay: [runbook mục 2.2](../runbook.md#22-xoay-khoá).
