@@ -32,6 +32,10 @@ type (
 		who  who
 		perm string
 	}
+	ancestorsKey struct {
+		who   who
+		scope module.ScopeRef
+	}
 )
 
 func memoWho(ctx context.Context) who {
