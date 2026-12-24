@@ -10,7 +10,10 @@
 -- What an unlogged table changes: after a crash or a failover the table is empty. A request in flight at that moment
 -- finds no proof and is denied (fails closed); no proof outlives its 15 seconds anyway. The table is tiny (proofs are
 -- deleted when consumed or refused, expired ones by the job auth.human_tx_proof_cleanup), so the rewrite is instant; it
--- needs a brief ACCESS EXCLUSIVE lock. Rolling deploys: an older binary uses the table the same way.
+-- needs a brief ACCESS EXCLUSIVE lock. The wait for that lock is bounded by the migration session's lock_timeout
+-- (db.migrate_lock_timeout, default 5s): behind a long transaction on the table the migration fails (55P03) and can
+-- be re-run, instead of queueing machine requests behind the ALTER. Keep that timeout set when running this one.
+-- Rolling deploys: an older binary uses the table the same way.
 ALTER TABLE core.machine_tx_proofs SET UNLOGGED;
 
 -- +goose Down
