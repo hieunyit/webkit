@@ -32,7 +32,7 @@ func (m *Module) adminRoutes(r module.Router) {
 	r.GET("/users/{user_id}/identities", m.userIdentities, module.Require("user:manage"))
 	r.DELETE("/users/{user_id}/identities/{identity_id}", m.unlink, module.Require("user:manage"))
 	r.GET("/scim-tokens", m.listScimTokens, module.Require("system:manage"))
-	r.POST("/scim-tokens", m.createScimToken, module.Require("system:manage"))
+	r.POST("/scim-tokens", m.createScimToken, module.Require("system:manage"), module.NoReplayStore())
 	r.DELETE("/scim-tokens/{token_id}", m.deleteScimToken, module.Require("system:manage"))
 }
 

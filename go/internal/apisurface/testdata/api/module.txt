@@ -375,6 +375,7 @@ field RouteSpec.IfMatch bool
 [exp] field RouteSpec.Machine bool
 field RouteSpec.MergePatchOnly bool
 field RouteSpec.Middleware []func(net/http.Handler) net/http.Handler
+field RouteSpec.NoReplayStore bool
 field RouteSpec.Perms []string
 field RouteSpec.Public bool
 field RouteSpec.ScopeBody *BodyScope
@@ -456,6 +457,7 @@ func MergePatch() RouteOption
 func MustService[T any](Services, string) T
 func NewCapabilitySet(func(string) bool) CapabilitySet
 func NewHTTPClient(*net/http.Client) HTTPClient
+func NoReplayStore() RouteOption
 func NormalizeDatasetValue(DatasetFieldType, string) (string, error)
 func ParseManifest([]byte) (*PluginManifest, error)
 func ParseSemverRange(string) (SemverRange, error)
