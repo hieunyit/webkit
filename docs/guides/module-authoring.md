@@ -1,6 +1,6 @@
 # Viết module nghiệp vụ
 
-Hướng dẫn này dành cho người viết module (`go/module`), đi theo thứ tự công việc: [tạo](#1-tạo), [khai báo](#2-khai-báo), [migrate](#3-migrate), [test](#4-test), [ship](#5-ship). Sau đó là phần [tra theo việc](#tra-theo-việc) cho từng API. Mọi API ở đó đều opt-in: module cũ vẫn chạy như trước.
+Hướng dẫn này dành cho người viết module (`go/module`), đi theo thứ tự công việc (lệnh chạy và kiểm hằng ngày: [vòng lặp dev](dev-loop.md)): [tạo](#1-tạo), [khai báo](#2-khai-báo), [migrate](#3-migrate), [test](#4-test), [ship](#5-ship). Sau đó là phần [tra theo việc](#tra-theo-việc) cho từng API. Mọi API ở đó đều opt-in: module cũ vẫn chạy như trước.
 
 ## 1. Tạo
 

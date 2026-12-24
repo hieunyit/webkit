@@ -66,6 +66,18 @@ func (g *gateEnv) exec(t *testing.T, query string, args ...any) {
 		t.Fatal(err)
 	}
 }
+
+// dropPermissions removes, when the test ends, the permissions a fixture inserted without a description: the database
+// is shared with other packages, whose GET /permissions rejects such rows. Role grants go with them (ON DELETE CASCADE).
+func (g *gateEnv) dropPermissions(t *testing.T, codes ...string) {
+	t.Helper()
+	t.Cleanup(func() { // t.Context() is already canceled here
+		if _, err := g.core.Exec(context.Background(), `DELETE FROM core.permissions WHERE code = ANY($1)`, codes); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
 func newGate(t *testing.T) *gateEnv {
 	t.Helper()
 	g := &gateEnv{env: setup(t), mgr: plugins.New(plugins.Config{DevAutoApprove: true}, nil), role: uuid.New()}
@@ -106,6 +118,7 @@ func newGate(t *testing.T) *gateEnv {
 	}
 	g.exec(t, `UPDATE core.sessions SET elevated_until=now()+interval '15 min' WHERE id_hash=$1`, g.session.IDHash)
 	g.exec(t, `INSERT INTO core.service_accounts(id,name,owner_user_id) VALUES($1,$2,$3)`, g.intent.ServiceAccountID, g.intent.ServiceAccountID.String(), uid)
+	g.dropPermissions(t, pid+":manage", pid+":runner")
 	g.exec(t, `INSERT INTO core.permissions(code,module) VALUES('p2iso:manage','p2iso'),('p2iso:runner','p2iso') ON CONFLICT DO NOTHING`)
 	g.exec(t, `INSERT INTO core.roles(id,name) VALUES($1,$2)`, g.role, g.role.String())
 	g.exec(t, `INSERT INTO core.role_permissions(role_id,permission_code) VALUES ($1,'p2iso:manage'),($1,'p2iso:runner')`, g.role)

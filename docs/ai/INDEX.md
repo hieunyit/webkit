@@ -6,6 +6,7 @@ Chọn hướng dẫn ngắn ở cột giữa. Mở ví dụ hoặc nguồn ở 
 
 | Cần làm | Đọc trước | Đọc thêm |
 |---|---|---|
+| Chạy dev, sinh lại mã, test và gate | [Vòng lặp dev](../guides/dev-loop.md) | [Lệnh theo phạm vi](TASKS.md) |
 | Chọn module hay plugin | [Bảng quyết định](../guides/module-vs-plugin.md) | [Cách ly plugin](../guides/plugin-isolation.md) |
 | Tạo plugin, thêm trường | [CRUD](backend/crud.md) | [Từ generator đến test](examples/simple-crud.md) |
 | JOIN, migration, hiệu năng | [Database](backend/database.md) | [Danh bạ SQL](../guides/core-api/directory.md) |
