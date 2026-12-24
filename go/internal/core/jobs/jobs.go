@@ -501,13 +501,13 @@ func (s *Service) redisDispatchWindows() (redispatch, claim time.Duration) {
 // is used) and a claim timeout longer than the redispatch window (capped to it).
 func (s *Service) warnRedisDispatchConfig() {
 	if s.RedisRedispatchAfter <= 0 {
-		s.logger().Warn("jobs.redis_redispatch_after must be positive; using the default", "value", s.RedisRedispatchAfter, "default", defaultRedisRedispatchAfter)
+		s.logger().Warn("jobs.redis_redispatch_after must be positive; using the default", "value", s.RedisRedispatchAfter, "duration", defaultRedisRedispatchAfter)
 	}
 	if s.RedisClaimTimeout <= 0 {
-		s.logger().Warn("jobs.redis_dispatch_claim_timeout must be positive; using the default", "value", s.RedisClaimTimeout, "default", defaultRedisClaimTimeout)
+		s.logger().Warn("jobs.redis_dispatch_claim_timeout must be positive; using the default", "value", s.RedisClaimTimeout, "duration", defaultRedisClaimTimeout)
 	}
 	if redispatch, claim := s.redisDispatchWindows(); s.RedisClaimTimeout > redispatch {
-		s.logger().Warn("jobs.redis_dispatch_claim_timeout exceeds jobs.redis_redispatch_after; capped to it", "value", s.RedisClaimTimeout, "capped", claim)
+		s.logger().Warn("jobs.redis_dispatch_claim_timeout exceeds jobs.redis_redispatch_after; capped to it", "value", s.RedisClaimTimeout, "limit", claim)
 	}
 }
 
