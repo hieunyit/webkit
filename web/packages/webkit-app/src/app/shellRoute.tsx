@@ -1,14 +1,17 @@
-import React, { Suspense, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Outlet, createRoute } from '@tanstack/react-router';
 import { useAuth, type ModuleI18nResource } from '@hieunyit/webkit-core';
 import { settleAll } from '../lib/resolverQueue';
 import { useScopeUrlSync } from '../lib/urlState';
-import { AppShell, type AppShellOverlays } from '../shell/AppShell';
+import type { AppShellOverlays } from '../shell/AppShell';
 import { useActiveModules } from '../shell/plugins';
 import { AppLoadingFallback, LazyPage } from './LazyPage';
 import { MaintenancePage } from './ProtectedRouteGuard';
 import type { RootRouteType } from './rootRoute';
 import type { OverlayState, SessionState } from './sessionState';
+
+// Signed-in chrome only: the sign-in pages do not need it in the initial chunk.
+const AppShell = lazy(() => import('../shell/AppShell').then((m) => ({ default: m.AppShell })));
 
 /** Suspends until every module i18n bundle is registered (X7). */
 function ModuleI18nGate({ resource, children }: { resource: ModuleI18nResource; children: React.ReactNode }) {
