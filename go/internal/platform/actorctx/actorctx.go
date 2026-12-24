@@ -1,5 +1,5 @@
 // Package actorctx carries the actor the core authenticated, under a context key only core packages can reach (P7,
-// docs/review-ext/PLUGIN-SECURITY-REVIEW.md, Low "actor set by the plugin"). module.WithActor is public: a plugin can
+// docs/internal/review-ext/PLUGIN-SECURITY-REVIEW.md, Low "actor set by the plugin"). module.WithActor is public: a plugin can
 // put any Actor in a context it passes to Deps.Audit or Deps.Jobs. The core audit and jobs services take the actor of
 // a plugin call from here instead, so a plugin records only the actor the core put in the request (or job) context.
 package actorctx

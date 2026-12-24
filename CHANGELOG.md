@@ -13,6 +13,8 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 - Config `jobs.redis_redispatch_after` (default `1m`) and `jobs.redis_dispatch_claim_timeout` (default `5s`) for the Redis job transport: how long a published job may stay queued before it is published again, and how soon another pod takes over a publish that was claimed but never completed.
 - Guide `docs/guides/dev-loop.md`: the daily development loop (dependencies, server, web, code generation, tests, gates, new plugin).
+- `docs/getting-started.md`: first run from a checkout to signing in, with the expected result of each step.
+- README files for the npm packages, the Helm chart and the tools under `tools/`.
 - Route option `module.NoReplayStore()` (and field `module.RouteSpec.NoReplayStore`): the `Idempotency-Key` store keeps the key of the route but never its response. A concurrent duplicate still answers 409 `idempotency_key_in_progress`; a retry with the same key after a 2xx answers 422 `idempotency_key_reused` without running the handler again or replaying the response; a retry after a non-2xx runs again. Default unchanged for routes without the option. See `docs/guides/module-authoring.md`.
 - Guide `docs/guides/module-vs-plugin.md`: when to write a plain module and when a plugin.
 - `make docs-check` (CI) now fails when reader-facing docs (README, SECURITY, ARCHITECTURE, runbook, `docs/guides`, `docs/ai`, `docs/reference`) carry internal task, batch or review IDs; the remaining ones were removed.
@@ -117,6 +119,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 - `make test`, `make build`, `make lint` and `make core-api-gen` run their containers with `--network host` (`DOCKER_NET`, override with `DOCKER_NET=` on Docker Desktop), so tests reach a Postgres published on localhost; `make test` accepts `PKG=` to run a subset.
 - Advance notice: the next major release will default `config.strict` to `true` (it stays `false` for now). Set `WEBKIT_CONFIG_STRICT=true` today to find unknown, dead or weak configuration keys early.
 - `testkit.ResetModuleSchema` (and so `NewWithDB`/`NewWithDBContract`) now applies the same guard as the other destructive test resets: it drops a module schema only on a database whose name contains `test` as a whole word, or with `WEBKIT_TEST_ALLOW_DROP=1`.
+- Internal history (`docs/progress`, `docs/review-ext`) moved to `docs/internal/`. OpenAPI descriptions of the auth, me, users, audit and batch operations and the shared problem responses are in English, with examples; no contract change.
 - `POST /me/api-tokens`, `POST /me/mfa-factors`, `POST /me/recovery-codes:regenerate`, `POST /scim-tokens` and `POST /service-accounts/{service_account_id}/tokens` use `module.NoReplayStore()`. A retry with the same `Idempotency-Key` after a successful response now answers 422 `idempotency_key_reused` instead of running again and issuing a second secret; send a new key to issue another one. A concurrent duplicate answers 409 `idempotency_key_in_progress`. Their responses are still never stored.
 - Web: `createApp` loads the signed-in shell (`AppShell`) as a separate chunk, about 5 KB less gzip JavaScript on the sign-in pages (PRF-06).
 - `POST /groups/{group_id}/members:batchAdd` sets `batch.Spec.Reapplicable`, so a batch of up to 200 members, its manager notifications included, no longer overflows PostgreSQL's subtransaction cache. Its `Spec.Lock` now locks the group, the users (`FOR SHARE`) and their existing memberships in id order, and the per-user checks (active user, anti-escalation, term cap) read through the batch transaction under those locks: a user disabled concurrently is either refused or disabled after the batch, never left as a member. A group deleted after the request started now answers 404 before any member is added. The summary notification to member managers is sent under one savepoint (one per manager only when a send fails). `POST /groups/{group_id}/members` runs the same checks in its insert transaction after locking the group and the user. Results, audit entries and denials are unchanged.
@@ -323,7 +326,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
   `core_api.audit_chain_head` bị xoá; `capabilities_hash` thành `sha256v2:` (bản duyệt cũ cùng năng lực tự chuyển);
   pluginlint cấm `reflect`, `go/platform/config`, `go/webkit`, `httputil`, `httptest`, `go` trần (lỗi, không còn cảnh
   báo) và chỉ cho import danh sách gói webkit an toàn. Trong lúc rolling upgrade, pod bản cũ ghi audit của plugin sẽ lỗi
-  (hàm cũ đã bị xoá vì chính nó là lỗ H1) cho tới khi được thay. Xem docs/review-ext/PLUGIN-SECURITY-REVIEW.md.
+  (hàm cũ đã bị xoá vì chính nó là lỗ H1) cho tới khi được thay. Xem docs/internal/review-ext/PLUGIN-SECURITY-REVIEW.md.
 - Thao tác lô nhận `items: [{id, version}]`; gửi `ids` hoặc `filter` → 428. `batchTarget` (webkit-core) đổi thành `batchItems`.
 - npm scope đổi từ `@hieuny` sang `@hieunyit`.
 - `migrate.on_start` mặc định `false` (OPS-03): bật bằng `WEBKIT_MIGRATE_ON_START=true` hoặc chạy lệnh `migrate`; Helm vẫn migrate qua Job.

@@ -14,7 +14,7 @@ import {
   translateErrorCode,
 } from './index';
 
-// O1 (docs/review-ext/O1-codes.md) + spec 6.2 + apierr registry (go/internal/platform/errors, auth component).
+// O1 (docs/internal/review-ext/O1-codes.md) + spec 6.2 + apierr registry (go/internal/platform/errors, auth component).
 const PROBLEM_CODES = [
   ...Object.values(ERROR_CODES),
   'batch_too_large',

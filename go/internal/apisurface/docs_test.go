@@ -98,8 +98,8 @@ var (
 
 // Dated records keep the numbers that were true when they were written.
 var historicalDocs = []string{
-	"CHANGELOG.md", "docs/DECISIONS.md", "docs/COMPLIANCE", "docs/progress/", "docs/improvement/", "docs/plans/",
-	"docs/audit/", "docs/review-ext/", "docs/archive/",
+	"CHANGELOG.md", "docs/DECISIONS.md", "docs/COMPLIANCE", "docs/improvement/", "docs/plans/",
+	"docs/audit/", "docs/internal/", "docs/archive/",
 }
 
 // livingDocs lists every Markdown file of the repository that describes the current state.

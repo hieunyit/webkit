@@ -1,0 +1,27 @@
+# Helm chart webkit
+
+Chart triển khai một ứng dụng webkit: Deployment, Job migrate (hook `pre-install,pre-upgrade`), CronJob tạo/tách partition audit, NetworkPolicy, PodDisruptionBudget, và tuỳ chọn Ingress, ServiceMonitor, PrometheusRule, dashboard Grafana.
+
+> **Chưa publish** lên OCI registry. Cài từ checkout của repo. Image cũng chỉ có khi đã build (xem [phát hành](../../../docs/RELEASING.md)).
+
+## Cần có trước
+
+- Kubernetes >= 1.26, PostgreSQL và Redis (chart không cài hai dịch vụ này).
+- Secret `webkit-secrets` (`secrets.existingSecret`) cho pod ứng dụng: bắt buộc `WEBKIT_DB_URL`, `WEBKIT_REDIS_URL`; production cần thêm các khoá trong `secrets.appKeys`.
+- Secret `webkit-migrate-secrets` (`secrets.migrateSecret`) chỉ có `WEBKIT_DB_MIGRATE_URL` (role DDL, cần `CREATEROLE` để tạo role cho plugin).
+- Mật khẩu DB của từng plugin (`pluginDB`). Argo CD hoặc công cụ dùng `helm template` phải đặt `pluginDB.existingSecret`.
+
+## Cài đặt
+
+```sh
+helm lint deploy/helm/webkit --strict
+helm upgrade --install webkit deploy/helm/webkit -n <ns> -f my-values.yaml
+```
+
+Đặt ít nhất `config.app.base_url`, `image.tag` hoặc `image.digest`, `ingress`, và CIDR trong `networkPolicy.egress` (mặc định chặn mọi egress ngoài danh sách).
+
+## Tham chiếu
+
+- [values.yaml](values.yaml) (có chú thích từng khoá), [values.schema.json](values.schema.json).
+- Khoá dưới `config:` được render thành `webkit.yaml`: [tham chiếu cấu hình](../../../docs/reference/config.md). Không đặt bí mật ở đây.
+- [Runbook](../../../docs/runbook.md) (cài đặt, nâng cấp, rollback) và [hướng dẫn nâng cấp](../../../docs/guides/upgrading.md).

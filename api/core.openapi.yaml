@@ -2,9 +2,13 @@ openapi: 3.1.0
 info:
   title: webkit Core API
   version: 1.0.0
-  summary: Chuẩn API lõi của khung ứng dụng webkit 1.0
+  summary: "Core API standard of the webkit 1.0 application framework"
   # Changelog shown in /api/docs (newest first; Spectral wk-changelog). Add an entry with every API change.
   x-changelog:
+    - version: 1.0.0
+      date: '2026-12-24'
+      changes:
+        - 'Documentation only, no contract change: descriptions of the auth, me, users, audit and batch operations and the shared problem+json responses are now in English, with request, response and problem examples.'
     - version: 1.0.0
       date: '2026-12-23'
       changes:
@@ -117,11 +121,11 @@ security:
   - BearerToken: []
 tags:
   - name: auth
-    description: Xác thực, phiên đăng nhập và SSO
+    description: "Authentication, sign-in sessions and SSO"
   - name: me
-    description: Hồ sơ, phiên, MFA, token và thông báo cá nhân
+    description: "Your own profile, sessions, MFA, tokens and notifications"
   - name: users
-    description: Quản lý người dùng
+    description: "User management"
   - name: groups
     description: Quản lý nhóm người dùng
   - name: service-accounts
@@ -129,7 +133,7 @@ tags:
   - name: rbac
     description: Danh mục quyền, vai trò và phân quyền
   - name: audit
-    description: Nhật ký kiểm toán
+    description: "Audit log"
   - name: dataio
     description: Nhập CSV, xuất dữ liệu và hàng đợi job
   - name: system
@@ -152,7 +156,7 @@ paths:
   /auth/machine-enrollments:
     post:
       operationId: enrollMachine
-      summary: Cấp chứng thư cho runner
+      summary: "Issue a runner certificate"
       x-summary-en: Enroll a runner
       description: Exchange the one-use enrollment token over direct TLS for a client certificate and dedicated bearer.
       tags: [auth]
@@ -191,7 +195,7 @@ paths:
   /auth/machine-renewals:
     post:
       operationId: renewMachine
-      summary: Gia hạn chứng thư runner
+      summary: "Renew a runner certificate"
       x-summary-en: Renew runner credentials
       description: During the last 12 hours of the credential lifetime, rotate the current client certificate and matching bearer atomically.
       tags: [auth]
@@ -231,7 +235,7 @@ paths:
   /auth/sessions:
     post:
       operationId: createSession
-      summary: Đăng nhập bước 1 (email và mật khẩu)
+      summary: "Sign in, step 1 (email and password)"
       x-summary-en: Sign in step 1 (email and password)
       tags: [auth]
       x-public: true
@@ -241,6 +245,9 @@ paths:
         required: true
         content:
           application/json:
+            example:
+              email: an@example.com
+              password: correct-horse-battery-staple
             schema:
               type: object
               required: [email, password]
@@ -257,7 +264,7 @@ paths:
                   maxLength: 256
       responses:
         '201':
-          description: Phiên chờ MFA hoặc đăng ký MFA đã được tạo
+          description: "A session waiting for MFA or MFA enrollment was created"
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -265,6 +272,17 @@ paths:
               $ref: '#/components/headers/RequestId'
           content:
             application/json:
+              example:
+                id: 0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e70
+                status: active
+                user:
+                  id: 0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e6f
+                  name: An Nguyen
+                  email: an@example.com
+                csrf_token: example-csrf-token
+                created_at: '2026-12-01T08:30:00Z'
+                idle_expires_at: '2026-12-01T09:00:00Z'
+                expires_at: '2026-12-01T20:30:00Z'
               schema:
                 $ref: '#/components/schemas/Session'
         '401':
@@ -281,7 +299,7 @@ paths:
   /auth/sessions/current:
     get:
       operationId: getCurrentSession
-      summary: Lấy phiên hiện tại kèm csrf_token
+      summary: "Get the current session with its csrf_token"
       x-summary-en: Get current session with csrf_token
       tags: [auth]
       x-permission: authenticated
@@ -289,9 +307,20 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Thông tin phiên hiện tại
+          description: "Current session information"
           content:
             application/json:
+              example:
+                id: 0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e70
+                status: active
+                user:
+                  id: 0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e6f
+                  name: An Nguyen
+                  email: an@example.com
+                csrf_token: example-csrf-token
+                created_at: '2026-12-01T08:30:00Z'
+                idle_expires_at: '2026-12-01T09:00:00Z'
+                expires_at: '2026-12-01T20:30:00Z'
               schema:
                 $ref: '#/components/schemas/Session'
         '401':
@@ -302,7 +331,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     delete:
       operationId: deleteCurrentSession
-      summary: Đăng xuất và xoá cookie phiên
+      summary: "Sign out and clear the session cookie"
       x-summary-en: Sign out and clear session cookie
       tags: [auth]
       x-permission: authenticated
@@ -310,7 +339,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '204':
-          description: Đã đăng xuất
+          description: "Signed out"
         '401':
           $ref: '#/components/responses/Unauthorized'
         '400':
@@ -321,7 +350,7 @@ paths:
   /auth/sessions/current:verifyMfa:
     post:
       operationId: verifySessionMfa
-      summary: Xác thực bước 2 (TOTP, recovery code hoặc WebAuthn assertion)
+      summary: "Second-factor verification (TOTP, recovery code or WebAuthn assertion)"
       x-summary-en: Verify step 2 (TOTP, recovery code, or WebAuthn assertion)
       tags: [auth]
       x-permission: authenticated
@@ -349,7 +378,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Phiên đã được kích hoạt
+          description: "The session has been activated"
           content:
             application/json:
               schema:
@@ -366,7 +395,7 @@ paths:
   /auth/sessions/current:enrollMfa:
     post:
       operationId: enrollSessionMfa
-      summary: Sinh secret TOTP cho lần đăng ký MFA đầu tiên
+      summary: "Generate the TOTP secret for the first MFA enrollment"
       x-summary-en: Generate TOTP secret for initial MFA enrollment
       tags: [auth]
       x-permission: authenticated
@@ -383,7 +412,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Thông tin khởi tạo TOTP
+          description: "TOTP enrollment data"
           content:
             application/json:
               schema:
@@ -398,7 +427,7 @@ paths:
   /auth/sessions/current:confirmMfa:
     post:
       operationId: confirmSessionMfa
-      summary: Xác nhận mã TOTP lần đầu và trả mã khôi phục một lần duy nhất
+      summary: "Confirm the first TOTP code and return the recovery codes once"
       x-summary-en: Confirm initial TOTP code and return one-time recovery codes
       tags: [auth]
       x-permission: authenticated
@@ -420,7 +449,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Phiên hoạt động kèm 10 mã khôi phục
+          description: "Active session with 10 recovery codes"
           content:
             application/json:
               schema:
@@ -447,11 +476,9 @@ paths:
   /auth/sessions/current:reauthenticate:
     post:
       operationId: reauthenticateSession
-      summary: Mở phiên nâng cấp 15 phút bằng mã MFA
+      summary: "Open a 15-minute step-up session with an MFA code"
       x-summary-en: Open a 15-minute elevated session with MFA
-      description: >-
-        Gửi đúng một trong code (TOTP), recovery_code, webauthn_assertion. Tài khoản chưa có yếu tố MFA nào thì
-        gửi password; tài khoản đã có MFA gửi password nhận 401 invalid_credentials. Không gửi gì là 400 invalid_request.
+      description: "Send exactly one of code (TOTP), recovery_code or webauthn_assertion. An account without any MFA factor sends password; an account with MFA that sends password gets 401 invalid_credentials. Sending nothing is 400 invalid_request."
       tags: [auth]
       x-permission: authenticated
       x-rate-limit: 5/15min/user
@@ -470,7 +497,7 @@ paths:
                   type: string
                   maxLength: 64
                 password:
-                  description: Chỉ cho tài khoản chưa có yếu tố MFA nào
+                  description: "Only for accounts without any MFA factor"
                   type: string
                   format: password
                   maxLength: 1024
@@ -482,7 +509,7 @@ paths:
         '422':
           $ref: '#/components/responses/ValidationFailed'
         '200':
-          description: Thời hạn phiên nâng cấp
+          description: "Step-up session expiry"
           content:
             application/json:
               schema:
@@ -503,7 +530,7 @@ paths:
   /auth/sessions/current:confirmLink:
     post:
       operationId: confirmSsoLink
-      summary: Xác nhận liên kết danh tính SSO với tài khoản local sẵn có
+      summary: "Confirm linking an SSO identity to an existing local account"
       x-summary-en: Confirm linking SSO identity to an existing local account
       tags: [auth]
       x-permission: authenticated
@@ -523,7 +550,7 @@ paths:
                   minLength: 1
                 code:
                   type: string
-                  description: Mã MFA local (SSO-05). Bắt buộc khi tài khoản có MFA đã kích hoạt; server trả 401 nếu thiếu hoặc sai. Bỏ trống khi tài khoản chưa có MFA.
+                  description: "Local MFA code. Required when the account has active MFA; the server returns 401 when it is missing or wrong. Leave empty when the account has no MFA."
                   maxLength: 12
       responses:
         '422':
@@ -531,7 +558,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Đã liên kết và kích hoạt phiên
+          description: "Linked and session activated"
           content:
             application/json:
               schema:
@@ -546,7 +573,7 @@ paths:
   /auth/sessions/current:webauthnChallenge:
     post:
       operationId: createWebauthnChallenge
-      summary: Lấy challenge WebAuthn cho bước MFA bằng passkey
+      summary: "Get a WebAuthn challenge for the passkey MFA step"
       x-summary-en: Get WebAuthn challenge for passkey MFA verification
       tags: [auth]
       x-permission: authenticated
@@ -578,7 +605,7 @@ paths:
   /auth/password-reset-requests:
     post:
       operationId: requestPasswordReset
-      summary: Yêu cầu đặt lại mật khẩu
+      summary: "Request a password reset"
       x-summary-en: Request a password reset
       tags: [auth]
       x-public: true
@@ -600,7 +627,7 @@ paths:
                   maxLength: 255
       responses:
         '202':
-          description: Yêu cầu đã được tiếp nhận
+          description: "The request has been accepted"
         '422':
           $ref: '#/components/responses/ValidationFailed'
         '429':
@@ -613,7 +640,7 @@ paths:
   /auth/password-resets:
     post:
       operationId: resetPassword
-      summary: Đặt mật khẩu mới bằng token đặt lại hoặc kích hoạt lại
+      summary: "Set a new password with a reset or reactivation token"
       x-summary-en: Set a new password using reset or reactivation token
       tags: [auth]
       x-public: true
@@ -639,7 +666,7 @@ paths:
                   maxLength: 256
       responses:
         '201':
-          description: Phiên chờ đăng ký MFA (với token reactivate)
+          description: "Session waiting for MFA enrollment (with a reactivate token)"
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -648,7 +675,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Session'
         '204':
-          description: Đã đặt lại mật khẩu và huỷ mọi phiên cũ
+          description: "Password reset and all old sessions revoked"
         '422':
           $ref: '#/components/responses/ValidationFailed'
         '429':
@@ -661,7 +688,7 @@ paths:
   /auth/invitation-acceptances:
     post:
       operationId: acceptInvitation
-      summary: Chấp nhận lời mời và đặt mật khẩu ban đầu
+      summary: "Accept an invitation and set the initial password"
       x-summary-en: Accept invitation and set initial password
       tags: [auth]
       x-public: true
@@ -691,7 +718,7 @@ paths:
                   maxLength: 120
       responses:
         '201':
-          description: Phiên chờ đăng ký MFA
+          description: "Session waiting for MFA enrollment"
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -711,7 +738,7 @@ paths:
   /auth/email-change-confirmations:
     post:
       operationId: confirmEmailChange
-      summary: Xác nhận thay đổi email
+      summary: "Confirm an email change"
       x-summary-en: Confirm email change
       tags: [auth]
       x-public: true
@@ -734,7 +761,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '204':
-          description: Email đã được cập nhật
+          description: "The email has been updated"
         '422':
           $ref: '#/components/responses/ValidationFailed'
         '400':
@@ -745,7 +772,7 @@ paths:
   /auth/sso/providers:
     get:
       operationId: getPublicSsoConfig
-      summary: Danh sách IdP đang bật và chế độ SSO cho trang đăng nhập
+      summary: "Enabled identity providers and SSO mode for the sign-in page"
       x-summary-en: List enabled IdPs and SSO mode for sign-in page
       tags: [auth]
       x-public: true
@@ -756,7 +783,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '200':
-          description: Chế độ SSO và danh sách IdP
+          description: "SSO mode and identity provider list"
           content:
             application/json:
               schema:
@@ -768,7 +795,7 @@ paths:
                     enum: [off, optional, enforced]
                   deploy_env:
                     type: string
-                    description: Nhãn môi trường triển khai cho trang đăng nhập (GET /meta cần đăng nhập)
+                    description: "Deployment environment label for the sign-in page (GET /meta requires authentication)"
                   brand:
                     $ref: '#/components/schemas/Brand'
                   providers:
@@ -787,7 +814,7 @@ paths:
   /auth/sso/{provider_id}/authorize:
     get:
       operationId: authorizeSso
-      summary: Chuyển hướng tới IdP theo OIDC Authorization Code + PKCE
+      summary: "Redirect to the identity provider using OIDC Authorization Code + PKCE"
       x-summary-en: Redirect to IdP via OIDC Authorization Code + PKCE
       tags: [auth]
       x-public: true
@@ -815,7 +842,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '302':
-          description: Chuyển hướng tới IdP
+          description: "Redirect to the identity provider"
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -825,7 +852,7 @@ paths:
   /auth/sso/{provider_id}/callback:
     get:
       operationId: callbackSso
-      summary: Tiếp nhận callback từ IdP và khởi tạo phiên
+      summary: "Receive the identity provider callback and create the session"
       x-summary-en: Handle IdP callback and establish session
       tags: [auth]
       x-public: true
@@ -860,7 +887,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '302':
-          description: Chuyển hướng về return_to, /login/link, /login/mfa hoặc /login?error=
+          description: "Redirect to return_to, /login/link, /login/mfa or /login?error="
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -870,7 +897,7 @@ paths:
   /auth/sso/{provider_id}/logout:
     get:
       operationId: logoutSsoRp
-      summary: Đăng xuất phía RP (huỷ phiên rồi chuyển tới end_session_endpoint của IdP khi bật sso.rp_logout)
+      summary: "RP-initiated sign-out (revokes the session, then redirects to the identity provider's end_session_endpoint when sso.rp_logout is on)"
       x-summary-en: RP-initiated logout (end session and redirect to IdP end_session_endpoint when sso.rp_logout is enabled)
       tags: [auth]
       x-public: true
@@ -890,14 +917,14 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '302':
-          description: Chuyển hướng tới end_session_endpoint của IdP hoặc /login
+          description: "Redirect to the identity provider's end_session_endpoint or to /login"
         '400':
           $ref: '#/components/responses/BadRequest'
 
   /auth/sso/{provider_id}/backchannel-logout:
     post:
       operationId: backchannelLogoutSso
-      summary: Tiếp nhận OIDC Back-Channel Logout token từ IdP
+      summary: "Receive an OIDC Back-Channel Logout token from the identity provider"
       x-summary-en: Receive OIDC Back-Channel Logout token from IdP
       tags: [auth]
       x-public: true
@@ -928,9 +955,9 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '200':
-          description: Đã huỷ phiên theo sid hoặc sub
+          description: "Sessions revoked by sid or sub"
         '400':
-          description: Token đăng xuất không hợp lệ
+          description: "Invalid logout token"
         '403':
           $ref: '#/components/responses/Forbidden'
 
@@ -940,7 +967,7 @@ paths:
   /me:
     get:
       operationId: getMe
-      summary: Hồ sơ người dùng hiện tại
+      summary: "Current user's profile"
       x-summary-en: Get current user profile
       tags: [me]
       x-permission: authenticated
@@ -948,12 +975,24 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Hồ sơ cá nhân
+          description: "Own profile"
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
           content:
             application/json:
+              example:
+                id: 0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e6f
+                email: an@example.com
+                name: An Nguyen
+                locale: en
+                status: active
+                is_mfa_enrolled: true
+                is_super_admin: false
+                version: 3
+                created_at: '2026-12-01T08:30:00Z'
+                updated_at: '2026-12-01T08:30:00Z'
+                last_login_at: '2026-12-01T08:30:00Z'
               schema:
                 $ref: '#/components/schemas/Me'
         '401':
@@ -964,7 +1003,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     patch:
       operationId: updateMe
-      summary: Cập nhật tên hoặc ngôn ngữ cá nhân
+      summary: "Update your own name or language"
       x-summary-en: Update current user name or locale
       tags: [me]
       x-permission: authenticated
@@ -974,6 +1013,9 @@ paths:
         required: true
         content:
           application/merge-patch+json:
+            example:
+              name: An Nguyen
+              locale: en
             schema:
               type: object
               additionalProperties: false
@@ -989,7 +1031,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Hồ sơ đã cập nhật
+          description: "Profile updated"
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -1013,7 +1055,7 @@ paths:
   /me/email-changes:
     post:
       operationId: requestEmailChange
-      summary: Yêu cầu đổi email cá nhân (cần phiên nâng cấp)
+      summary: "Request a change of your own email (step-up session required)"
       x-summary-en: Request email change (requires elevated session)
       tags: [me]
       x-permission: authenticated
@@ -1036,7 +1078,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '202':
-          description: Đã gửi liên kết xác nhận tới email mới
+          description: "Confirmation link sent to the new email"
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
@@ -1051,7 +1093,7 @@ paths:
   /me/preferences:
     get:
       operationId: getMyPreferences
-      summary: Lấy cài đặt cá nhân
+      summary: "Get personal preferences"
       x-summary-en: Get personal preferences
       tags: [me]
       x-permission: authenticated
@@ -1059,7 +1101,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Cài đặt cá nhân
+          description: "Personal preferences"
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -1075,7 +1117,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     patch:
       operationId: updateMyPreferences
-      summary: Cập nhật cài đặt cá nhân
+      summary: "Update personal preferences"
       x-summary-en: Update personal preferences
       tags: [me]
       x-permission: authenticated
@@ -1091,7 +1133,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Cài đặt cá nhân sau cập nhật
+          description: "Personal preferences after the update"
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -1115,7 +1157,7 @@ paths:
   /me/permissions:
     get:
       operationId: getMyPermissions
-      summary: Lấy danh sách quyền hiệu lực của bản thân
+      summary: "Get your own effective permissions"
       x-summary-en: List own effective permissions
       tags: [me]
       x-permission: authenticated
@@ -1127,7 +1169,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Quyền hiệu lực và nguồn cấp quyền
+          description: "Effective permissions and their sources"
           content:
             application/json:
               schema:
@@ -1154,7 +1196,7 @@ paths:
   /me/sessions:
     get:
       operationId: listMySessions
-      summary: Danh sách phiên đang hoạt động của bản thân
+      summary: "List your own active sessions"
       x-summary-en: List own active sessions
       tags: [me]
       x-permission: authenticated
@@ -1167,7 +1209,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Trang danh sách phiên
+          description: "One page of sessions"
           content:
             application/json:
               schema:
@@ -1189,7 +1231,7 @@ paths:
   /me/sessions/{session_id}:
     delete:
       operationId: revokeMySession
-      summary: Đăng xuất một thiết bị khác
+      summary: "Sign out another device"
       x-summary-en: Revoke another device session
       tags: [me]
       x-permission: authenticated
@@ -1203,7 +1245,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '204':
-          description: Đã thu hồi phiên
+          description: "Session revoked"
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -1218,7 +1260,7 @@ paths:
   /me/sessions:revokeOthers:
     post:
       operationId: revokeOtherMySessions
-      summary: Thu hồi toàn bộ phiên trên các thiết bị khác
+      summary: "Revoke all sessions on other devices"
       x-summary-en: Revoke all sessions on other devices
       tags: [me]
       x-permission: authenticated
@@ -1235,7 +1277,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Số phiên đã thu hồi
+          description: "Number of sessions revoked"
           content:
             application/json:
               schema:
@@ -1255,7 +1297,7 @@ paths:
   /me/login-history:
     get:
       operationId: listMyLoginHistory
-      summary: Lịch sử đăng nhập 30 ngày gần nhất
+      summary: "Sign-in history of the last 30 days"
       x-summary-en: Sign-in history for the last 30 days
       tags: [me]
       x-permission: authenticated
@@ -1268,7 +1310,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách sự kiện đăng nhập
+          description: "List of sign-in events"
           content:
             application/json:
               schema:
@@ -1290,7 +1332,7 @@ paths:
   /me/password:
     put:
       operationId: changeMyPassword
-      summary: Đổi mật khẩu và huỷ các phiên khác
+      summary: "Change the password and revoke other sessions"
       x-summary-en: Change password and revoke other sessions
       tags: [me]
       x-permission: authenticated
@@ -1316,7 +1358,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '204':
-          description: Đã đổi mật khẩu
+          description: "Password changed"
         '422':
           $ref: '#/components/responses/ValidationFailed'
         '400':
@@ -1329,7 +1371,7 @@ paths:
   /me/mfa-factors:
     get:
       operationId: listMyMfaFactors
-      summary: Danh sách thiết bị MFA của bản thân
+      summary: "List your own MFA devices"
       x-summary-en: List own MFA factors
       tags: [me]
       x-permission: authenticated
@@ -1342,7 +1384,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách MfaFactor
+          description: "List of MfaFactor"
           content:
             application/json:
               schema:
@@ -1362,7 +1404,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     post:
       operationId: createMyMfaFactor
-      summary: Bắt đầu đăng ký thiết bị MFA (totp hoặc webauthn)
+      summary: "Start enrolling an MFA device (totp or webauthn)"
       x-summary-en: Start enrolling an MFA factor (totp or webauthn)
       tags: [me]
       x-permission: authenticated
@@ -1389,7 +1431,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '201':
-          description: Khởi tạo TOTP hoặc WebAuthn passkey
+          description: "TOTP or WebAuthn passkey enrollment data"
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -1419,7 +1461,7 @@ paths:
   /me/mfa-factors/{factor_id}:confirm:
     post:
       operationId: confirmMyMfaFactor
-      summary: Xác nhận kích hoạt thiết bị MFA (code TOTP hoặc attestation WebAuthn)
+      summary: "Confirm activation of an MFA device (TOTP code or WebAuthn attestation)"
       x-summary-en: Confirm MFA factor activation (TOTP code or WebAuthn attestation)
       tags: [me]
       x-permission: authenticated
@@ -1449,7 +1491,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Thiết bị MFA đã xác nhận
+          description: "MFA device confirmed"
           content:
             application/json:
               schema:
@@ -1468,7 +1510,7 @@ paths:
   /me/mfa-factors/{factor_id}:
     delete:
       operationId: deleteMyMfaFactor
-      summary: Gỡ thiết bị MFA (cần phiên nâng cấp)
+      summary: "Remove an MFA device (step-up session required)"
       x-summary-en: Remove an MFA factor (requires elevated session)
       tags: [me]
       x-permission: authenticated
@@ -1483,7 +1525,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '204':
-          description: Đã gỡ thiết bị MFA
+          description: "MFA device removed"
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1498,7 +1540,7 @@ paths:
   /me/recovery-codes:regenerate:
     post:
       operationId: regenerateMyRecoveryCodes
-      summary: Sinh bộ 10 mã khôi phục mới (mã cũ hết hiệu lực)
+      summary: "Generate a new set of 10 recovery codes (old codes stop working)"
       x-summary-en: Regenerate 10 new recovery codes (invalidates previous codes)
       tags: [me]
       x-permission: authenticated
@@ -1516,7 +1558,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách 10 mã khôi phục mới
+          description: "List of 10 new recovery codes"
           content:
             application/json:
               schema:
@@ -1539,7 +1581,7 @@ paths:
   /me/api-tokens:
     get:
       operationId: listMyApiTokens
-      summary: Danh sách API token cá nhân
+      summary: "List personal API tokens"
       x-summary-en: List personal API tokens
       tags: [me]
       x-permission: authenticated
@@ -1552,7 +1594,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách ApiToken
+          description: "List of ApiToken"
           content:
             application/json:
               schema:
@@ -1572,7 +1614,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     post:
       operationId: createMyApiToken
-      summary: Tạo API token cá nhân (hạn tối đa 90 ngày, cần phiên nâng cấp)
+      summary: "Create a personal API token (lifetime at most 90 days, step-up session required)"
       x-summary-en: Create a personal API token (max 90 days, requires elevated session)
       tags: [me]
       x-permission: authenticated
@@ -1606,7 +1648,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '201':
-          description: Token đã tạo (giá trị token chỉ trả về một lần)
+          description: "Token created (the token value is returned only once)"
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -1626,7 +1668,7 @@ paths:
   /me/api-tokens/{token_id}:
     delete:
       operationId: revokeMyApiToken
-      summary: Thu hồi API token cá nhân
+      summary: "Revoke a personal API token"
       x-summary-en: Revoke a personal API token
       tags: [me]
       x-permission: authenticated
@@ -1640,7 +1682,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '204':
-          description: Đã thu hồi token
+          description: "Token revoked"
         '404':
           $ref: '#/components/responses/NotFound'
         '400':
@@ -1653,7 +1695,7 @@ paths:
   /me/saved-filters:
     get:
       operationId: listMySavedFilters
-      summary: Danh sách bộ lọc đã lưu (của mình và được chia sẻ)
+      summary: "List saved filters (your own and shared ones)"
       x-summary-en: List saved filters (own and shared)
       tags: [me]
       x-permission: authenticated
@@ -1670,7 +1712,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách SavedFilter
+          description: "List of SavedFilter"
           content:
             application/json:
               schema:
@@ -1690,7 +1732,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     post:
       operationId: createMySavedFilter
-      summary: Lưu bộ lọc mới
+      summary: "Save a new filter"
       x-summary-en: Create a saved filter
       tags: [me]
       x-permission: authenticated
@@ -1721,7 +1763,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '201':
-          description: Bộ lọc đã lưu
+          description: "Filter saved"
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -1743,7 +1785,7 @@ paths:
   /me/saved-filters/{saved_filter_id}:
     patch:
       operationId: updateMySavedFilter
-      summary: Cập nhật bộ lọc đã lưu (chỉ chủ sở hữu)
+      summary: "Update a saved filter (owner only)"
       x-summary-en: Update a saved filter (owner only)
       tags: [me]
       x-permission: authenticated
@@ -1777,7 +1819,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Bộ lọc sau cập nhật
+          description: "Filter after the update"
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -1799,7 +1841,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     delete:
       operationId: deleteMySavedFilter
-      summary: Xoá bộ lọc đã lưu
+      summary: "Delete a saved filter"
       x-summary-en: Delete a saved filter
       tags: [me]
       x-permission: authenticated
@@ -1814,7 +1856,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '204':
-          description: Đã xoá bộ lọc
+          description: "Filter deleted"
         '404':
           $ref: '#/components/responses/NotFound'
         '412':
@@ -1831,7 +1873,7 @@ paths:
   /me/notifications:
     get:
       operationId: listMyNotifications
-      summary: Danh sách thông báo trong ứng dụng
+      summary: "List in-app notifications"
       x-summary-en: List in-app notifications
       tags: [me]
       x-permission: authenticated
@@ -1852,7 +1894,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách Notification
+          description: "List of Notification"
           content:
             application/json:
               schema:
@@ -1874,7 +1916,7 @@ paths:
   /me/notifications:count:
     get:
       operationId: countMyUnreadNotifications
-      summary: Đếm số thông báo chưa đọc
+      summary: "Count unread notifications"
       x-summary-en: Count unread notifications
       tags: [me]
       x-permission: authenticated
@@ -1884,7 +1926,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Số lượng thông báo chưa đọc
+          description: "Number of unread notifications"
           content:
             application/json:
               schema:
@@ -1904,7 +1946,7 @@ paths:
   /me/notifications:markRead:
     post:
       operationId: markMyNotificationsRead
-      summary: Đánh dấu thông báo đã đọc
+      summary: "Mark notifications as read"
       x-summary-en: Mark notifications as read
       tags: [me]
       x-permission: authenticated
@@ -1928,7 +1970,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Số thông báo đã cập nhật
+          description: "Number of notifications updated"
           content:
             application/json:
               schema:
@@ -1950,7 +1992,7 @@ paths:
   /me/notification-preferences:
     get:
       operationId: getMyNotificationPreferences
-      summary: Tuỳ chọn kênh nhận thông báo theo loại (NTF-02); tập nhỏ cố định theo loại đã đăng ký nên không phân trang
+      summary: "Notification channel preferences per type; a small set fixed by the registered types, so not paginated"
       x-summary-en: Get notification channel preferences by type
       tags: [me]
       x-permission: authenticated
@@ -1963,7 +2005,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách tuỳ chọn theo loại thông báo
+          description: "Preferences per notification type"
           content:
             application/json:
               schema:
@@ -1987,7 +2029,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     patch:
       operationId: patchMyNotificationPreferences
-      summary: Sửa tuỳ chọn kênh nhận thông báo (loại security.* không tắt được); upsert theo người dùng nên không cần If-Match
+      summary: "Change notification channel preferences (security.* types cannot be turned off); upsert per user, so no If-Match is needed"
       x-summary-en: "Update notification channel preferences (security.* cannot be disabled)"
       tags: [me]
       x-permission: authenticated
@@ -2008,7 +2050,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Tuỳ chọn sau khi sửa
+          description: "Preferences after the change"
           content:
             application/json:
               schema:
@@ -2031,7 +2073,7 @@ paths:
   /me/identities:
     get:
       operationId: listMyIdentities
-      summary: Danh tính SSO đã liên kết với tài khoản hiện tại
+      summary: "SSO identities linked to the current account"
       x-summary-en: List SSO identities linked to current account
       tags: [me, sso]
       x-permission: authenticated
@@ -2044,7 +2086,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách Identity
+          description: "List of Identity"
           content:
             application/json:
               schema:
@@ -2070,7 +2112,7 @@ paths:
   /me/privacy-notice:acknowledge:
     post:
       operationId: acknowledgePrivacyNotice
-      summary: Xác nhận đã đọc thông báo xử lý dữ liệu cá nhân
+      summary: "Acknowledge that the personal data processing notice was read"
       x-summary-en: Acknowledge personal data processing notice
       tags: [me, privacy]
       x-permission: authenticated
@@ -2090,7 +2132,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Thời điểm xác nhận
+          description: "Time of acknowledgement"
           content:
             application/json:
               schema:
@@ -2111,7 +2153,7 @@ paths:
   /me/personal-data:
     get:
       operationId: exportMyPersonalData
-      summary: Tải xuống toàn bộ dữ liệu cá nhân khung lưu trữ về bản thân
+      summary: "Download all personal data that the framework stores about you"
       x-summary-en: Download all stored personal data (DSAR export)
       tags: [me, privacy]
       x-permission: authenticated
@@ -2119,7 +2161,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Bản sao dữ liệu cá nhân dạng JSON
+          description: "Copy of the personal data as JSON"
           headers:
             Content-Disposition:
               schema:
@@ -2143,7 +2185,7 @@ paths:
     x-has-history: true
     get:
       operationId: listUsers
-      summary: Danh sách người dùng (hoặc tìm kiếm UserRef tối đa 20 mục khi không có user:manage)
+      summary: "List users (or search UserRef, at most 20 items, without user:manage)"
       x-summary-en: "List users (or search up to 20 UserRefs without user:manage)"
       tags: [users]
       x-permission: authenticated
@@ -2183,13 +2225,32 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách người dùng
+          description: "List of users"
           content:
             text/csv:
               schema:
                 type: string
-                description: Với Accept text/csv, tối đa 5.000 dòng cùng bộ lọc và quyền của danh sách JSON; vượt thì 413 payload_too_large, dùng POST /exports
+                description: "With Accept text/csv, at most 5,000 rows with the same filters and permissions as the JSON list; above that the response is 413 payload_too_large, use POST /exports"
             application/json:
+              example:
+                items:
+                - id: 0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e6f
+                  email: an@example.com
+                  name: An Nguyen
+                  locale: en
+                  status: active
+                  is_mfa_enrolled: true
+                  version: 3
+                  created_at: '2026-12-01T08:30:00Z'
+                  updated_at: '2026-12-01T08:30:00Z'
+                  groups:
+                  - id: 0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e71
+                    name: Operations
+                  auth_methods:
+                  - password
+                  - mfa:totp
+                next_page_token: example-page-token
+                total_size: 42
               schema:
                 allOf:
                   - $ref: '#/components/schemas/Page'
@@ -2209,7 +2270,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     post:
       operationId: inviteUser
-      summary: Mời người dùng mới (email hạn 72 giờ)
+      summary: "Invite a new user (the email expires after 72 hours)"
       x-summary-en: Invite a new user (72-hour link)
       tags: [users]
       x-permission: user:manage
@@ -2219,13 +2280,19 @@ paths:
         required: true
         content:
           application/json:
+            example:
+              email: an@example.com
+              name: An Nguyen
+              locale: en
+              group_ids:
+              - 0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e71
             schema:
               $ref: '#/components/schemas/UserInviteRequest'
       responses:
         '429':
           $ref: '#/components/responses/RateLimited'
         '201':
-          description: Người dùng ở trạng thái invited
+          description: "User in invited state"
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -2233,6 +2300,16 @@ paths:
               $ref: '#/components/headers/ETag'
           content:
             application/json:
+              example:
+                id: 0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e6f
+                email: an@example.com
+                name: An Nguyen
+                locale: en
+                status: invited
+                is_mfa_enrolled: false
+                version: 1
+                created_at: '2026-12-01T08:30:00Z'
+                updated_at: '2026-12-01T08:30:00Z'
               schema:
                 $ref: '#/components/schemas/User'
         '403':
@@ -2249,7 +2326,7 @@ paths:
   /users:batchInvite:
     post:
       operationId: batchInviteUsers
-      summary: Mời hàng loạt tối đa 200 người dùng (tất cả hoặc không gì)
+      summary: "Invite up to 200 users at once (all or nothing)"
       x-summary-en: Batch invite up to 200 users (all or nothing)
       tags: [users]
       x-permission: user:manage
@@ -2274,7 +2351,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '201':
-          description: Danh sách người dùng đã mời
+          description: "List of invited users"
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -2302,10 +2379,9 @@ paths:
   /users:batchDisable:
     post:
       operationId: batchDisableUsers
-      summary: Vô hiệu hoá hàng loạt người dùng
+      summary: "Disable users in bulk"
       x-summary-en: Batch disable users
-      description: >-
-        Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (cả lô rollback, 422 batch_failed). Không có chế độ filter: "chọn tất cả N" lấy dòng (kèm version) qua GET /users rồi gửi items. Mỗi mục chạy đúng logic của POST /users/{user_id}:disable (chặn tự vô hiệu hoá, super admin cần super admin).
+      description: "all_or_nothing mode. Takes `items` [{id, version}] (1-200): `version` is the object's version (ETag \"v<version>\") as read from the list or a GET, compared like the If-Match of the single-object endpoint on the locked row. Sending `ids`/`filter` or omitting version is 428 if_match_required for the whole request; a stale version is an `etag_mismatch` error of that item (the whole batch is rolled back, 422 batch_failed). There is no filter mode: to \"select all N\", read the rows (with version) through GET /users and send items. Each item runs exactly the logic of POST /users/{user_id}:disable (you cannot disable yourself; a super admin requires a super admin)."
       tags: [users]
       x-permission: user:manage
       x-batch-mode: all_or_nothing
@@ -2315,6 +2391,11 @@ paths:
         required: true
         content:
           application/json:
+            example:
+              items:
+              - id: 0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e6f
+                version: 3
+              reason: Left the company
             schema:
               type: object
               required: [items, reason]
@@ -2345,10 +2426,9 @@ paths:
   /users:batchEnable:
     post:
       operationId: batchEnableUsers
-      summary: Kích hoạt lại hàng loạt người dùng
+      summary: "Reactivate users in bulk"
       x-summary-en: Batch re-enable users
-      description: >-
-        Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (cả lô rollback, 422 batch_failed). Không có chế độ filter (xem batchDisable).
+      description: "all_or_nothing mode. Takes `items` [{id, version}] (1-200): `version` is the object's version (ETag \"v<version>\") as read from the list or a GET, compared like the If-Match of the single-object endpoint on the locked row. Sending `ids`/`filter` or omitting version is 428 if_match_required for the whole request; a stale version is an `etag_mismatch` error of that item (the whole batch is rolled back, 422 batch_failed). There is no filter mode (see batchDisable)."
       tags: [users]
       x-permission: user:manage
       x-batch-mode: all_or_nothing
@@ -2384,10 +2464,9 @@ paths:
   /users:batchResendInvitation:
     post:
       operationId: batchResendUserInvitations
-      summary: Gửi lại lời mời hàng loạt
+      summary: "Resend invitations in bulk"
       x-summary-en: Batch resend user invitations
-      description: >-
-        Chế độ per_item. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (chỉ mục đó lỗi). Mỗi mục chạy và commit riêng; trả 200 với kết quả từng id.
+      description: "per_item mode. Takes `items` [{id, version}] (1-200): `version` is the object's version (ETag \"v<version>\") as read from the list or a GET, compared like the If-Match of the single-object endpoint on the locked row. Sending `ids`/`filter` or omitting version is 428 if_match_required for the whole request; a stale version is an `etag_mismatch` error of that item (only that item fails). Each item runs and commits on its own; the response is 200 with a result per id."
       tags: [users]
       x-permission: user:manage
       x-batch-mode: per_item
@@ -2426,7 +2505,7 @@ paths:
       - $ref: '#/components/parameters/UserId'
     get:
       operationId: getUser
-      summary: Chi tiết người dùng
+      summary: "User details"
       x-summary-en: Get user details
       tags: [users]
       x-permission: authenticated # handler: user:manage hoặc chính mình (spec 8.3)
@@ -2436,16 +2515,32 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Thông tin người dùng
+          description: "User information"
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
           content:
             application/json:
+              example:
+                id: 0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e6f
+                email: an@example.com
+                name: An Nguyen
+                locale: en
+                status: active
+                is_mfa_enrolled: true
+                version: 3
+                created_at: '2026-12-01T08:30:00Z'
+                updated_at: '2026-12-01T08:30:00Z'
+                groups:
+                - id: 0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e71
+                  name: Operations
+                auth_methods:
+                - password
+                - mfa:totp
               schema:
                 $ref: '#/components/schemas/User'
         '304':
-          description: Không thay đổi
+          description: "Not modified"
         '404':
           $ref: '#/components/responses/NotFound'
         '400':
@@ -2456,7 +2551,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     patch:
       operationId: updateUser
-      summary: Cập nhật hồ sơ người dùng hoặc lịch vô hiệu hoá
+      summary: "Update a user's profile or scheduled disable"
       x-summary-en: Update user profile or disable schedule
       tags: [users]
       x-permission: user:manage
@@ -2485,7 +2580,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Người dùng sau cập nhật
+          description: "User after the update"
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -2513,7 +2608,7 @@ paths:
   /users/{user_id}:resendInvitation:
     post:
       operationId: resendUserInvitation
-      summary: Gửi lại lời mời (liên kết cũ hết hiệu lực)
+      summary: "Resend the invitation (the old link stops working)"
       x-summary-en: Resend invitation (invalidates previous link)
       tags: [users]
       x-permission: user:manage
@@ -2536,7 +2631,7 @@ paths:
         '422':
           $ref: '#/components/responses/ValidationFailed'
         '200':
-          description: Người dùng sau khi gửi lại lời mời
+          description: "User after the invitation was resent"
           content:
             application/json:
               schema:
@@ -2557,7 +2652,7 @@ paths:
   /users/{user_id}:revokeInvitation:
     post:
       operationId: revokeUserInvitation
-      summary: Thu hồi lời mời và chuyển người dùng sang disabled
+      summary: "Revoke the invitation and move the user to disabled"
       x-summary-en: Revoke invitation and disable user
       tags: [users]
       x-permission: user:manage
@@ -2579,7 +2674,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '200':
-          description: Người dùng đã chuyển sang disabled
+          description: "User moved to disabled"
           content:
             application/json:
               schema:
@@ -2600,7 +2695,7 @@ paths:
   /users/{user_id}:lock:
     post:
       operationId: lockUser
-      summary: Khoá người dùng (huỷ phiên, từ chối token, giữ quyền)
+      summary: "Lock a user (revokes sessions, rejects tokens, keeps permissions)"
       x-summary-en: Lock user (revoke sessions, reject tokens, keep roles)
       tags: [users]
       x-permission: user:manage
@@ -2628,7 +2723,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '200':
-          description: Người dùng đã bị khoá
+          description: "User locked"
           content:
             application/json:
               schema:
@@ -2649,7 +2744,7 @@ paths:
   /users/{user_id}:unlock:
     post:
       operationId: unlockUser
-      summary: Mở khoá người dùng
+      summary: "Unlock a user"
       x-summary-en: Unlock user
       tags: [users]
       x-permission: user:manage
@@ -2671,7 +2766,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '200':
-          description: Người dùng đã được mở khoá
+          description: "User unlocked"
           content:
             application/json:
               schema:
@@ -2692,7 +2787,7 @@ paths:
   /users/{user_id}:disable:
     post:
       operationId: disableUser
-      summary: Vô hiệu hoá người dùng, chuyển quyền sở hữu và gỡ quyền/nhóm
+      summary: "Disable a user, transfer ownership and remove permissions and groups"
       x-summary-en: Disable user, transfer ownerships, and remove roles/groups
       tags: [users]
       x-permission: user:manage
@@ -2722,7 +2817,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '200':
-          description: Người dùng đã vô hiệu hoá
+          description: "User disabled"
           content:
             application/json:
               schema:
@@ -2743,7 +2838,7 @@ paths:
   /users/{user_id}:enable:
     post:
       operationId: enableUser
-      summary: Kích hoạt lại người dùng (không có vai trò nào)
+      summary: "Reactivate a user (with no roles)"
       x-summary-en: Re-enable user (without roles)
       tags: [users]
       x-permission: user:manage
@@ -2765,7 +2860,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '200':
-          description: Người dùng đã kích hoạt lại
+          description: "User reactivated"
           content:
             application/json:
               schema:
@@ -2786,7 +2881,7 @@ paths:
   /users/{user_id}:resetMfa:
     post:
       operationId: resetUserMfa
-      summary: Đặt lại MFA và gửi liên kết kích hoạt lại 24 giờ (cần phiên nâng cấp)
+      summary: "Reset MFA and send a 24-hour reactivation link (step-up session required)"
       x-summary-en: Reset MFA and send 24-hour reactivation link (requires elevated session)
       tags: [users]
       x-permission: user:manage
@@ -2815,7 +2910,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '200':
-          description: Đã đặt lại MFA của người dùng
+          description: "The user's MFA was reset"
           content:
             application/json:
               schema:
@@ -2834,7 +2929,7 @@ paths:
   /users/{user_id}:sendPasswordReset:
     post:
       operationId: sendUserPasswordReset
-      summary: Gửi email đặt lại mật khẩu cho người dùng
+      summary: "Send a password reset email to a user"
       x-summary-en: Send password reset email to user
       tags: [users]
       x-permission: user:manage
@@ -2842,7 +2937,7 @@ paths:
       parameters:
         - name: If-Match
           in: header
-          description: 'Không bắt buộc, server không kiểm (gửi link đặt lại mật khẩu không đổi bản ghi người dùng)'
+          description: "Optional and not checked by the server (sending a password reset link does not change the user record)"
           schema:
             type: string
             minLength: 1
@@ -2867,7 +2962,7 @@ paths:
         '422':
           $ref: '#/components/responses/ValidationFailed'
         '202':
-          description: Đã đưa email đặt lại mật khẩu vào hàng đợi
+          description: "Password reset email queued"
         '404':
           $ref: '#/components/responses/NotFound'
         '400':
@@ -2880,7 +2975,7 @@ paths:
   /users/{user_id}:anonymize:
     post:
       operationId: anonymizeUser
-      summary: Ẩn danh hoá dữ liệu cá nhân của người dùng đã disabled (không hoàn tác)
+      summary: "Anonymize the personal data of a disabled user (irreversible)"
       x-summary-en: Anonymize personal data of a disabled user (irreversible)
       tags: [users, privacy]
       x-permission: user:manage
@@ -2909,7 +3004,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '200':
-          description: Người dùng đã được ẩn danh hoá
+          description: "User anonymized"
           content:
             application/json:
               schema:
@@ -2930,7 +3025,7 @@ paths:
   /users/{user_id}/effective-permissions:
     get:
       operationId: getUserEffectivePermissions
-      summary: Quyền hiệu lực của người dùng kèm nguồn cấp quyền
+      summary: "A user's effective permissions with their sources"
       x-summary-en: Get user effective permissions with grant sources
       tags: [users, rbac]
       x-permission: user:manage
@@ -2945,7 +3040,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách nguồn quyền hiệu lực
+          description: "List of effective permission sources"
           content:
             application/json:
               schema:
@@ -2964,9 +3059,7 @@ paths:
                   hidden_count:
                     type: integer
                     minimum: 0
-                    description: >-
-                      Số nguồn quyền nằm ở phạm vi mà người gọi không có member:manage (chỉ đếm, không lộ tên);
-                      luôn trả khi hệ thống dùng RBAC chuẩn
+                    description: "Number of permission sources in scopes where the caller lacks member:manage (a count only, no names); always returned when the system uses standard RBAC"
         '404':
           $ref: '#/components/responses/NotFound'
         '400':
@@ -2979,7 +3072,7 @@ paths:
   /users/{user_id}/sessions:
     get:
       operationId: listUserSessions
-      summary: Danh sách phiên đang hoạt động của người dùng
+      summary: "List a user's active sessions"
       x-summary-en: List user active sessions
       tags: [users]
       x-permission: user:manage
@@ -2993,7 +3086,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách Session
+          description: "List of Session"
           content:
             application/json:
               schema:
@@ -3017,7 +3110,7 @@ paths:
   /users/{user_id}/sessions:revokeAll:
     post:
       operationId: revokeAllUserSessions
-      summary: Thu hồi toàn bộ phiên của người dùng
+      summary: "Revoke all sessions of a user"
       x-summary-en: Revoke all user sessions
       tags: [users]
       x-permission: user:manage
@@ -3036,7 +3129,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Số phiên đã thu hồi
+          description: "Number of sessions revoked"
           content:
             application/json:
               schema:
@@ -3058,7 +3151,7 @@ paths:
   /users/{user_id}/ownerships:
     get:
       operationId: listUserOwnerships
-      summary: Tài nguyên người dùng đang sở hữu (lõi và các module)
+      summary: "Resources the user owns (core and modules)"
       x-summary-en: List resources owned by user (core and modules)
       tags: [users]
       x-permission: user:manage
@@ -3072,7 +3165,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách tài nguyên sở hữu
+          description: "List of owned resources"
           content:
             application/json:
               schema:
@@ -3111,7 +3204,7 @@ paths:
       - $ref: '#/components/parameters/UserId'
     get:
       operationId: listUserApiTokens
-      summary: API token cá nhân đang hiệu lực của người dùng (chỉ metadata, không có bí mật)
+      summary: "A user's active personal API tokens (metadata only, no secrets)"
       x-summary-en: List active personal API tokens of user (metadata only)
       tags: [users]
       x-permission: user:manage
@@ -3124,7 +3217,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách UserApiToken
+          description: "List of UserApiToken"
           content:
             application/json:
               schema:
@@ -3152,7 +3245,7 @@ paths:
   /users/{user_id}/api-tokens/{token_id}:
     delete:
       operationId: revokeUserApiToken
-      summary: Thu hồi API token của người dùng (ghi audit user.api_token_revoked)
+      summary: "Revoke a user's API token (writes audit user.api_token_revoked)"
       x-summary-en: Revoke a user API token
       tags: [users]
       x-permission: user:manage
@@ -3168,7 +3261,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '204':
-          description: Đã thu hồi token
+          description: "Token revoked"
         '404':
           $ref: '#/components/responses/NotFound'
         '412':
@@ -3185,12 +3278,9 @@ paths:
   /unused-api-tokens:
     get:
       operationId: listUnusedApiTokens
-      summary: API token (cá nhân và service account) không dùng quá policies.unused_token_days ngày (IAM-11)
+      summary: "API tokens (personal and service account) unused for more than policies.unused_token_days days"
       x-summary-en: List unused API tokens idle past policies.unused_token_days
-      description: >-
-        Danh sách cần xử lý của IAM-11: token còn hiệu lực có lần dùng gần nhất (hoặc ngày tạo nếu chưa dùng) cũ hơn
-        threshold_days. Chỉ metadata, không có bí mật. Job hằng ngày iam.unused_tokens gửi thông báo
-        security.unused_api_tokens cho chủ token (chủ service account) và super admin. threshold_days = 0 là tắt (danh sách rỗng).
+      description: "Tokens that need attention: active tokens whose last use (or creation time if never used) is older than threshold_days. Metadata only, no secrets. The daily job iam.unused_tokens sends a security.unused_api_tokens notification to the token owner (the service account owner) and to super admins. threshold_days = 0 turns this off (empty list)."
       tags: [users]
       x-permission: user:manage
       parameters:
@@ -3202,7 +3292,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách UnusedApiToken
+          description: "List of UnusedApiToken"
           content:
             application/json:
               schema:
@@ -3221,7 +3311,7 @@ paths:
                   threshold_days:
                     type: integer
                     minimum: 0
-                    description: Giá trị policies.unused_token_days đang áp dụng (0 = tắt)
+                    description: "Value of policies.unused_token_days in effect (0 = off)"
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -3232,7 +3322,7 @@ paths:
   /users/{user_id}/identities:
     get:
       operationId: listUserIdentities
-      summary: Danh tính SSO đã liên kết của người dùng
+      summary: "A user's linked SSO identities"
       x-summary-en: List user linked SSO identities
       tags: [users, sso]
       x-permission: user:manage
@@ -3246,7 +3336,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách Identity
+          description: "List of Identity"
           content:
             application/json:
               schema:
@@ -3274,7 +3364,7 @@ paths:
   /users/{user_id}/identities/{identity_id}:
     delete:
       operationId: unlinkUserIdentity
-      summary: Gỡ liên kết danh tính SSO và huỷ phiên người dùng (cần phiên nâng cấp)
+      summary: "Unlink an SSO identity and revoke the user's sessions (step-up session required)"
       x-summary-en: Unlink SSO identity and revoke sessions (requires elevated session)
       tags: [users, sso]
       x-permission: user:manage
@@ -3291,7 +3381,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '204':
-          description: Đã gỡ liên kết danh tính SSO
+          description: "SSO identity unlinked"
         '412':
           $ref: '#/components/responses/PreconditionFailed'
         '428':
@@ -3308,7 +3398,7 @@ paths:
   /users/{user_id}/history:
     get:
       operationId: listUserHistory
-      summary: Lịch sử thay đổi (audit) của người dùng
+      summary: "Change history (audit) of a user"
       x-summary-en: Get user change history (audit)
       tags: [users, audit]
       x-permission: user:manage
@@ -3322,7 +3412,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách AuditEvent
+          description: "List of AuditEvent"
           content:
             application/json:
               schema:
@@ -3455,7 +3545,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Group'
         '304':
-          description: Không thay đổi
+          description: "Not modified"
         '404':
           $ref: '#/components/responses/NotFound'
         '400':
@@ -3632,10 +3722,9 @@ paths:
       - $ref: '#/components/parameters/GroupId'
     post:
       operationId: batchAddGroupMembers
-      summary: Thêm hàng loạt thành viên vào nhóm
+      summary: "Add members to a group in bulk"
       x-summary-en: Batch add members to group
-      description: >-
-        Chế độ all_or_nothing. Nhận `ids` (1-200). `ids` là user_id. Tạo thành viên mới (như POST /groups/{group_id}/members), không sửa đối tượng đã có nên không có version/If-Match.
+      description: "all_or_nothing mode. Takes `ids` (1-200). `ids` are user_id values. Creates new memberships (like POST /groups/{group_id}/members) and does not modify existing objects, so there is no version or If-Match."
       tags: [groups]
       x-permission: group:manage
       x-batch-mode: all_or_nothing
@@ -3676,10 +3765,9 @@ paths:
       - $ref: '#/components/parameters/GroupId'
     post:
       operationId: batchRemoveGroupMembers
-      summary: Gỡ hàng loạt thành viên khỏi nhóm
+      summary: "Remove members from a group in bulk"
       x-summary-en: Batch remove members from group
-      description: >-
-        Chế độ all_or_nothing. Nhận `ids` (1-200). `ids` là user_id. Cần If-Match là ETag của nhóm, giống DELETE /groups/{group_id}/members/{user_id} (thành viên không có version riêng): thiếu là 428, cũ là 412 cho cả request.
+      description: "all_or_nothing mode. Takes `ids` (1-200). `ids` are user_id values. Requires If-Match with the group's ETag, like DELETE /groups/{group_id}/members/{user_id} (memberships have no version of their own): missing is 428, stale is 412 for the whole request."
       tags: [groups]
       x-permission: group:manage
       x-batch-mode: all_or_nothing
@@ -3797,7 +3885,7 @@ paths:
   /groups/{group_id}/history:
     get:
       operationId: listGroupHistory
-      summary: Lịch sử thay đổi (audit) của nhóm
+      summary: "Change history (audit) of a group"
       x-summary-en: Get group change history (audit)
       tags: [groups, audit]
       x-permission: [audit:read, group:manage]
@@ -3811,7 +3899,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách AuditEvent
+          description: "List of AuditEvent"
           content:
             application/json:
               schema:
@@ -3953,7 +4041,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ServiceAccount'
         '304':
-          description: Không thay đổi
+          description: "Not modified"
         '404':
           $ref: '#/components/responses/NotFound'
         '400':
@@ -4120,7 +4208,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách ApiToken
+          description: "List of ApiToken"
           content:
             application/json:
               schema:
@@ -4210,7 +4298,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '204':
-          description: Đã thu hồi token
+          description: "Token revoked"
         '404':
           $ref: '#/components/responses/NotFound'
         '400':
@@ -4223,7 +4311,7 @@ paths:
   /service-accounts/{service_account_id}/history:
     get:
       operationId: listServiceAccountHistory
-      summary: Lịch sử thay đổi (audit) của service account
+      summary: "Change history (audit) of a service account"
       x-summary-en: Get service account change history (audit)
       tags: [service-accounts, audit]
       x-permission: member:manage
@@ -4237,7 +4325,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách AuditEvent
+          description: "List of AuditEvent"
           content:
             application/json:
               schema:
@@ -4406,7 +4494,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Role'
         '304':
-          description: Không thay đổi
+          description: "Not modified"
         '404':
           $ref: '#/components/responses/NotFound'
         '400':
@@ -4516,7 +4604,7 @@ paths:
   /roles/{role_id}/history:
     get:
       operationId: listRoleHistory
-      summary: Lịch sử thay đổi (audit) của vai trò
+      summary: "Change history (audit) of a role"
       x-summary-en: Get role change history (audit)
       tags: [rbac, audit]
       x-permission: [audit:read, role:manage]
@@ -4530,7 +4618,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách AuditEvent
+          description: "List of AuditEvent"
           content:
             application/json:
               schema:
@@ -4657,10 +4745,9 @@ paths:
   /role-bindings:batchDelete:
     post:
       operationId: batchDeleteRoleBindings
-      summary: Xoá hàng loạt phân quyền
+      summary: "Delete role bindings in bulk"
       x-summary-en: Batch delete role bindings
-      description: >-
-        Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (cả lô rollback). Quyền member:manage được kiểm tra trên phạm vi của từng binding trước khi so version; gỡ super admin cần super admin trong phiên step-up.
+      description: "all_or_nothing mode. Takes `items` [{id, version}] (1-200): `version` is the object's version (ETag \"v<version>\") as read from the list or a GET, compared like the If-Match of the single-object endpoint on the locked row. Sending `ids`/`filter` or omitting version is 428 if_match_required for the whole request; a stale version is an `etag_mismatch` error of that item (the whole batch is rolled back). The member:manage permission is checked on the scope of each binding before the version is compared; removing a super admin requires a super admin in a step-up session."
       tags: [rbac]
       x-permission: member:manage
       x-batch-mode: all_or_nothing
@@ -4783,7 +4870,7 @@ paths:
   /audit-events:
     get:
       operationId: listAuditEvents
-      summary: Tra cứu nhật ký kiểm toán (mặc định 7 ngày, tối đa 92 ngày)
+      summary: "Query the audit log (default 7 days, at most 92 days)"
       x-summary-en: Query audit events (default 7 days, max 92 days)
       tags: [audit]
       x-permission: audit:read
@@ -4829,7 +4916,7 @@ paths:
         - $ref: '#/components/parameters/ScopeQuery'
         - name: result
           in: query
-          description: "failure = thất bại (giá trị lưu trong DB); failed là tên cũ, vẫn nhận và hiểu là failure."
+          description: "failure = failed (the value stored in the database); failed is the old name, still accepted and read as failure."
           schema:
             type: string
             enum: [success, denied, failure, failed]
@@ -4855,13 +4942,33 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách AuditEvent
+          description: "List of AuditEvent"
           content:
             text/csv:
               schema:
                 type: string
-                description: Với Accept text/csv, tối đa 5.000 dòng (cần thêm quyền audit:export); vượt thì 413 payload_too_large, dùng POST /exports
+                description: "With Accept text/csv, at most 5,000 rows (also requires the audit:export permission); above that the response is 413 payload_too_large, use POST /exports"
             application/json:
+              example:
+                items:
+                - id: 0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e70
+                  seq: 1042
+                  occurred_at: '2026-12-01T08:30:00Z'
+                  actor:
+                    type: user
+                    id: 0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e6f
+                    name: An Nguyen
+                  action: user.invited
+                  module: core
+                  target:
+                    type: user
+                    id: 0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e71
+                    name: Binh Tran
+                  result: success
+                  request_id: 0192f1a0-9d11-7a02-b1c4-6a7e2f0d9b33
+                  ip: 203.0.113.10
+                  user_agent: Mozilla/5.0
+                next_page_token: example-page-token
               schema:
                 $ref: '#/components/schemas/AuditEventPage'
         '400':
@@ -4874,7 +4981,7 @@ paths:
   /audit-events/{audit_event_id}:
     get:
       operationId: getAuditEvent
-      summary: Chi tiết bản ghi audit kèm changes
+      summary: "Audit record details with changes"
       x-summary-en: Get audit event details with changes
       tags: [audit]
       x-permission: audit:read
@@ -4888,9 +4995,27 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Chi tiết AuditEvent
+          description: "AuditEvent details"
           content:
             application/json:
+              example:
+                id: 0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e70
+                seq: 1042
+                occurred_at: '2026-12-01T08:30:00Z'
+                actor:
+                  type: user
+                  id: 0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e6f
+                  name: An Nguyen
+                action: user.invited
+                module: core
+                target:
+                  type: user
+                  id: 0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e71
+                  name: Binh Tran
+                result: success
+                request_id: 0192f1a0-9d11-7a02-b1c4-6a7e2f0d9b33
+                ip: 203.0.113.10
+                user_agent: Mozilla/5.0
               schema:
                 $ref: '#/components/schemas/AuditEvent'
         '404':
@@ -4905,7 +5030,7 @@ paths:
   /audit-actions:
     get:
       operationId: listAuditActions
-      summary: Danh mục hành động audit của lõi và module
+      summary: "Catalog of core and module audit actions"
       x-summary-en: List audit actions of core and modules
       tags: [audit]
       x-permission: audit:read
@@ -4918,7 +5043,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách hành động audit
+          description: "List of audit actions"
           content:
             application/json:
               schema:
@@ -5491,10 +5616,9 @@ paths:
   /jobs:batchCancel:
     post:
       operationId: batchCancelJobs
-      summary: Huỷ hàng loạt job
+      summary: "Cancel jobs in bulk"
       x-summary-en: Batch cancel background jobs
-      description: >-
-        Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (cả lô rollback). Mỗi job: người tạo hoặc system:manage, giống POST /jobs/{job_id}:cancel; version so sau bước kiểm quyền.
+      description: "all_or_nothing mode. Takes `items` [{id, version}] (1-200): `version` is the object's version (ETag \"v<version>\") as read from the list or a GET, compared like the If-Match of the single-object endpoint on the locked row. Sending `ids`/`filter` or omitting version is 428 if_match_required for the whole request; a stale version is an `etag_mismatch` error of that item (the whole batch is rolled back). Each job: its creator or system:manage, like POST /jobs/{job_id}:cancel; the version is compared after the permission check."
       tags: [dataio]
       x-permission: authenticated
       x-batch-mode: all_or_nothing
@@ -5530,10 +5654,9 @@ paths:
   /jobs:batchRetry:
     post:
       operationId: batchRetryJobs
-      summary: Chạy lại hàng loạt job thất bại
+      summary: "Retry failed jobs in bulk"
       x-summary-en: Batch retry failed background jobs
-      description: >-
-        Chế độ per_item. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (chỉ job đó lỗi).
+      description: "per_item mode. Takes `items` [{id, version}] (1-200): `version` is the object's version (ETag \"v<version>\") as read from the list or a GET, compared like the If-Match of the single-object endpoint on the locked row. Sending `ids`/`filter` or omitting version is 428 if_match_required for the whole request; a stale version is an `etag_mismatch` error of that item (only that job fails)."
       tags: [dataio]
       x-permission: system:manage
       x-batch-mode: per_item
@@ -7761,19 +7884,19 @@ components:
 
   headers:
     RequestId:
-      description: Mã định danh request dùng để nối log và Problem.request_id
+      description: "Request identifier used to correlate logs and Problem.request_id"
       schema:
         type: string
     ETag:
-      description: Phiên bản tài nguyên theo cột version (ví dụ "v12")
+      description: "Resource version taken from the version column (for example \"v12\")"
       schema:
         type: string
     Location:
-      description: Đường dẫn tài nguyên mới tạo hoặc tài nguyên theo dõi tác vụ nền
+      description: "Path of the newly created resource, or of the resource that tracks the background task"
       schema:
         type: string
     RetryAfter:
-      description: Số giây cần chờ trước khi gửi lại request
+      description: "Seconds to wait before sending the request again"
       schema:
         type: integer
 
@@ -7781,7 +7904,7 @@ components:
     PageSize:
       name: page_size
       in: query
-      description: Số phần tử mỗi trang (mặc định 50, tối đa 200)
+      description: "Items per page (default 50, at most 200)"
       schema:
         type: integer
         minimum: 1
@@ -7790,41 +7913,39 @@ components:
     PageToken:
       name: page_token
       in: query
-      description: Con trỏ phân trang mờ ký HMAC từ next_page_token
+      description: "Opaque HMAC-signed pagination cursor from next_page_token"
       schema:
         type: string
     IncludeTotal:
       name: include_total
       in: query
-      description: Gửi true để tính và trả về total_size
+      description: "Send true to compute and return total_size"
       schema:
         type: boolean
         default: false
     IncludeHiddenCount:
       name: include_hidden_count
       in: query
-      description: >-
-        Gửi true để trả hidden_count, số dòng khớp bộ lọc nhưng bị ẩn do giới hạn phạm vi quyền (tốn thêm một câu
-        đếm, nên chỉ tính khi được yêu cầu)
+      description: "Send true to return hidden_count, the number of rows that match the filter but are hidden by permission scope (costs one extra count query, so it is computed only on request)"
       schema:
         type: boolean
         default: false
     OrderBy:
       name: order_by
       in: query
-      description: Danh sách trường sắp xếp, tiền tố '-' là giảm dần
+      description: "Comma-separated sort fields; a '-' prefix means descending"
       schema:
         type: string
     Fields:
       name: fields
       in: query
-      description: Danh sách trường trả về cách nhau bằng dấu phẩy (id luôn có)
+      description: "Comma-separated fields to return (id is always included)"
       schema:
         type: string
     ScopeQuery:
       name: scope
       in: query
-      description: Phạm vi dạng <module>.<type>:<id> hoặc global
+      description: "Scope as <module>.<type>:<id> or global"
       schema:
         type: string
     PluginId:
@@ -7845,7 +7966,7 @@ components:
       name: If-Match
       in: header
       required: true
-      description: ETag phiên bản hiện tại để chống ghi đè
+      description: "Current version ETag, to prevent overwriting"
       schema:
         type: string
         minLength: 1
@@ -7854,7 +7975,7 @@ components:
     IfNoneMatch:
       name: If-None-Match
       in: header
-      description: ETag để nhận 304 Not Modified nếu chưa thay đổi
+      description: "ETag used to get 304 Not Modified when unchanged"
       schema:
         type: string
         minLength: 1
@@ -7863,14 +7984,14 @@ components:
     IdempotencyKey:
       name: Idempotency-Key
       in: header
-      description: UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+      description: "UUIDv4/UUIDv7 that guarantees idempotency for 24 hours"
       schema:
         type: string
         format: uuid
     BackgroundRequest:
       name: Background-Request
       in: header
-      description: Đặt true cho request tự động (polling) để không gia hạn phiên
+      description: "Set to true for automatic requests (polling) so that they do not extend the session"
       schema:
         type: string
         enum: ['true']
@@ -7919,18 +8040,26 @@ components:
 
   responses:
     BadRequest:
-      description: >-
-        Yêu cầu không hợp lệ (400). Lỗi của ứng dụng luôn là application/problem+json; text/plain chỉ xuất hiện khi máy chủ HTTP
-        từ chối request sai cú pháp (ví dụ ký tự điều khiển trong header Authorization/Cookie/Csrf-Token) trước khi tới handler.
+      description: "Invalid request (400). Application errors are always application/problem+json; text/plain appears only when the HTTP server rejects a syntactically invalid request (for example a control character in the Authorization, Cookie or Csrf-Token header) before it reaches the handler."
       content:
         application/problem+json:
+          examples:
+            invalid_request:
+              value:
+                type: https://app.example.com/errors/invalid_request
+                title: Invalid request
+                status: 400
+                code: invalid_request
+                instance: /api/v1/users
+                request_id: 0192f1a0-9d11-7a02-b1c4-6a7e2f0d9b33
+                detail: The request body is not valid JSON.
           schema:
             $ref: '#/components/schemas/Problem'
         text/plain:
           schema:
             type: string
     Unauthorized:
-      description: Chưa xác thực hoặc phiên hết hạn (401)
+      description: "Not authenticated or session expired (401)"
       headers:
         WWW-Authenticate:
           schema:
@@ -7940,9 +8069,27 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     Forbidden:
-      description: Không đủ quyền, sai CSRF hoặc cần phiên nâng cấp (403)
+      description: "Insufficient permission, CSRF failure or step-up session required (403)"
       content:
         application/problem+json:
+          examples:
+            permission_denied:
+              value:
+                type: https://app.example.com/errors/permission_denied
+                title: Permission denied
+                status: 403
+                code: permission_denied
+                instance: /api/v1/users
+                request_id: 0192f1a0-9d11-7a02-b1c4-6a7e2f0d9b33
+                required_permission: user:manage
+            csrf_failed:
+              value:
+                type: https://app.example.com/errors/csrf_failed
+                title: CSRF validation failed
+                status: 403
+                code: csrf_failed
+                instance: /api/v1/me
+                request_id: 0192f1a0-9d11-7a02-b1c4-6a7e2f0d9b33
           schema:
             $ref: '#/components/schemas/Problem'
     ScimNotFound:
@@ -7952,43 +8099,53 @@ components:
           schema:
             $ref: '#/components/schemas/ScimError'
     NotFound:
-      description: Không tìm thấy hoặc không có quyền xem (404)
+      description: "Not found or no permission to view (404)"
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
     Conflict:
-      description: Xung đột dữ liệu hoặc trạng thái (409)
+      description: "Data or state conflict (409)"
       content:
         application/problem+json:
+          examples:
+            already_exists:
+              value:
+                type: https://app.example.com/errors/already_exists
+                title: Already exists
+                status: 409
+                code: already_exists
+                instance: /api/v1/users
+                request_id: 0192f1a0-9d11-7a02-b1c4-6a7e2f0d9b33
+                conflicting_id: 0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e6f
           schema:
             $ref: '#/components/schemas/Problem'
     PreconditionFailed:
-      description: If-Match không khớp (412)
+      description: "If-Match does not match (412)"
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
     PayloadTooLarge:
-      description: Tệp hoặc payload vượt giới hạn (413)
+      description: "File or payload exceeds the limit (413)"
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
     ValidationFailed:
-      description: Dữ liệu không hợp lệ (422)
+      description: "Invalid data (422)"
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
     BatchOk:
-      description: Kết quả lô (all_or_nothing đã commit tất cả; per_item có thể có dòng status=error)
+      description: "Batch result (all_or_nothing committed everything; per_item may contain rows with status=error)"
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/BatchResult'
     BatchFailed:
-      description: Lô bị từ chối (422) - batch_failed, batch_too_large hoặc validation_failed
+      description: "Batch rejected (422) - batch_failed, batch_too_large or validation_failed"
       content:
         application/problem+json:
           schema:
@@ -7996,18 +8153,27 @@ components:
               - $ref: '#/components/schemas/Problem'
               - $ref: '#/components/schemas/BatchFailedProblem'
     PreconditionRequired:
-      description: Thiếu header If-Match (428)
+      description: "Missing If-Match header (428)"
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
     RateLimited:
-      description: Vượt giới hạn tần suất (429)
+      description: "Rate limit exceeded (429)"
       headers:
         Retry-After:
           $ref: '#/components/headers/RetryAfter'
       content:
         application/problem+json:
+          examples:
+            rate_limited:
+              value:
+                type: https://app.example.com/errors/rate_limited
+                title: Rate limit exceeded
+                status: 429
+                code: rate_limited
+                instance: /api/v1/auth/sessions
+                request_id: 0192f1a0-9d11-7a02-b1c4-6a7e2f0d9b33
           schema:
             $ref: '#/components/schemas/Problem'
 
@@ -8070,11 +8236,11 @@ components:
     Id:
       type: string
       format: uuid
-      description: Chuỗi UUIDv7
+      description: "UUIDv7 string"
     Timestamp:
       type: string
       format: date-time
-      description: RFC 3339 UTC có hậu tố Z
+      description: "RFC 3339 UTC with a Z suffix"
     Url:
       type: string
       format: uri
@@ -8112,10 +8278,7 @@ components:
         hidden_count:
           type: integer
           minimum: 0
-          description: >-
-            Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không
-            bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi
-            có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+          description: "Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0."
 
     ErrorCode:
       type: string
@@ -8224,10 +8387,10 @@ components:
           items:
             $ref: '#/components/schemas/FieldError'
         required_permission:
-          description: 403 permission_denied - mã permission còn thiếu (luôn là permission, không bao giờ là mã vai trò)
+          description: "403 permission_denied - the missing permission code (always a permission, never a role code)"
           type: string
         required_role:
-          description: 403 permission_denied - mã vai trò cần có khi thao tác đòi vai trò chứ không đòi permission (hiện chỉ super_admin)
+          description: "403 permission_denied - the required role code when the operation demands a role rather than a permission (currently only super_admin)"
           type: string
         conflicting_id:
           $ref: '#/components/schemas/Id'
@@ -8235,38 +8398,38 @@ components:
           description: plugin_disabled, plugin_unavailable, plugin_failed, plugin_cannot_disable - id plugin
           type: string
         state:
-          description: plugin_disabled - trạng thái plugin (disabled, failed, tripped, missing, pending_approval)
+          description: "plugin_disabled - plugin state (disabled, failed, tripped, missing, pending_approval)"
           type: string
         missing:
-          description: dependency_disabled - các plugin trong requires chưa bật
+          description: "dependency_disabled - plugins listed in requires that are not enabled"
           type: array
           items:
             type: string
         required_by:
-          description: plugin_required_by - các plugin đang bật phụ thuộc plugin này
+          description: "plugin_required_by - enabled plugins that depend on this plugin"
           type: array
           items:
             type: string
         is_maintenance:
-          description: 503 unavailable - true khi yêu cầu bị chặn vì chế độ bảo trì; vắng mặt với các lỗi 503 tạm thời khác
+          description: "503 unavailable - true when the request is blocked by maintenance mode; absent for other, temporary 503 errors"
           type: boolean
         violating_count:
           type: integer
         count:
-          description: batch_too_large - số mục khớp (filter) hoặc số id gửi lên
+          description: "batch_too_large - number of items matched (filter) or number of ids sent"
           type: integer
           minimum: 0
         max:
-          description: batch_too_large - số mục tối đa của một lô
+          description: "batch_too_large - maximum number of items in one batch"
           type: integer
           minimum: 1
         max_rows:
-          description: 413 payload_too_large - số dòng tối đa của xuất CSV trực tiếp (Accept text/csv)
+          description: "413 payload_too_large - maximum number of rows of a direct CSV export (Accept text/csv)"
           type: integer
           minimum: 1
 
     BatchIds:
-      description: Danh sách id cần thao tác (1-200, không trùng)
+      description: "Ids to act on (1-200, unique)"
       type: array
       minItems: 1
       maxItems: 200
@@ -8274,9 +8437,7 @@ components:
       items:
         $ref: '#/components/schemas/Id'
     BatchItem:
-      description: >-
-        Một đối tượng của lô sửa đối tượng đã có, kèm phiên bản client đã đọc (spec 5.1: If-Match theo từng đối
-        tượng). `version` là trường version của đối tượng (ETag "v<version>").
+      description: "One object of a batch that modifies existing objects, with the version the client read (If-Match per object). `version` is the object's version field (ETag \"v<version>\")."
       type: object
       x-not-resource: true
       required: [id, version]
@@ -8289,9 +8450,7 @@ components:
           format: int64
           minimum: 1
     BatchItems:
-      description: >-
-        Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả
-        request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
+      description: "Objects to act on (1-200, unique ids) with their version. A missing version is 428 if_match_required for the whole request; a version that is no longer current is an etag_mismatch error of that item (all_or_nothing: the whole batch is rolled back)."
       type: array
       minItems: 1
       maxItems: 200
@@ -8309,9 +8468,7 @@ components:
           type: string
           enum: [ok, error]
         code:
-          description: >-
-            Mã lỗi ổn định (như problem+json code) khi status = error; etag_mismatch khi version gửi lên không
-            còn hiện hành (ngữ nghĩa 412 của If-Match)
+          description: "Stable error code (like the problem+json code) when status = error; etag_mismatch when the version sent is no longer current (the 412 semantics of If-Match)"
           type: string
         message:
           type: string
@@ -8322,7 +8479,7 @@ components:
       additionalProperties: false
       properties:
         batch_id:
-          description: Id lô; mọi sự kiện audit của lô mang cùng batch_id (GET /audit-events?batch_id=)
+          description: "Batch id; every audit event of the batch carries the same batch_id (GET /audit-events?batch_id=)"
           $ref: '#/components/schemas/Id'
         mode:
           type: string
@@ -8349,14 +8506,12 @@ components:
         id:
           $ref: '#/components/schemas/Id'
         code:
-          description: Mã lỗi ổn định như endpoint đơn lẻ; etag_mismatch khi version không còn hiện hành
+          description: "Stable error code as on the single-object endpoint; etag_mismatch when the version is no longer current"
           type: string
         message:
           type: string
     BatchFailedProblem:
-      description: >-
-        422 batch_failed của lô all_or_nothing (đã rollback toàn bộ): errors[] theo từng id lỗi {id, code, message}.
-        Các lỗi khác của endpoint lô (validation_failed, batch_too_large kèm count và max) là Problem thường.
+      description: "422 batch_failed of an all_or_nothing batch (everything was rolled back): errors[] has one {id, code, message} per failed id. Other errors of a batch endpoint (validation_failed, batch_too_large with count and max) are a regular Problem."
       type: object
       x-not-resource: true
       required: [type, title, status, code, request_id, errors]
@@ -8476,21 +8631,21 @@ components:
           $ref: '#/components/schemas/Timestamp'
           readOnly: true
         mfa_types:
-          description: Loại yếu tố MFA đã xác nhận của người dùng; chỉ có khi status là pending_mfa
+          description: "Types of the user's confirmed MFA factors; present only when status is pending_mfa"
           type: array
           items:
             type: string
             enum: [totp, webauthn]
           readOnly: true
         recovery_codes:
-          description: 10 mã khôi phục, chỉ có trong phản hồi của :confirmMfa
+          description: "10 recovery codes, returned only by :confirmMfa"
           type: array
           items:
             type: string
           readOnly: true
 
     SessionItem:
-      description: Phiên trong danh sách phiên (không mang csrf_token)
+      description: "A session in the session list (carries no csrf_token)"
       type: object
       required: [id, created_at, last_seen_at, ip, user_agent, is_current]
       additionalProperties: false
@@ -8548,7 +8703,7 @@ components:
           format: int64
           minimum: 1
           readOnly: true
-          description: Phiên bản bản ghi (nguồn của ETag/If-Match)
+          description: "Record version (source of ETag/If-Match)"
         id:
           $ref: '#/components/schemas/Id'
           readOnly: true
@@ -8580,7 +8735,7 @@ components:
         groups:
           type: array
           readOnly: true
-          description: Nhóm đang là thành viên (chưa hết hạn); chỉ có ở GET /users và GET /users/{user_id}
+          description: "Groups the user is currently a member of (not expired); only on GET /users and GET /users/{user_id}"
           items:
             type: object
             required: [id, name]
@@ -8593,9 +8748,7 @@ components:
         auth_methods:
           type: array
           readOnly: true
-          description: >-
-            Cách đăng nhập: password, sso:<provider_id>, mfa:<totp|webauthn> (chỉ yếu tố đã xác nhận);
-            chỉ có ở GET /users và GET /users/{user_id}
+          description: "Sign-in methods: password, sso:<provider_id>, mfa:<totp|webauthn> (confirmed factors only); only on GET /users and GET /users/{user_id}"
           items:
             type: string
         created_at:
@@ -8607,7 +8760,7 @@ components:
 
     Me:
       type: object
-      description: Hồ sơ của chính người dùng hiện tại (User kèm is_super_admin và version)
+      description: "Profile of the current user (User with is_super_admin and version)"
       required: [id, email, name, locale, status, is_mfa_enrolled, is_super_admin, version, created_at, updated_at]
       additionalProperties: false
       properties:
@@ -8652,7 +8805,7 @@ components:
           type: integer
           format: int64
           readOnly: true
-          description: Phiên bản cho If-Match của PATCH /me
+          description: "Version for If-Match of PATCH /me"
 
     UserInviteRequest:
       type: object
@@ -8689,10 +8842,7 @@ components:
                 type: string
 
     TableLayoutConfig:
-      description: >-
-        Bố cục một bảng (thứ tự mọi cột, cột ẩn, độ rộng, cột ghim), lưu theo user trong preferences.table_layouts[<khoá bảng>].
-        Server kiểm tra: tối đa 50 bảng, mỗi bảng tối đa 100 cột, id cột ^[A-Za-z0-9_.:-]{1,64}$ không trùng, độ rộng 40-2000;
-        toàn bộ table_layouts tối đa 32 KB.
+      description: "Layout of one table (order of all columns, hidden columns, widths, pinned columns), stored per user in preferences.table_layouts[<table key>]. The server checks: at most 50 tables, at most 100 columns per table, column ids match ^[A-Za-z0-9_.:-]{1,64}$ without duplicates, width 40-2000; table_layouts as a whole is at most 32 KB."
       type: object
       x-not-resource: true
       required: [columns]
@@ -8714,17 +8864,14 @@ components:
             minimum: 40
             maximum: 2000
         pinned:
-          description: Cột ghim; phải nằm trong columns
+          description: "Pinned columns; must be listed in columns"
           type: array
           maxItems: 100
           uniqueItems: true
           items:
             $ref: '#/components/schemas/TableColumnId'
         hidden:
-          description: >-
-            Cột người dùng ẩn; phải nằm trong columns. columns là thứ tự của MỌI cột biết lúc lưu; cột có trong code
-            nhưng không có trong columns (thêm sau) hiện mặc định. Vắng hidden = mọi cột trong columns đều hiện
-            (payload cũ).
+          description: "Columns hidden by the user; must be listed in columns. columns is the order of ALL columns known when saving; a column that exists in code but not in columns (added later) is shown by default. No hidden means every column in columns is shown (older payloads)."
           type: array
           maxItems: 100
           uniqueItems: true
@@ -8757,7 +8904,7 @@ components:
           maxLength: 255
         is_sidebar_collapsed:
           type: boolean
-          description: Sidebar đang thu gọn (UI-01); localStorage của web chỉ là cache
+          description: "Sidebar is collapsed; the web app's localStorage is only a cache"
         table_layouts:
           type: object
           maxProperties: 50
@@ -8803,13 +8950,13 @@ components:
           maxLength: 255
         is_sidebar_collapsed:
           type: boolean
-          description: Sidebar đang thu gọn (UI-01); localStorage của web chỉ là cache
+          description: "Sidebar is collapsed; the web app's localStorage is only a cache"
         table_layouts:
           type: object
           maxProperties: 50
           propertyNames:
             pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$'
-          description: JSON merge patch theo khoá bảng; null xoá bố cục của bảng đó
+          description: "JSON merge patch keyed by table; null removes that table's layout"
           additionalProperties:
             oneOf:
               - $ref: '#/components/schemas/TableLayoutConfig'
@@ -8883,7 +9030,7 @@ components:
 
     UnusedApiToken:
       type: object
-      description: API token lâu không dùng (IAM-11), dưới góc nhìn quản trị; không bao giờ có bí mật hay hash
+      description: "A long-unused API token as seen by an administrator; never contains the secret or its hash"
       required: [id, owner_type, owner_id, owner_name, name, prefix, expires_at, created_at, idle_days]
       additionalProperties: false
       properties:
@@ -8897,7 +9044,7 @@ components:
           $ref: '#/components/schemas/Id'
         owner_name:
           type: string
-          description: Tên người dùng hoặc service account sở hữu token
+          description: "Name of the user or service account that owns the token"
         name:
           type: string
           maxLength: 120
@@ -8916,11 +9063,11 @@ components:
           type: integer
           minimum: 0
           readOnly: true
-          description: Số ngày kể từ lần dùng gần nhất (hoặc ngày tạo nếu chưa dùng)
+          description: "Days since the last use (or since creation if never used)"
 
     UserApiToken:
       type: object
-      description: Metadata API token cá nhân dưới góc nhìn quản trị; không bao giờ có bí mật hay hash
+      description: "Personal API token metadata as seen by an administrator; never contains the secret or its hash"
       required: [id, name, prefix, permissions, expires_at, created_at, version]
       additionalProperties: false
       properties:
@@ -8953,7 +9100,7 @@ components:
           type: integer
           format: int64
           readOnly: true
-          description: Giá trị cho If-Match của DELETE, dạng "v<version>"
+          description: "Value for If-Match of DELETE, in the form \"v<version>\""
 
     ApiTokenCreated:
       x-not-resource: true
@@ -8972,7 +9119,7 @@ components:
       additionalProperties: false
       properties:
         version:
-          description: Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+          description: "Row version, the source of the ETag \"v<version>\" (If-Match)"
           type: integer
           format: int64
           minimum: 1
@@ -9031,7 +9178,7 @@ components:
           format: int64
           minimum: 1
           readOnly: true
-          description: Phiên bản bản ghi (nguồn của ETag/If-Match)
+          description: "Record version (source of ETag/If-Match)"
         id:
           $ref: '#/components/schemas/Id'
           readOnly: true
@@ -9084,7 +9231,7 @@ components:
       additionalProperties: false
       properties:
         version:
-          description: Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+          description: "Row version, the source of the ETag \"v<version>\" (If-Match)"
           type: integer
           format: int64
           minimum: 1
@@ -9137,7 +9284,7 @@ components:
           type: boolean
 
     PermissionSource:
-      description: Một nguồn cấp quyền (vai trò gán trực tiếp hoặc qua nhóm), kèm phạm vi và các quyền hiệu lực của nguồn đó
+      description: "One permission source (a role assigned directly or through a group), with its scope and the effective permissions of that source"
       type: object
       x-not-resource: true
       required: [role, permissions, via]
@@ -9163,7 +9310,7 @@ components:
         scope:
           $ref: '#/components/schemas/ScopeRef'
         via:
-          description: Cách quyền đến được người dùng; có thể kèm cờ phụ như inherited khi nguồn là phạm vi cha
+          description: "How the permission reaches the user; may carry an extra flag such as inherited when the source is a parent scope"
           type: object
           required: [type, binding_id]
           additionalProperties: true
@@ -9291,7 +9438,7 @@ components:
           type: string
         method:
           type: string
-          description: Cách đăng nhập (password, sso, ...)
+          description: "Sign-in method (password, sso, ...)"
 
     AuditActor:
       type: object
@@ -9307,7 +9454,7 @@ components:
         name:
           type: string
         email:
-          description: Chỉ trả cho người có audit:read (dữ liệu cá nhân)
+          description: "Returned only to callers with audit:read (personal data)"
           type: string
 
     AuditTarget:
@@ -9342,7 +9489,7 @@ components:
           $ref: '#/components/schemas/Id'
           readOnly: true
         seq:
-          description: Số thứ tự trong chuỗi băm của audit
+          description: "Sequence number in the audit hash chain"
           type: integer
           format: int64
           readOnly: true
@@ -9360,7 +9507,7 @@ components:
           type: string
           readOnly: true
         target:
-          description: Vắng khi sự kiện không có đối tượng (ví dụ đăng nhập thất bại với email lạ)
+          description: "Absent when the event has no target (for example a failed sign-in with an unknown email)"
           allOf:
             - $ref: '#/components/schemas/AuditTarget'
           readOnly: true
@@ -9419,7 +9566,7 @@ components:
           format: int64
           minimum: 1
           readOnly: true
-          description: Phiên bản bản ghi (nguồn của ETag/If-Match)
+          description: "Record version (source of ETag/If-Match)"
         id:
           $ref: '#/components/schemas/Id'
           readOnly: true
@@ -9489,7 +9636,7 @@ components:
       additionalProperties: false
       properties:
         version:
-          description: Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+          description: "Row version, the source of the ETag \"v<version>\" (If-Match)"
           type: integer
           format: int64
           minimum: 1
@@ -10880,7 +11027,7 @@ components:
           type: integer
           format: int64
           readOnly: true
-          description: Dùng làm ETag cho If-Match của DELETE
+          description: "Used as the ETag for If-Match of DELETE"
         id:
           $ref: '#/components/schemas/Id'
           readOnly: true
@@ -10913,7 +11060,7 @@ components:
           type: integer
           format: int64
           readOnly: true
-          description: Dùng làm ETag cho If-Match của DELETE
+          description: "Used as the ETag for If-Match of DELETE"
         id:
           $ref: '#/components/schemas/Id'
           readOnly: true

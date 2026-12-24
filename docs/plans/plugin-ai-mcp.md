@@ -389,4 +389,4 @@ Route `/ai-mcp` xây theo mẫu `HubPage` (4 tab):
 - Spectral lint trên `plugins/ai_mcp/api/ai_mcp.openapi.yaml` 0 lỗi.
 - `cd web && npm run verify` PASS (bundle ≤ **152 KB gzip**).
 - Bộ test an toàn bắt buộc PASS: token thiếu quyền bị từ chối ở mọi tầng; `ScopeFilter` không rò dữ liệu khách hàng khác; Two-Step Confirmation từ chối token tái sử dụng hoặc sai `args_sha256`; Redactor che sạch `wk_`/`whsec_`/`password`; Origin giả bị `403`.
-- Cập nhật `docs/progress/U1.md`..`U3.md` và `CHANGELOG.md`.
+- Cập nhật `docs/internal/progress/U1.md`..`U3.md` và `CHANGELOG.md`.

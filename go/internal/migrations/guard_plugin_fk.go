@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// R-H2 (docs/review-ext/PLUGIN-SECURITY-REVIEW.md, wave R): a foreign key of a plugin must never block a delete in the
+// R-H2 (docs/internal/review-ext/PLUGIN-SECURITY-REVIEW.md, wave R): a foreign key of a plugin must never block a delete in the
 // core (a group removed by an admin or by SCIM). coreReferenceOK already requires ON DELETE CASCADE | SET NULL on the
 // key itself; this pass refuses what makes these actions fail:
 //

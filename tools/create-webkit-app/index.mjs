@@ -573,6 +573,14 @@ paths:
                     type: string
                   total_size:
                     type: integer
+              example:
+                items:
+                  - id: 0b8e4c6a-2f1d-4c1e-9a7b-3f5d2e1c0a9b
+                    name: Mục đầu tiên
+                    status: active
+                    created_at: '2026-01-01T00:00:00Z'
+                    updated_at: '2026-01-01T00:00:00Z'
+                total_size: 1
         '401':
           $ref: '#/components/responses/ProblemError'
 components:

@@ -377,7 +377,7 @@ P2: `webkit_plugin_db_pool_{acquired,idle,max}{plugin}`, `webkit_plugin_egress_d
   re-arms the breaker when every attempt fails. `core_read: [users_contact]` (e-mail) is never implied by
   `users_public` (plugin-isolation.md › users_contact).
 
-### v1.6 (P7, 2026-12-22): docs/review-ext/PLUGIN-SECURITY-REVIEW.md
+### v1.6 (P7, 2026-12-22): docs/internal/review-ext/PLUGIN-SECURITY-REVIEW.md
 - `Spec.Caps` / `Manager.Capabilities(id)`: every Deps check uses the approved capabilities (manifest ∩
   `core.plugins.approved_capabilities`); the database narrows `core.plugin_grants` the same way (`core.plugin_caller`,
   `core.plugin_may_read`).

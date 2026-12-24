@@ -118,7 +118,7 @@ Quyết định còn mở và việc còn tồn sau các PR của plan v2: `v2-o
 ## Mâu thuẫn giữa plan v2 và mã
 
 1. §9.2 có hàng "Revoked" như một trạng thái vòng đời. Mã không có trạng thái này (`202612201000_plugins.sql:11-12`); đồng thời bảng plan thiếu trạng thái `failed` (có trong mã, hành vi giống disabled).
-2. §2.2: "Approval hash tính trên tập quyền hiệu lực đã chuẩn hóa" và §3.3 "phê duyệt theo rủi ro". Hiện hash gần như nguyên văn manifest cộng cả `limits`, `tier`... (G8); đây là kết quả có chủ ý của PLUGIN-SECURITY-REVIEW M1 (`docs/review-ext/PLUGIN-SECURITY-REVIEW.md:107`), nên thu hẹp hash là thay đổi hành vi bảo mật cần quyết định rõ, không chỉ là refactor.
+2. §2.2: "Approval hash tính trên tập quyền hiệu lực đã chuẩn hóa" và §3.3 "phê duyệt theo rủi ro". Hiện hash gần như nguyên văn manifest cộng cả `limits`, `tier`... (G8); đây là kết quả có chủ ý của PLUGIN-SECURITY-REVIEW M1 (`docs/internal/review-ext/PLUGIN-SECURITY-REVIEW.md:107`), nên thu hẹp hash là thay đổi hành vi bảo mật cần quyết định rõ, không chỉ là refactor.
 3. §4.4 đề xuất tạo `stats_audit_range`/`stats_logins_range`. Dataset lõi đã thoả các yêu cầu (UTC, mặc định 30 ngày, tối đa 366, `[from,to)`, lọc trên `occurred_at`:
    `core_datasets.go:95-116`, `dataset.go:104`); khoảng trống thật là đường **không có actor** (job nền), vì `Deps.Datasets` cần actor (`reporting.go:4-7`).
 4. §3.1 nói danh sách "được quản lý ở nhiều nơi": đúng nhưng nhẹ; có 11 nơi (G4), và `docs/plans/plugin-contract.md:501` còn khẳng định `CoreViews` là danh sách duy nhất.

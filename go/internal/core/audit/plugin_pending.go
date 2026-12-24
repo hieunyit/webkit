@@ -18,7 +18,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 )
 
-// Plugin audit entries (P7, docs/review-ext/PLUGIN-SECURITY-REVIEW.md H1/C2): InTxPlugin queues the entry in
+// Plugin audit entries (P7, docs/internal/review-ext/PLUGIN-SECURITY-REVIEW.md H1/C2): InTxPlugin queues the entry in
 // core.audit_plugin_pending inside the plugin's transaction (core_api.audit_append, no chain-head lock); DrainPlugin
 // chains queued entries on the core pool. The plugin therefore never holds the audit chain head (it used to lock it
 // until its transaction ended, and could hold it indefinitely), and the HMAC key is used only here: an entry is

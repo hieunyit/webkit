@@ -45,6 +45,8 @@ cmd/server (main của bạn)
 
 ## Bắt đầu nhanh
 
+Chạy lần đầu, từng bước kèm kết quả mong đợi: [docs/getting-started.md](docs/getting-started.md).
+
 Yêu cầu: Docker, Node.js ≥ 20 (CI dùng 24), Go 1.26 (hoặc dùng image `golang:1.26` qua `make`). Phiên bản chi tiết:
 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
@@ -188,7 +190,7 @@ Trước khi cài: tạo Secret ứng dụng (`secrets.existingSecret`) và Secr
 |---|---|
 | Go unit + tích hợp | `make test`; CI: `go test -p 1 -count=1 -race ./...` với `WEBKIT_TEST_DB` trỏ Postgres |
 | Lint Go | `make lint` |
-| Web (đủ bộ) | `cd web && npm run verify`: check:api, lint, typecheck, vitest, build, check:i18n, check:budget (JS khởi tạo ≤ 152 KB gzip), storybook:build, knip |
+| Web (đủ bộ) | `cd web && npm run verify`: check:api, lint, typecheck, vitest, build, check:api-surface, check:i18n, check:contrast, check:css-vars, check:budget (JS khởi tạo ≤ 152 KB gzip), storybook:build, knip (xem script `verify` trong `web/package.json`) |
 | E2E (mock API) | `cd web && npm run test:e2e` (Playwright + axe trên `vite preview`) |
 | E2E thật | `cd web && WEBKIT_DB_URL=postgres://webkit:webkit@localhost:5432/webkit_e2e?sslmode=disable npm run test:e2e:real` (trình duyệt → Go → Postgres, không mock; DB phải rỗng, `E2E_RECREATE_DB=1` để tạo lại) |
 | a11y Storybook | `cd web && npm run storybook:build && npm run test:storybook-a11y` |

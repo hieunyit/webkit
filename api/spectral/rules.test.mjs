@@ -315,3 +315,19 @@ test('wk-permission: x-csv-permission must be in the x-permissions catalog (O1)'
   assert.equal(checkOperationRules(doc('audit:export'), { mode: 'permission' }).length, 0);
   assert.equal(checkOperationRules(doc('audit:dump'), { mode: 'permission' }).length, 1);
 });
+
+test('wk-operation-has-example flags JSON operations without any example', () => {
+  const json = (extra) => ({ content: { 'application/json': { schema: {}, ...extra } } });
+  const res = checkOperationRules(
+    {
+      paths: {
+        '/a': { get: { responses: { 200: json() } } },
+        '/b': { get: { responses: { 200: json({ example: {} }) } } },
+        '/c': { post: { requestBody: json({ examples: {} }), responses: { 200: json() } } },
+        '/d': { delete: { responses: { 204: {} } } },
+      },
+    },
+    { mode: 'example' }
+  );
+  assert.deepEqual(res.map((r) => r.path[1]), ['/a']);
+});
