@@ -157,7 +157,7 @@ export function buildFiles(opts) {
   const pluginCli = opts.webkitPath
     ? `node ${path.isAbsolute(webkitRel(opts, appDir)) ? '' : '$(CURDIR)/'}${webkitRel(opts, appDir)}/tools/webkit-plugin/bin/webkit-plugin.mjs --root $(CURDIR)`
     : 'cd web && npx --yes @hieunyit/webkit-plugin@1 --root ..';
-  const webDep = (pkg) => (opts.webkitPath ? `file:${webkitRel(opts, path.join(appDir, 'web'))}/web/packages/${pkg}` : '^1.0.0');
+  const webDep = (pkg) => (opts.webkitPath ? `file:${webkitRel(opts, path.join(appDir, 'web'))}/web/packages/${pkg}` : WEB_RANGE);
   // No release tag yet: the commit is resolved by `go get`, the placeholder only keeps go.mod parseable.
   const goRequire = opts.webkitRef
     ? `require github.com/hieunyit/webkit v0.0.0-00010101000000-000000000000 // run: go get github.com/hieunyit/webkit@${opts.webkitRef}`
@@ -866,6 +866,10 @@ export function scaffoldApp(opts) {
   return created;
 }
 
+/** npm range of the @hieunyit/webkit-* packages without --webkit-path, and the release that publishes it. */
+export const WEB_RANGE = '^1.0.0';
+export const WEB_RELEASE = 'v1.0.0';
+
 /** Tag of the release in the webkit checkout this tool runs from; null when the tool is not inside a git checkout. */
 function localTagExists(tag) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -888,8 +892,24 @@ export function releasePublished(version, tagExists = localTagExists) {
  * Gate of the CLI (not of parseArgs/buildFiles): without --webkit-path or --webkit-ref the generated go.mod and
  * package.json point at a release that must exist. Returns { ok, warnings, error }.
  */
-export function releaseGate(opts, published = releasePublished(opts.webkitVersion)) {
-  if (opts.webkitPath || opts.webkitRef || published) return { ok: true, warnings: [] };
+export function releaseGate(opts, published = releasePublished(opts.webkitVersion), webPublished = releasePublished(WEB_RELEASE)) {
+  if (opts.webkitPath) return { ok: true, warnings: [] };
+  if (opts.webkitRef) {
+    // --webkit-ref pins go.mod only: web/package.json still asks npm for @hieunyit/webkit-* WEB_RANGE.
+    if (webPublished) return { ok: true, warnings: [] };
+    const npm = `the npm packages @hieunyit/webkit-* ${WEB_RANGE} are not published yet (no git tag ${WEB_RELEASE})`;
+    if (opts.allowUnpublished) {
+      return { ok: true, warnings: [`--webkit-ref pins go.mod, but ${npm}; npm install in web/ will fail until you provide them (--allow-unpublished)`] };
+    }
+    return {
+      ok: false,
+      error:
+        `--webkit-ref pins go.mod, but ${npm}, so npm install in web/ would fail.\n` +
+        '  Use --webkit-path <webkit checkout> to build against a local checkout,\n' +
+        '  or add --allow-unpublished if you provide the web packages yourself.',
+    };
+  }
+  if (published) return { ok: true, warnings: [] };
   if (opts.allowUnpublished) {
     return { ok: true, warnings: [`webkit ${opts.webkitVersion} is not published; the generated app may not resolve its dependencies (--allow-unpublished)`] };
   }
@@ -920,6 +940,7 @@ Options:
   -h, --help               show this help
 
 Without --webkit-path or --webkit-ref the command exits with code 2 while the release is not published.
+--webkit-ref pins go.mod only: it also exits with code 2 while the npm packages are not published.
 `;
 
 const isDirectRun =

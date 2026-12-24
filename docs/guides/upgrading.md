@@ -147,6 +147,7 @@ CHANGELOG ghi mục này dưới `### Changed`.
   ```
 
   Hoặc dùng `--webkit-ref <commit>`, hoặc `--allow-unpublished` nếu bạn tự cung cấp bản phát hành. Cần đường dẫn tuyệt đối thì thêm `--absolute-paths`.
+  `--webkit-ref` chỉ ghim `go.mod`; `web/package.json` vẫn cần các gói npm `@hieunyit/webkit-*` `^1.0.0`. Khi các gói này chưa phát hành, `--webkit-ref` cũng thoát mã 2, trừ khi có `--allow-unpublished` (bạn tự cung cấp gói web).
 - **Rollback:** dự án đã sinh không bị ảnh hưởng.
 
 ### 10. Code plugin, client API và giao diện
