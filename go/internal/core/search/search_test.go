@@ -3,9 +3,11 @@ package search_test
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,11 +49,14 @@ func testPool(t *testing.T) *pgxpool.Pool {
 	if _, err := p.Up(ctx); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	_, err = pool.Exec(ctx, `TRUNCATE core.saved_filters CASCADE`)
-	if err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
 	return pool
+}
+
+// searchToken returns a word no other row of the shared test database contains, so a test that puts it in its
+// data and queries for it sees only its own users, whatever other tests left behind.
+func searchToken() string {
+	id := uuid.New()
+	return "zq" + hex.EncodeToString(id[:6])
 }
 
 type fakeProvider struct {
@@ -91,12 +96,16 @@ func TestSRCH01_SRCH02_SRCH03_GlobalSearchAndSavedFilters(t *testing.T) {
 
 	aliceID := uuid.New()
 	bobID := uuid.New()
-	_, _ = pool.Exec(ctx, `DELETE FROM core.users WHERE email IN ('srch-alice@example.com')`)
-	_, err := pool.Exec(ctx, `INSERT INTO core.users (id, email, name, status) VALUES ($1,'srch-alice@example.com','Nguyen Thi Alice','active')`, aliceID)
+	tok := searchToken()
+	_, err := pool.Exec(ctx, `INSERT INTO core.users (id, email, name, status) VALUES ($1,$2,$3,'active')`,
+		aliceID, "srch-"+tok+"@example.com", "Nguyen Thi "+tok)
 	if err != nil {
 		t.Fatalf("insert user: %v", err)
 	}
-	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DELETE FROM core.users WHERE id=$1`, aliceID) })
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM core.saved_filters WHERE owner_user_id=$1`, aliceID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM core.users WHERE id=$1`, aliceID)
+	})
 
 	smod := search.New()
 	resID := uuid.New()
@@ -137,7 +146,7 @@ func TestSRCH01_SRCH02_SRCH03_GlobalSearchAndSavedFilters(t *testing.T) {
 		t.Fatalf("expected 422 for short q, got %d", w.Code)
 	}
 	// SRCH-01 + SRCH-03: merges core pg_trgm user + module resource provider
-	w := doReq(aliceID, http.MethodGet, "/api/v1/search?q=Alice", "", "")
+	w := doReq(aliceID, http.MethodGet, "/api/v1/search?q="+tok, "", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /search: %d %s", w.Code, w.Body.String())
 	}
@@ -145,7 +154,7 @@ func TestSRCH01_SRCH02_SRCH03_GlobalSearchAndSavedFilters(t *testing.T) {
 		Items []search.SearchResult `json:"items"`
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &sr)
-	if len(sr.Items) < 2 || sr.Items[0].Kind != "resource" {
+	if len(sr.Items) != 2 || sr.Items[0].Kind != "resource" || sr.Items[1].ID != aliceID {
 		t.Fatalf("expected resource + user hits, got %+v", sr.Items)
 	}
 
@@ -172,8 +181,9 @@ func TestSRCH01_SRCH02_SRCH03_GlobalSearchAndSavedFilters(t *testing.T) {
 		Items []search.SavedFilter `json:"items"`
 	}
 	_ = json.Unmarshal(wBobList.Body.Bytes(), &fl)
-	if len(fl.Items) != 1 || fl.Items[0].IsMine {
-		t.Fatalf("bob should see 1 shared filter with is_mine=false, got %+v", fl.Items)
+	i := slices.IndexFunc(fl.Items, func(f search.SavedFilter) bool { return f.ID == sf.ID })
+	if i < 0 || fl.Items[i].IsMine {
+		t.Fatalf("bob should see alice's shared filter with is_mine=false, got %+v", fl.Items)
 	}
 	if wBobPatch := doReq(bobID, http.MethodPatch, "/api/v1/me/saved-filters/"+sf.ID.String(), `{"name":"Hack"}`, etag); wBobPatch.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 when non-owner patches filter, got %d", wBobPatch.Code)
@@ -216,7 +226,9 @@ func TestSRCH01_SearchScopeFilter(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	uid := uuid.New()
-	_, err := pool.Exec(ctx, `INSERT INTO core.users (id, email, name, status) VALUES ($1,'srch-scope@example.com','Scopey Person','active')`, uid)
+	tok := searchToken()
+	_, err := pool.Exec(ctx, `INSERT INTO core.users (id, email, name, status) VALUES ($1,$2,$3,'active')`,
+		uid, "srch-"+tok+"@example.com", "Scopey "+tok)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,13 +259,13 @@ func TestSRCH01_SearchScopeFilter(t *testing.T) {
 	}
 
 	// Without scope: user + resource (x2) + legacy.
-	code, items := get("/api/v1/search?q=Scopey")
+	code, items := get("/api/v1/search?q=" + tok)
 	if code != 200 || len(items) != 4 || sp.got != nil {
 		t.Fatalf("no scope: %d %+v got=%v", code, items, sp.got)
 	}
 	// With scope: only the scoped provider, which sees the parsed scope.
 	scope := uuid.New()
-	code, items = get("/api/v1/search?q=Scopey&scope=inv.customer:" + scope.String())
+	code, items = get("/api/v1/search?q=" + tok + "&scope=inv.customer:" + scope.String())
 	if code != 200 || len(items) != 1 || items[0].Kind != "resource" || items[0].ID != in {
 		t.Fatalf("scope: %d %+v", code, items)
 	}
@@ -261,13 +273,13 @@ func TestSRCH01_SearchScopeFilter(t *testing.T) {
 		t.Fatalf("provider scope = %+v", sp.got)
 	}
 	// types= still narrows inside a scope; scope=global means unrestricted.
-	if _, items = get("/api/v1/search?q=Scopey&types=user&scope=inv.customer:" + scope.String()); len(items) != 0 {
+	if _, items = get("/api/v1/search?q=" + tok + "&types=user&scope=inv.customer:" + scope.String()); len(items) != 0 {
 		t.Fatalf("user type under scope: %+v", items)
 	}
-	if code, items = get("/api/v1/search?q=Scopey&scope=global"); code != 200 || len(items) != 4 {
+	if code, items = get("/api/v1/search?q=" + tok + "&scope=global"); code != 200 || len(items) != 4 {
 		t.Fatalf("global: %d %+v", code, items)
 	}
-	if code, _ = get("/api/v1/search?q=Scopey&scope=nonsense"); code != http.StatusBadRequest {
+	if code, _ = get("/api/v1/search?q=" + tok + "&scope=nonsense"); code != http.StatusBadRequest {
 		t.Fatalf("bad scope: %d", code)
 	}
 }
