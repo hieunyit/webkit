@@ -767,3 +767,8 @@ Chi tiết: plugin-contract.md mục R.
 
 ## 2026-12-24 (N-15): giấy phép MIT
 - Owner chọn MIT. Thêm `LICENSE` ở gốc repo; `web/packages/*`, `tools/webkit-plugin`, `tools/create-webkit-app` khai báo `license: "MIT"`; README bỏ dòng "chưa được cấp phép". Thay cho mục "LICENSE chờ owner" ở trên.
+
+## 2026-12-24 (B7-OBS): kiểu có tên cho `Config.Observability`
+- **Quyết định owner (api-break-approved):** field `config.Config.Observability` đổi từ struct ẩn danh sang kiểu có tên `config.ObservabilityConfig` (cùng field `Tracing`, `OTLPEndpoint`, `LogLevel`, `Pprof`), trước tag đầu tiên.
+- **Tương thích mã nguồn:** hai kiểu gán qua lại được cho nhau (cùng kiểu nền, một phía không có tên); composite literal và truy cập field (`cfg.Observability.Tracing`) giữ nguyên.
+- **Chỉ khác ở:** reflection `Type().Name()` (giờ là `ObservabilityConfig`), type assertion hoặc type switch sang struct ẩn danh cũ, và suy luận kiểu của generic (suy ra `ObservabilityConfig`). Gate ARC-03 báo là thay đổi không tương thích, nên cần nhãn.

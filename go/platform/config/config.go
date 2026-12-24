@@ -119,13 +119,8 @@ type Config struct {
 		PageSizeMax   int
 		APIPerMinute  int
 	}
-	Observability struct {
-		Tracing      bool
-		OTLPEndpoint string
-		LogLevel     string
-		Pprof        bool // /debug/pprof on the ops listener, off by default (PRF-01)
-	}
-	Seed struct {
+	Observability ObservabilityConfig
+	Seed          struct {
 		Roles string
 	}
 	SSO struct {
@@ -762,6 +757,14 @@ func sslMode(raw string) string {
 
 // Root returns the whole configuration behind a module section (components use it to read global keys: features.*, policies.*, audit.*, privacy.*).
 func (s *Section) Root() *Config { return s.c }
+
+// ObservabilityConfig is observability.* of webkit.yaml (Config.Observability).
+type ObservabilityConfig struct {
+	Tracing      bool
+	OTLPEndpoint string
+	LogLevel     string
+	Pprof        bool // /debug/pprof on the ops listener, off by default (PRF-01)
+}
 
 // RootOf extracts the root *Config from the value handed as Deps.Config (nil when it is not a config section, e.g. in unit tests).
 func RootOf(v any) *Config {

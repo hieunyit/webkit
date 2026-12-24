@@ -273,6 +273,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Breaking
 
+- `config.Config.Observability` has the named type `config.ObservabilityConfig` (same fields). Source compatible: values of the old anonymous struct are still assignable, and literals and field access are unchanged. Only reflection (`Type().Name()`), type assertions or switches to the anonymous struct, and generic type inference see a different type (B7-OBS).
 - `anonymize-copy` bắt buộc `--confirm-database=<tên DB>` và tên phải trùng `current_database()`; thiếu hoặc sai thì thoát khác 0 và không đổi gì. Script vận hành đang gọi lệnh không có cờ này sẽ hỏng. Lệnh cũng thất bại khi login không xoá được `core.audit_plugin_quarantine`, trừ khi có `--allow-quarantine-left` (COR-01, PR #104).
 - `policies.inactive_lock_days` chỉ nhận `0` (tắt) hoặc từ `8` trở lên. Giá trị 1–7 trong cấu hình làm app từ chối khởi động; giá trị 1–7 đã lưu trong settings được nâng lên mức tối thiểu khi chạy (COR-04, PR #112).
 - **Thay đổi hành vi:** `Alert` chỉ còn `role="alert"` với `danger`/`warning`; các biến thể khác là `role="status"` (truyền `role` để ghi đè).
