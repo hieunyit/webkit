@@ -11,6 +11,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Added
 
+- Guide `docs/guides/dev-loop.md`: the daily development loop (dependencies, server, web, code generation, tests, gates, new plugin).
 - Guide `docs/guides/module-vs-plugin.md`: when to write a plain module and when a plugin.
 - `make docs-check` (CI) now fails when reader-facing docs (README, SECURITY, ARCHITECTURE, runbook, `docs/guides`, `docs/ai`, `docs/reference`) carry internal task, batch or review IDs; the remaining ones were removed.
 - `batch.Spec.Reapplicable` (opt-in): past 48 objects, the batch shares at most 12 group savepoints so its transaction keeps under PostgreSQL's 64 cached subtransactions; when an object of a group fails, the group's successful objects are applied again, so `Apply` must change state only through `tx` (or `batch.AfterCommit`) and be deterministic under `Spec.Lock`. Set on the core user, role binding and job batches and on the inventory plugin (B7-L).
