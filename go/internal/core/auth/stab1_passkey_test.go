@@ -12,6 +12,8 @@ import (
 
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/google/uuid"
+
+	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 )
 
 // softKey is a minimal software authenticator (ES256, attestation "none") for https://app.example.com.
@@ -164,5 +166,34 @@ func TestSTAB_PasskeyRegisterAndSignIn(t *testing.T) {
 	}
 	if _, err := step(good); err != nil {
 		t.Fatalf("the real key stopped working: %v", err)
+	}
+}
+
+// B7-N10: a stored passkey that no longer decodes is unusable (fail closed) but logged and counted as stored.decode,
+// not dropped silently.
+func TestB7N10_DamagedPasskeyIsCounted(t *testing.T) {
+	f := newFixture(t)
+	f.s.Cfg.WebAuthn = true
+	s, err := NewService(f.pool, f.s.Tx, f.s.Cfg, f.s.Log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Clock, s.Mailer = f.s.Clock, f
+	u := f.user(t, "passkey-damaged@example.com", "active")
+	key := newSoftKey(t)
+	fid, opts, sd, err := s.BeginWebAuthnRegistration(f.ctx, u, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishWebAuthnRegistration(f.ctx, u, fid, sd, key.attest(opts, "https://app.example.com")); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(t, `UPDATE core.webauthn_credentials SET credential='"damaged"'::jsonb WHERE factor_id=$1`, fid)
+	before := bestEffortCount(t, metrics.OpStoredDecode)
+	if _, _, err := s.BeginWebAuthnLogin(f.ctx, u); err == nil {
+		t.Fatal("sign-in challenge from a damaged passkey")
+	}
+	if d := bestEffortCount(t, metrics.OpStoredDecode) - before; d != 1 {
+		t.Fatalf("stored.decode delta %v, want 1", d)
 	}
 }
