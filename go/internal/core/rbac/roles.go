@@ -207,6 +207,14 @@ func (s *Service) handleGetRole(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, rv)
 }
 
+// patchRoleInput is the merge-patch body of PATCH /roles/{role_id}; a nil field is left unchanged.
+type patchRoleInput struct {
+	Name        *string  `json:"name"`
+	Description *string  `json:"description"`
+	Permissions []string `json:"permissions"`
+}
+
+// PATCH /roles/{role_id}; dry_run=true only previews.
 func (s *Service) handlePatchRole(w http.ResponseWriter, r *http.Request) {
 	if !s.customRolesEnabled() {
 		httpx.Fail(w, r, apierr.NotFound())
@@ -217,11 +225,7 @@ func (s *Service) handlePatchRole(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.NotFound())
 		return
 	}
-	var in struct {
-		Name        *string  `json:"name"`
-		Description *string  `json:"description"`
-		Permissions []string `json:"permissions"`
-	}
+	var in patchRoleInput
 	if err := decodeJSON(r, &in); err != nil {
 		httpx.Fail(w, r, err)
 		return
@@ -243,102 +247,23 @@ func (s *Service) handlePatchRole(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	name, desc := cur.Name, cur.Description
-	if in.Name != nil {
-		name = strings.TrimSpace(*in.Name)
-		if name == "" || len([]rune(name)) > 100 {
-			httpx.Fail(w, r, apierr.Validation(apierr.Field("/name", "invalid_format", "Role name must be 1-100 characters")))
-			return
-		}
-	}
-	if in.Description != nil {
-		desc = strings.TrimSpace(*in.Description)
-		if len([]rune(desc)) > 500 {
-			httpx.Fail(w, r, apierr.Validation(apierr.Field("/description", "too_long", "Description must be at most 500 characters")))
-			return
-		}
-	}
-	newPerms := cur.Permissions
-	if in.Permissions != nil {
-		newPerms, err = s.validatePermissionsExist(r.Context(), in.Permissions)
-		if err != nil {
-			httpx.Fail(w, r, err)
-			return
-		}
-		if err := s.checkRolePatchAllowed(r.Context(), id, cur.Permissions, newPerms); err != nil {
-			httpx.Fail(w, r, err)
-			return
-		}
-		// EXT2 R2-S3: changing what a role grants needs a step-up session (dry_run only previews and is exempt).
-		if added, removed := diffStrings(cur.Permissions, newPerms); len(added)+len(removed) > 0 && !dryRun {
-			if err := s.requireElevated(r.Context()); err != nil {
-				httpx.Fail(w, r, err)
-				return
-			}
-		}
-	}
-
-	if dryRun {
-		qs := store.New(s.DB)
-		bindCnt, err := qs.CountActiveRoleBindings(r.Context(), store.CountActiveRoleBindingsParams{RoleID: id, Now: s.now()})
-		if err != nil {
-			httpx.Fail(w, r, err)
-			return
-		}
-		userCnt, err := qs.CountRoleUsers(r.Context(), store.CountRoleUsersParams{RoleID: id, Now: s.now()})
-		if err != nil {
-			httpx.Fail(w, r, err)
-			return
-		}
-		added, removed := diffStrings(cur.Permissions, newPerms)
-		preview := *cur
-		preview.Name, preview.Description, preview.Permissions = name, desc, newPerms
-		httpx.JSON(w, http.StatusOK, map[string]any{
-			"dry_run":                 true,
-			"role":                    preview,
-			"affected_bindings_count": bindCnt,
-			"affected_users_count":    userCnt,
-			"added_permissions":       added,
-			"removed_permissions":     removed,
-		})
+	name, desc, newPerms, err := s.validateRolePatch(r.Context(), id, cur, in, dryRun)
+	if err != nil {
+		httpx.Fail(w, r, err)
 		return
 	}
 
-	err = s.withTx(r.Context(), func(tx pgx.Tx) error {
-		q := store.New(tx)
-		n, err := q.UpdateCustomRole(r.Context(), store.UpdateCustomRoleParams{ID: id, Name: name, Description: desc, Version: cur.Version})
+	if dryRun {
+		preview, err := s.previewRolePatch(r.Context(), id, cur, name, desc, newPerms)
 		if err != nil {
-			if db.IsUniqueViolation(err) {
-				return apierr.AlreadyExists("")
-			}
-			return err
+			httpx.Fail(w, r, err)
+			return
 		}
-		if n != 1 {
-			return apierr.ETagMismatch()
-		}
-		if in.Permissions != nil {
-			if err := q.ClearRolePermissions(r.Context(), id); err != nil {
-				return err
-			}
-			for _, p := range newPerms {
-				if err := q.InsertRolePermission(r.Context(), store.InsertRolePermissionParams{RoleID: id, PermissionCode: p}); err != nil {
-					return err
-				}
-			}
-			// AUTH-13 (EXT2 R2-S3): an admin role changed: holders lose their sessions now.
-			if added, removed := diffStrings(cur.Permissions, newPerms); slices.ContainsFunc(added, isAdminPermission) || slices.ContainsFunc(removed, isAdminPermission) {
-				if _, err := q.DeleteSessionsOfRoleHolders(r.Context(), store.DeleteSessionsOfRoleHoldersParams{RoleID: id, Now: s.now()}); err != nil {
-					return err
-				}
-			}
-		}
-		return s.auditInTx(r.Context(), tx, module.AuditEntry{
-			Action:     "role.updated",
-			TargetType: "role",
-			TargetID:   id,
-			Changes:    map[string]any{"before": map[string]any{"name": cur.Name, "permissions": cur.Permissions}, "after": map[string]any{"name": name, "permissions": newPerms}},
-		})
-	})
+		httpx.JSON(w, http.StatusOK, preview)
+		return
+	}
+
+	err = s.persistRolePatch(r.Context(), id, cur, name, desc, newPerms, in.Permissions != nil)
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
@@ -350,6 +275,106 @@ func (s *Service) handlePatchRole(w http.ResponseWriter, r *http.Request) {
 	}
 	etag.Set(w, rv.Version)
 	httpx.JSON(w, http.StatusOK, rv)
+}
+
+// validateRolePatch applies in to cur: field validation, then, when permissions are given, that they exist, the
+// anti-escalation guard and the step-up session.
+func (s *Service) validateRolePatch(ctx context.Context, id uuid.UUID, cur *RoleView, in patchRoleInput, dryRun bool) (string, string, []string, error) {
+	name, desc := cur.Name, cur.Description
+	if in.Name != nil {
+		name = strings.TrimSpace(*in.Name)
+		if name == "" || len([]rune(name)) > 100 {
+			return "", "", nil, apierr.Validation(apierr.Field("/name", "invalid_format", "Role name must be 1-100 characters"))
+		}
+	}
+	if in.Description != nil {
+		desc = strings.TrimSpace(*in.Description)
+		if len([]rune(desc)) > 500 {
+			return "", "", nil, apierr.Validation(apierr.Field("/description", "too_long", "Description must be at most 500 characters"))
+		}
+	}
+	newPerms := cur.Permissions
+	if in.Permissions != nil {
+		var err error
+		newPerms, err = s.validatePermissionsExist(ctx, in.Permissions)
+		if err != nil {
+			return "", "", nil, err
+		}
+		if err := s.checkRolePatchAllowed(ctx, id, cur.Permissions, newPerms); err != nil {
+			return "", "", nil, err
+		}
+		// EXT2 R2-S3: changing what a role grants needs a step-up session (dry_run only previews and is exempt).
+		if added, removed := diffStrings(cur.Permissions, newPerms); len(added)+len(removed) > 0 && !dryRun {
+			if err := s.requireElevated(ctx); err != nil {
+				return "", "", nil, err
+			}
+		}
+	}
+	return name, desc, newPerms, nil
+}
+
+// previewRolePatch is the dry_run answer: the role after the patch and who it would affect.
+func (s *Service) previewRolePatch(ctx context.Context, id uuid.UUID, cur *RoleView, name, desc string, newPerms []string) (map[string]any, error) {
+	qs := store.New(s.DB)
+	bindCnt, err := qs.CountActiveRoleBindings(ctx, store.CountActiveRoleBindingsParams{RoleID: id, Now: s.now()})
+	if err != nil {
+		return nil, err
+	}
+	userCnt, err := qs.CountRoleUsers(ctx, store.CountRoleUsersParams{RoleID: id, Now: s.now()})
+	if err != nil {
+		return nil, err
+	}
+	added, removed := diffStrings(cur.Permissions, newPerms)
+	preview := *cur
+	preview.Name, preview.Description, preview.Permissions = name, desc, newPerms
+	return map[string]any{
+		"dry_run":                 true,
+		"role":                    preview,
+		"affected_bindings_count": bindCnt,
+		"affected_users_count":    userCnt,
+		"added_permissions":       added,
+		"removed_permissions":     removed,
+	}, nil
+}
+
+// persistRolePatch writes the patched role, ends the sessions of holders when admin permissions changed and audits,
+// in one transaction.
+func (s *Service) persistRolePatch(ctx context.Context, id uuid.UUID, cur *RoleView, name, desc string, newPerms []string, replacePerms bool) error {
+	return s.withTx(ctx, func(tx pgx.Tx) error {
+		q := store.New(tx)
+		n, err := q.UpdateCustomRole(ctx, store.UpdateCustomRoleParams{ID: id, Name: name, Description: desc, Version: cur.Version})
+		if err != nil {
+			if db.IsUniqueViolation(err) {
+				return apierr.AlreadyExists("")
+			}
+			return err
+		}
+		if n != 1 {
+			return apierr.ETagMismatch()
+		}
+		if replacePerms {
+			if err := q.ClearRolePermissions(ctx, id); err != nil {
+				return err
+			}
+			for _, p := range newPerms {
+				if err := q.InsertRolePermission(ctx, store.InsertRolePermissionParams{RoleID: id, PermissionCode: p}); err != nil {
+					return err
+				}
+			}
+			// AUTH-13 (EXT2 R2-S3): an admin role changed: holders lose their sessions now.
+			if added, removed := diffStrings(cur.Permissions, newPerms); slices.ContainsFunc(added, isAdminPermission) || slices.ContainsFunc(removed, isAdminPermission) {
+				if _, err := q.DeleteSessionsOfRoleHolders(ctx, store.DeleteSessionsOfRoleHoldersParams{RoleID: id, Now: s.now()}); err != nil {
+					return err
+				}
+			}
+		}
+		return s.auditInTx(ctx, tx, module.AuditEntry{
+			Action:     "role.updated",
+			TargetType: "role",
+			TargetID:   id,
+			Changes:    map[string]any{"before": map[string]any{"name": cur.Name, "permissions": cur.Permissions}, "after": map[string]any{"name": name, "permissions": newPerms}},
+		})
+	})
 }
 
 func (s *Service) handleDeleteRole(w http.ResponseWriter, r *http.Request) {
