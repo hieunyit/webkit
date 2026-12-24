@@ -26,3 +26,6 @@ func RunSchedulesWith(ctx context.Context, s *Service, after func(time.Duration)
 
 // NextScheduleTick exposes the cron loop's wait (tests).
 func NextScheduleTick(now time.Time, failed bool) time.Duration { return nextScheduleTick(now, failed) }
+
+// WarnRedisDispatchConfig runs the Init check of the Redis dispatch windows (tests).
+func WarnRedisDispatchConfig(s *Service) { s.warnRedisDispatchConfig() }

@@ -497,6 +497,20 @@ func (s *Service) redisDispatchWindows() (redispatch, claim time.Duration) {
 	return redispatch, min(claim, redispatch)
 }
 
+// warnRedisDispatchConfig logs the Redis dispatch windows that redisDispatchWindows replaces: a value <= 0 (the default
+// is used) and a claim timeout longer than the redispatch window (capped to it).
+func (s *Service) warnRedisDispatchConfig() {
+	if s.RedisRedispatchAfter <= 0 {
+		s.logger().Warn("jobs.redis_redispatch_after must be positive; using the default", "value", s.RedisRedispatchAfter, "default", defaultRedisRedispatchAfter)
+	}
+	if s.RedisClaimTimeout <= 0 {
+		s.logger().Warn("jobs.redis_dispatch_claim_timeout must be positive; using the default", "value", s.RedisClaimTimeout, "default", defaultRedisClaimTimeout)
+	}
+	if redispatch, claim := s.redisDispatchWindows(); s.RedisClaimTimeout > redispatch {
+		s.logger().Warn("jobs.redis_dispatch_claim_timeout exceeds jobs.redis_redispatch_after; capped to it", "value", s.RedisClaimTimeout, "capped", claim)
+	}
+}
+
 // DispatchRedisOnce publishes one due PostgreSQL job to Redis. The jobs row is the durable outbox: a stale publish
 // timestamp is retried after Redis loss, while the PostgreSQL claim token prevents duplicate execution.
 //
@@ -1246,6 +1260,7 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 		m.svc.ListenURL = root.DB.ListenURL
 		m.svc.RedisRedispatchAfter = root.Duration("jobs.redis_redispatch_after", defaultRedisRedispatchAfter)
 		m.svc.RedisClaimTimeout = root.Duration("jobs.redis_dispatch_claim_timeout", defaultRedisClaimTimeout)
+		m.svc.warnRedisDispatchConfig()
 	}
 	if d.DB != nil {
 		if err := m.svc.SyncSchedules(ctx); err != nil {
