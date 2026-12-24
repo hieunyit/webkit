@@ -181,7 +181,9 @@ func (s *Service) moduleScopes(mod string) []scopeEntry {
 // resolveScopeAncestors returns the scope ID itself plus all ancestor scope IDs declared via ScopeProvider. The result
 // is memoized for the rest of the request (module.RequestMemo, reset by rbac writes): an authorization check used to
 // ask the provider twice for the same scope (token scope, then the scope bindings), and a provider lookup is a
-// database query on the plugin's pool. A lookup that failed is not memoized.
+// database query on the plugin's pool. A lookup that failed is not memoized. Only rbac writes reset the memo: a scope
+// the request itself creates, moves or deletes through a ScopeProvider's own tables keeps its earlier ancestors for
+// the rest of that request (the next request resolves it again).
 func (s *Service) resolveScopeAncestors(ctx context.Context, scope *module.ScopeRef) []uuid.UUID {
 	if scope == nil {
 		return nil

@@ -154,9 +154,8 @@ func (m *Manager) DrainingTx(inner module.TxRunner) module.TxRunner {
 		queued := false
 		if err := with(ctx, func(tx pgx.Tx) error {
 			done := auditport.TrackQueued(tx)
-			err := fn(tx)
-			queued = done()
-			return err
+			defer func() { queued = done() }() // also when fn panics: the tracking entry must not leak
+			return fn(tx)
 		}); err != nil {
 			return err
 		}

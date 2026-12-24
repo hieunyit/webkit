@@ -3,14 +3,17 @@
 -- plugin, grant, credential, service account, owner, binding, role permission and permission rows: eight heap lock
 -- WAL records per call, and under load a new multixact on every row shared by all runners of a plugin (plugin, grant,
 -- owner, role permission, permission). Now it locks the credential row first and reads the other rows after that
--- lock, in later statements (READ COMMITTED: each sees every transaction committed before it started).
+-- lock, in later statements (READ COMMITTED: each sees every transaction committed before it started). The argument
+-- needs READ COMMITTED, which the host enforces before it writes a proof (auth.machineAdapter.consume); under
+-- REPEATABLE READ a fence that only locks would not raise a serialization error and the later reads would be stale.
 --
 -- The guarantee is unchanged: a change that would make the check fail either committed before the check read it
 -- (and is seen), or waits until the machine transaction ends. Every such change takes a row lock on the affected
 -- credential rows, which conflicts with the FOR SHARE lock that machine_require holds through commit:
 --   * plugin disabled or machine_tx approval dropped, grant machine_tx removed or grant deleted, service account
 --     disabled or owner changed, owner not active: core.machine_retire already revokes (UPDATE) the credentials;
---   * plugin, service account or owner deleted: ON DELETE CASCADE deletes the credentials;
+--   * plugin or service account deleted: ON DELETE CASCADE deletes the credentials (the owner cannot be deleted while
+--     it owns the service account: service_accounts_owner_user_id_fkey);
 --   * plugin state leaving 'active', grant role or plugin changed, service-account binding updated or deleted,
 --     '<plugin>:runner' role permission or permission updated or deleted: core.machine_fence (below) locks the
 --     plugin's (or the service account's) live credentials FOR NO KEY UPDATE, without revoking them;
@@ -45,8 +48,10 @@ REVOKE ALL ON FUNCTION core.machine_fence() FROM PUBLIC;
 -- Only the columns machine_require reads; a no-op upsert (SyncPermissions at start) or an unrelated column does not
 -- fence. The retire triggers of 202612290505 cover enabled, approved machine_tx, grant machine_tx and deletion.
 DROP TRIGGER IF EXISTS fence_machine_plugin ON core.plugins;
+-- Only a plugin leaving 'active' can turn a passing check into a refusal: a check never passes while it is not active.
 CREATE TRIGGER fence_machine_plugin AFTER UPDATE ON core.plugins FOR EACH ROW
-  WHEN (OLD.state IS DISTINCT FROM NEW.state OR OLD.id IS DISTINCT FROM NEW.id) EXECUTE FUNCTION core.machine_fence();
+  WHEN ((OLD.state = 'active' AND NEW.state IS DISTINCT FROM 'active') OR OLD.id IS DISTINCT FROM NEW.id)
+  EXECUTE FUNCTION core.machine_fence();
 DROP TRIGGER IF EXISTS fence_machine_grant ON core.plugin_grants;
 CREATE TRIGGER fence_machine_grant AFTER UPDATE ON core.plugin_grants FOR EACH ROW
   WHEN (OLD.role_name IS DISTINCT FROM NEW.role_name OR OLD.plugin_id IS DISTINCT FROM NEW.plugin_id)

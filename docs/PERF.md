@@ -718,7 +718,7 @@ khác, rồi đọc plugin, grant, service account, owner, binding, quyền ở 
 transaction đã commit trước khi nó chạy). Mọi thay đổi làm credential bị từ chối đều phải khoá dòng credential đó:
 - disable plugin, bỏ duyệt `machine_tx`, bỏ hay xoá grant `machine_tx`, disable service account hay đổi owner, owner không
   còn active: trigger `core.machine_retire` có sẵn đã UPDATE (thu hồi) credential;
-- xoá plugin, service account, owner: `ON DELETE CASCADE` xoá credential;
+- xoá plugin, service account: `ON DELETE CASCADE` xoá credential (owner không xoá được khi còn sở hữu service account);
 - trạng thái plugin rời `active` (tripped, failed, pending_approval), đổi `role_name`/`plugin_id` của grant, sửa hay xoá
   binding của service account, sửa hay xoá role permission hoặc permission `<plugin>:runner`: trigger mới
   `fence_machine_*` (`core.machine_fence`) khoá `FOR NO KEY UPDATE` các credential còn sống của plugin hay service account
@@ -727,10 +727,10 @@ transaction đã commit trước khi nó chạy). Mọi thay đổi làm credent
 
 Nên bảo đảm cũ giữ nguyên: một thay đổi như vậy hoặc đã commit trước câu đọc (và bị thấy), hoặc chờ transaction máy kết
 thúc. Nếu thay đổi đang mở khi `machine_require` chạy thì hàm chờ trên dòng credential rồi đọc lại và từ chối. Nhánh
-`enroll`/`revoke` giữ nguyên khoá (hiếm). Test: `TestMachineChangeWaitsForOpenMachineTransaction` (13 điều kiện, thay đổi
+`enroll`/`revoke` giữ nguyên khoá (hiếm). Test: `TestMachineChangeWaitsForOpenMachineTransaction` (21 điều kiện, thay đổi
 phải đứng chờ trên khoá trong khi transaction máy mở, request đó vẫn 200, request sau bị từ chối) và
-`TestMachineRequireWaitsForUncommittedChange` (12 điều kiện, `machine_require` phải chờ thay đổi chưa commit rồi trả 403,
-và hồi phục khi điều kiện được trả lại). Đã thử bỏ 5 trigger fence (plugin, hai trigger binding, xoá role permission, sửa permission): đúng 5 điều kiện dựa vào chúng hỏng ở cả hai test.
+`TestMachineRequireWaitsForUncommittedChange` (20 điều kiện, `machine_require` phải chờ thay đổi chưa commit rồi trả 403,
+và hồi phục khi điều kiện được trả lại). Đã thử bỏ từng nhóm trigger fence (plugin, binding, role permission, permission, grant): đúng các điều kiện dựa vào chúng hỏng ở cả hai test (10 điều kiện fence, kể cả đổi scope hay role của binding, chuyển `:runner` sang role khác, đổi `module` của permission, đổi `role_name` của grant).
 
 Đã cân nhắc và bỏ:
 - `FOR KEY SHARE`: revoke, disable, đổi binding là UPDATE không đổi khoá (`FOR NO KEY UPDATE`), không xung đột với `KEY
