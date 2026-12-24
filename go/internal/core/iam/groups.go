@@ -429,14 +429,16 @@ func (s *Service) notifyGroupMembersAdded(ctx context.Context, tx pgx.Tx, actor 
 		bodyVI = fmt.Sprintf("Nhóm %s vừa có thêm %d thành viên mới.", groupName, n)
 		bodyEN = fmt.Sprintf("%d new members were added to group %s.", n, groupName)
 	}
+	ns := make([]module.Notification, 0, len(managers))
 	for _, mid := range managers {
-		notifyutil.SendBestEffort(ctx, s.Log, s.Notify, tx, module.Notification{
+		ns = append(ns, module.Notification{
 			UserID: mid,
 			Type:   "core.group_member_added",
 			Title:  module.I18n{"vi": "Nhóm có quyền vừa thêm thành viên", "en": "Member added to privileged group"},
 			Body:   module.I18n{"vi": bodyVI, "en": bodyEN},
 		})
 	}
+	notifyutil.SendAllBestEffort(ctx, s.Log, s.Notify, tx, ns) // one savepoint for all managers (B7-L)
 	return nil
 }
 
@@ -472,12 +474,15 @@ func (s *Service) handleAddGroupMember(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.Validation(fe...))
 		return
 	}
-	if err := s.checkAddGroupMember(r.Context(), s.DB, actor, groupID, in.UserID, in.ExpiresAt); err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
-
+	// The checks run in the insert transaction, after locking the group and the user (lockGroupMembersAdd): a
+	// concurrent disable either commits first (the user is refused) or waits for this commit.
 	err = s.withTx(r.Context(), func(tx pgx.Tx) error {
+		if err := lockGroupMembersAdd(r.Context(), tx, groupID, []uuid.UUID{in.UserID}); err != nil {
+			return err
+		}
+		if err := s.checkAddGroupMember(r.Context(), tx, actor, groupID, in.UserID, in.ExpiresAt); err != nil {
+			return err
+		}
 		return s.addGroupMemberIn(r.Context(), tx, actor, g.Name, groupID, in.UserID, in.ExpiresAt, true)
 	})
 	if err != nil {

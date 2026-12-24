@@ -54,7 +54,7 @@ cho mỗi id lỗi sau nó trong nhóm; `all_or_nothing` đã có lỗi thì kh�
 Savepoint do chính `Apply` mở cũng tính vào giới hạn 64: `Apply` tự mở và release savepoint thì không nên bật.
 
 Ví dụ trong lõi: `:batchAdd` thành viên nhóm khoá nhóm (`FOR KEY SHARE`), các user (`FOR SHARE`) và các membership
-đã có (`FOR UPDATE`) theo thứ tự id, rồi kiểm tra user còn active và chống leo thang quyền qua transaction của lô (B8).
+đã có (`FOR UPDATE`) theo thứ tự id, rồi kiểm tra user còn active và chống leo thang quyền qua transaction của lô.
 
 **200** (`BatchResult`): `{batch_id, mode, total, succeeded, failed, results: [{id, status: ok|error, code?, message?}]}`.
 

@@ -113,7 +113,9 @@ func (s *Service) handleBatchAddGroupMembers(w http.ResponseWriter, r *http.Requ
 // batchAddMembersSpec is the batch spec of :batchAdd on groupID (B8). Lock takes, in this order, the group row (FOR
 // KEY SHARE, the lock the membership's foreign key takes anyway; first, like :batchRemove), the users (FOR SHARE: a
 // concurrent disable, which strips memberships, waits for the batch or runs before it) and their existing membership
-// rows (FOR UPDATE), each in id order. Apply then reads the user and the group's bindings through the batch
+// rows (FOR UPDATE), each in id order (lockGroupMembersAdd). The user rows stay held FOR SHARE until the batch
+// commits: an UPDATE of one of those users (status, profile, last login) waits for the batch. A group deleted since
+// the request started answers 404 before any object runs. Apply then reads the user and the group's bindings through the batch
 // transaction, under those locks, and runs the single endpoint's checks (active user, anti-escalation, term cap)
 // before the insert.
 //
@@ -132,18 +134,7 @@ func (s *Service) batchAddMembersSpec(groupID uuid.UUID, groupName string) batch
 			return nil
 		},
 		Lock: func(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) error {
-			tag, err := tx.Exec(ctx, `SELECT 1 FROM core.groups WHERE id = $1 FOR KEY SHARE`, groupID)
-			if err != nil {
-				return err
-			}
-			if tag.RowsAffected() == 0 { // deleted since loadGroup
-				return apierr.NotFound()
-			}
-			if _, err := tx.Exec(ctx, `SELECT 1 FROM core.users WHERE id = ANY($1) ORDER BY id FOR SHARE`, ids); err != nil {
-				return err
-			}
-			_, err = tx.Exec(ctx, `SELECT 1 FROM core.group_members WHERE group_id = $1 AND user_id = ANY($2) ORDER BY user_id FOR UPDATE`, groupID, ids)
-			return err
+			return lockGroupMembersAdd(ctx, tx, groupID, ids)
 		},
 		Apply: func(ctx context.Context, tx pgx.Tx, uid uuid.UUID, p *batchAddMemberParams) (*module.Change, error) {
 			actor, _ := module.ActorFrom(ctx)
@@ -157,6 +148,24 @@ func (s *Service) batchAddMembersSpec(groupID uuid.UUID, groupName string) batch
 			return s.notifyGroupMembersAdded(ctx, tx, actor, groupName, groupID, len(ok)) // one notification per batch
 		},
 	}
+}
+
+// lockGroupMembersAdd takes the locks of adding userIDs to groupID (POST /groups/{id}/members and :batchAdd), in
+// this order: the group row FOR KEY SHARE (404 when it is gone), the users FOR SHARE and their existing membership
+// rows FOR UPDATE, in id order. The checks of checkAddGroupMember, read through tx afterwards, then hold until commit.
+func lockGroupMembersAdd(ctx context.Context, tx pgx.Tx, groupID uuid.UUID, userIDs []uuid.UUID) error {
+	tag, err := tx.Exec(ctx, `SELECT 1 FROM core.groups WHERE id = $1 FOR KEY SHARE`, groupID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 { // deleted since loadGroup
+		return apierr.NotFound()
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM core.users WHERE id = ANY($1) ORDER BY id FOR SHARE`, userIDs); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `SELECT 1 FROM core.group_members WHERE group_id = $1 AND user_id = ANY($2) ORDER BY user_id FOR UPDATE`, groupID, userIDs)
+	return err
 }
 
 // POST /groups/{group_id}/members:batchRemove {ids: user ids} + If-Match of the group (like DELETE
