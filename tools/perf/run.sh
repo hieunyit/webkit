@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../.."
 . tools/perf/guard.sh
 perf_check_load   # PRF-07: no measuring on a busy machine (PERF_ALLOW_LOAD=1 overrides, recorded in env-<label>.txt)
 L=${1:-run}; OUT=${PERF_OUT:-.orch/g6}; tools/perf/env-capture.sh "$OUT/env-$L.txt" || true; set -a; . $OUT/tokens.env; set +a
-K6_IMG=grafana/k6:0.54.0
+K6_IMG=${K6_IMG:-grafana/k6:0.54.0}
 docker run --rm --user "$(id -u):$(id -g)" --network host -v "$PWD/tools/perf":/s -v "$PWD/$OUT":/o \
   -e BASE=${BASE:-http://localhost:28080} -e TOKEN_ADMIN -e TOKEN_SCOPED -e LOGIN_EMAIL -e LOGIN_PASSWORD -e DUR=${DUR:-20} -e VUS=${VUS:-10} -e ONLY=${ONLY:-login,users,resources,resources_scoped,search,write,badtoken,user_get} \
   -e SOAK_DUR=${SOAK_DUR:-10m} -e SOAK_RPS=${SOAK_RPS:-100} \

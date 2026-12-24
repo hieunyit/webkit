@@ -1,0 +1,50 @@
+name: Perf HTTP nightly (k6)
+
+# PRF-10 stage 1: cmd/server under k6 (users, user_get, write, login; 3 runs of 60 s, median) on a throwaway DB,
+# every night on master. Recording only: no latency threshold and no PR gate (docs/PERF.md). A red run means the
+# measurement itself broke. Nothing here publishes.
+
+on:
+  schedule:
+    - cron: "47 18 * * *" # 18:47 UTC (01:47 UTC+7): off the hour, clear of perf-nightly.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-http-nightly
+  cancel-in-progress: false
+
+jobs:
+  k6:
+    name: k6 HTTP
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      COMPOSE_PROJECT_NAME: webkit
+      K6_IMG: grafana/k6:0.54.0@sha256:1f40432b1cbe7234e977f96c362c9bc550a2d2b583d014dd8669fe40d3e9e755
+      # shared runner: go build leaves load behind; wait, then measure anyway (recorded in env-ci-*.txt)
+      PERF_LOAD_WAIT: "180"
+      PERF_ALLOW_LOAD: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Start Postgres and Redis (docker-compose.yml)
+        run: docker compose up -d --wait db redis
+      - name: Seed a throwaway DB, run k6 three times, take the median
+        run: tools/perf/ci-run.sh
+      - name: Job summary
+        if: always()
+        run: cat perf-out/summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo 'no results (the run failed before the report)' >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: perf-http-${{ github.run_id }}
+          path: |
+            perf-out/results.json
+            perf-out/summary.md
+            perf-out/env*.txt
+            perf-out/k6-ci-*.json
+            perf-out/k6-ci-*.log
+          retention-days: 30
+          if-no-files-found: ignore
