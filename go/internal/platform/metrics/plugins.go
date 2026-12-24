@@ -17,8 +17,17 @@ var (
 	PluginInflight = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: "webkit", Name: "plugin_inflight",
 		Help: "In-flight HTTP requests per plugin (bounded by limits.concurrency)."}, []string{"plugin"})
 	PluginTripped = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: "webkit", Name: "plugin_tripped",
-		Help: "1 while the plugin circuit breaker is open (state tripped; cleared only by a manual enable)."},
+		Help: "1 while the plugin circuit breaker is open (state tripped; ends at the cooldown deadline or by a manual enable)."},
 		[]string{"plugin"})
+	PluginTrippedUntil = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: "webkit", Name: "plugin_tripped_until_timestamp_seconds",
+		Help: "Unix time the tripped plugin returns to service by itself; 0 when not tripped or when only an operator can re-enable it."},
+		[]string{"plugin"})
+	PluginBreakerEvents = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: "webkit", Name: "plugin_breaker_events_total",
+		Help: "Circuit breaker transitions (event: trip, exhausted = a trip with no automatic recovery, recover = returned to service by the breaker)."},
+		[]string{"plugin", "event"})
+	PluginGrantApplyFailures = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: "webkit", Name: "plugin_grant_apply_failures_total",
+		Help: "plugin_read/core_api grants could not be re-applied after a breaker transition (phase: trip = grants may be too wide, recover = too narrow); retried until they succeed."},
+		[]string{"plugin", "phase"})
 	PluginBacklog = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: "webkit", Name: "plugin_backlog",
 		Help: "Pending event deliveries and queued jobs held back while the plugin is not enabled."}, []string{"plugin"})
 	PluginViolations = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: "webkit", Name: "plugin_capability_violations_total",
@@ -27,5 +36,5 @@ var (
 
 func pluginCollectors() []prometheus.Collector {
 	return []prometheus.Collector{PluginState, PluginRequests, PluginPanics, PluginRejected, PluginInflight,
-		PluginTripped, PluginBacklog, PluginViolations}
+		PluginTripped, PluginTrippedUntil, PluginBreakerEvents, PluginGrantApplyFailures, PluginBacklog, PluginViolations}
 }

@@ -16,3 +16,9 @@ func ConnectWithOptions(ctx context.Context, url string, o Options) (*Pool, erro
 func NewID() [16]byte { return [16]byte{} }
 
 func IsNoRows(err error) bool { return false }
+
+type Querier interface{}
+
+type CustomPlanQuerier struct{ q Querier }
+
+func CustomPlans(q Querier) CustomPlanQuerier { return CustomPlanQuerier{q: q} }

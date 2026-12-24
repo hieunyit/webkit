@@ -5,6 +5,7 @@ package module
 import (
 	"context"
 	"io/fs"
+	"time"
 )
 
 // Module is the backend contract. Name is [a-z][a-z0-9_]{1,30}: DB schema, i18n namespace, log label.
@@ -94,6 +95,10 @@ type JobHandler struct {
 	// Obligation marks a data-obligation job (retention, export cleanup): it keeps running while its plugin is
 	// disabled, failed, tripped or pending approval (PLATFORM-EXT-PLAN §0). Ignored for non-plugin modules.
 	Obligation bool
+	// Timeout bounds one run: Handle's context is cancelled when it elapses, and a run that then returns an error
+	// counts as a failed attempt (code handler_timeout). Handle must honour its context; Go cannot stop it otherwise.
+	// 0 = the configuration key jobs.handler_timeout (default: no timeout); negative = no timeout even if it is set.
+	Timeout time.Duration
 }
 
 // Subscription listens to core/module events. Handlers MUST be idempotent.
@@ -101,6 +106,11 @@ type Subscription struct {
 	Name   string // unique subscriber name (dedupe key with event id)
 	Event  string // "user.disabled", "inventory.resource.created"
 	Handle func(ctx context.Context, e Event) error
+	// Timeout bounds one delivery (or one batch), with the same rules as JobHandler.Timeout.
+	Timeout time.Duration
+	// Unordered allows deliveries of this subscription to run in parallel with each other and with other
+	// subscriptions when events.concurrency > 1. Without it a process runs one ordered delivery at a time.
+	Unordered bool
 }
 
 // Registry is the snapshot of everything contributed by all components, handed to RegistryAware components.

@@ -50,7 +50,7 @@ Còn chậm (ngoài vùng G6, xem Đề xuất): users lọc role_id 511 ms (nes
 ## Thay đổi chính
 - Migration `202612111350_perf_indexes.sql` (core) và `202612111351_resources_sort_indexes.sql` (inventory).
 - Seek keyset kiểu OR không dùng được index range: thêm cận `c0 >= v` / `c0 <= v` cho cột đầu (platform/pagination.KeysetWhere, platform/query.KeysetCondition) -> trang sâu O(trang).
-- Pool pgx: `jit=off` (JIT tốn 100-400 ms/truy vấn danh sách) và `plan_cache_mode=force_custom_plan` (bộ lọc "(@x IS NULL OR col=@x)" + cursor bị generic plan quét O(offset): jobs trang sâu 62 ms, custom 0,5 ms). URL có thể ghi đè.
+- Pool pgx: `jit=off` (JIT tốn 100-400 ms/truy vấn danh sách), URL có thể ghi đè. G6 còn đặt `plan_cache_mode=force_custom_plan` cho mọi phiên (bộ lọc "(@x IS NULL OR col=@x)" + cursor bị generic plan quét O(offset): jobs trang sâu 62 ms, custom 0,5 ms); từ 2026-12-24 bỏ, chỉ các truy vấn catch-all xin custom plan qua `db.CustomPlans` (mục "plan_cache_mode và xác thực máy" cuối file).
 - Export stream: dataio.RunExport ghi từng khối 256 KB vào `core.exports.file_data` (AppendExportChunk), tải về đọc từng khối (ReadExportChunk), không còn bytes.Buffer / `[]record`; inventory `streamResources` đọc từng dòng bằng pgx (sqlc `:many` nạp cả bảng - hồi quy của G1c). Export 50k dòng (6,0 MB CSV): RSS đỉnh của server giữ 67 MB (= mức nền trước export), tức không tăng theo số dòng.
 - Giới hạn: `pagination.SetMaxPageSize` (limits.page_size_max, trần cứng 200); `limits.page_size_max` hợp lệ 1..200.
 
@@ -564,3 +564,75 @@ SQL/request không tính BEGIN/COMMIT và câu của worker nền; đếm trên 
 | 10 | 313 (250–389) | 137 (122–159) |
 
 Đọc số: khi tắt chain thông lượng tăng theo số goroutine; khi bật, từ 4 lên 10 goroutine không tăng nữa vì mọi lần ghi xếp hàng trên khoá dòng đầu chuỗi (PERF-07). Số tuyệt đối thấp hơn trần 200–245 ghi/s ở mục "Hash chain" nhưng hai phép đo khác tải máy và cách đo, nên **không kết luận hồi quy và không cập nhật sizing từ đây**; cần đo lại trên máy rảnh. ns/op có CV tới 22%, không đặt ngưỡng.
+## plan_cache_mode và xác thực máy (2026-12-24)
+
+Nguồn: profile DB của plugin CronHub (1000 runner, ~142 request máy/s): 74 % thời gian câu lệnh là *planning*, vì mọi pool
+gửi `plan_cache_mode=force_custom_plan` nên mọi câu (cả 12 câu plpgsql trong `core_api.machine_require`) được plan lại
+mỗi lần chạy. Đo lại trên máy dev, Postgres 16 (`webkit-db-1`, dùng chung với test khác nên có nhiễu), seed `tools/perf/seed.sql`
+(50k users / 200k audit / 50k jobs / 50k resources). Số là điểm tham chiếu cùng máy.
+
+Thay đổi:
+- `platform/db`: không gửi `plan_cache_mode` nữa (mặc định server `auto`); `jit=off` giữ nguyên; tham số `plan_cache_mode` trong
+  `db.url` vẫn áp cho mọi pool (pool plugin lấy DSN từ đó). `checkSessionParams` thôi đòi `force_custom_plan`.
+- `db.CustomPlans(q)`: với exec mode mặc định `cache_statement`, chạy câu lệnh bằng `cache_describe` (statement không tên, Postgres
+  plan theo giá trị mỗi lần, không thêm round trip); mode khác đã không tên nên giữ nguyên. Dùng cho truy vấn catch-all:
+  `ListJobs`/`CountJobs`, `ClaimDueJob`, `ListNotifications`/`CountNotifications`, `ListImports`/`ListImportRows`/`ListExports`,
+  `ListSavedFilters`, SCIM users/groups (list + count).
+- Migration `202612290702`: `core.plugin_approved_list` viết lại bằng plpgsql chỉ gồm biểu thức đơn (thân SQL có `SET search_path`
+  không inline được, bị plan lại mỗi lần gọi ở mọi mode; `core.plugin_caller()` gọi 5 lần). Test so khớp với thân cũ:
+  `TestPluginApprovedListMatchesSQLBody`.
+- Migration `202612290703`: `core.machine_tx_proofs` UNLOGGED (bằng chứng sống <= 15 s; crash/failover làm bảng rỗng, request
+  đang chạy bị từ chối).
+
+Danh sách không hồi quy (đi 60 trang x 200 dòng = 12k dòng sâu, 3 lượt, thời gian bind+execute phía DB từ
+`log_min_duration_statement=0`, trung bình / max ms; "trước" = master với `force_custom_plan`, "sau" = nhánh này):
+
+| Câu lệnh | Trước | Sau |
+|---|---|---|
+| `ListJobs` (catch-all + keyset, `CustomPlans`) | 2,30 / 14,2 | 1,73 / 6,2 |
+| users keyset (builder động), 4 dạng | 3,3-3,6 / 6,8-8,5 | 3,4-4,7 / 7,8-11,5 |
+| audit keyset (builder động), 3 dạng | 2,5-4,0 / 5,3-12,4 | 2,4-3,7 / 10,5-14,6 |
+| resources (inventory, builder động), 3 dạng | 1,8-2,6 / 4,8-8,5 | 2,1-2,6 / 6,3-7,9 |
+| groups | 2,31 / 4,8 | 2,10 / 3,5 |
+| `TokenByHash` (mỗi request) | 0,95 / 9,6 | 0,27 / 10,3 |
+| `UserHasGlobalPerm` (mỗi request) | 1,19 / 6,5 | 0,24 / 6,1 |
+| `UserGroupsBatch` (list users) | 6,36 / 18,6 | 1,47 / 15,8 |
+
+PREPARE + 7 lần EXECUTE rồi `EXPLAIN ANALYZE EXECUTE` ở trang sâu 40 000 dòng:
+- `ListJobs` với `auto`: vẫn custom plan (0,2-0,8 ms) kể cả khi 5 lần đầu là trang 1, vì `LIMIT $6` là tham số: generic plan
+  ước LIMIT = 10 % bảng (cost 607) so với custom 51-258. Ép generic (`force_generic_plan`) mới thấy lỗi G6: 32-62 ms,
+  "Rows Removed by Filter: 40001". `CustomPlans` vì thế là phòng thủ chủ động, không phụ thuộc ước lượng cost.
+- Builder động (users, audit, groups, resources) chỉ sinh điều kiện có mặt và cận keyset dạng sargable, nên generic plan
+  (audit, groups, resources lọc kind) vẫn có Index Cond theo cận: 0,75-1,9 ms thực thi so với custom 0,7-1,4 ms (plan + thực thi).
+  Không có trường hợp O(offset).
+
+Request máy (harness `pluginiso`, tuần tự, một `RequireInTx` mỗi transaction, 480 request sau khởi động, ms trung bình
+toàn request HTTPS):
+
+| Biến thể (`plan_cache_mode`, `plugin_approved_list`, bảng proof) | ms, 3 lượt |
+|---|---|
+| `force_custom_plan`, thân SQL, logged (= master) | 16,2-16,3 |
+| `force_custom_plan`, plpgsql, unlogged | 11,5-13,9 |
+| `auto`, thân SQL, logged | 9,9-12,6 |
+| `auto`, plpgsql, logged | 7,6-9,4 |
+| `auto`, plpgsql, unlogged (= nhánh này) | 7,7-8,4 |
+
+- `auto` bớt khoảng 4-6 ms mỗi request, thân plpgsql thêm 2-4 ms; tổng gần một nửa. UNLOGGED không đo ra được ở mức độ trễ một
+  request tuần tự (fsync của máy dev nhanh, xem pgbench bên dưới). `plugin_approved_list` riêng lẻ, 20 000 lần gọi với tham số
+  thay đổi: thân SQL 44-70 µs/lần, plpgsql 14-23 µs/lần (cả `auto` lẫn `force_custom_plan`); profile CronHub đo 0,15 ms
+  planning/lần dưới tải.
+- Proof insert (pgbench, 3000 insert autocommit, `synchronous_commit=on`): logged 0,497 ms, 3000 lần WAL sync, 1,12 MB WAL
+  (`EXPLAIN (WAL)`: 3 record / 319 B mỗi insert, chưa kể commit); unlogged 0,362 ms, không WAL sync, 102 KB WAL (chỉ commit record).
+
+Không đổi: `machine_require` vẫn gọi hai lần mỗi request máy của CronHub. Lần thứ hai là cổng cuối theo hợp đồng
+(`module.Machines`), không thừa: khoá `FOR SHARE` của lần đầu chặn revoke/disable/re-enroll đến commit, nhưng không bao
+hạn dùng (credential, binding, proof) hết giữa transaction, và kiểm Go phía host (request còn sống, plugin và plugin phụ thuộc
+còn active theo trạng thái trong bộ nhớ) chỉ chạy lại ở lần gọi sau. Proof vẫn ghi trên kết nối của host: role plugin không
+có quyền ghi `core.machine_tx_proofs`, và mọi hàm gọi được trong transaction của plugin đều do code plugin điều khiển.
+
+Rủi ro còn lại: hàm plpgsql `core_api.*` khác (`human_require`, đọc directory) nay có thể dùng generic plan sau 5 lần gọi
+trong một phiên; chưa đo dưới tải. Builder động có thể chậm hơn ~0,5-1 ms mỗi trang ở vài dạng (đo trên DB dùng chung, nhiễu).
+### Sau COR-11 (2026-12-24, cùng điều kiện nhiễu)
+
+`EventsBehindStalled`, `-benchtime=50x -count=3`: `dispatchers=1` cho `first-fast-ms` 1050-1095; `dispatchers=2/unordered` (`events.concurrency=2`, subscriber nhanh khai `Unordered`) cho 71-140. Với mặc định 1, một handler treo vẫn chặn mọi subscription như trước.
+

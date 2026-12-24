@@ -86,6 +86,11 @@ function Overview({ p }: { p: PluginInfo }) {
                 <RelativeTime value={p.tripped_at} />
               </Row>
             )}
+            {p.tripped_until && (
+              <Row label={t('plugins.overview.trippedUntil')}>
+                <RelativeTime value={p.tripped_until} />
+              </Row>
+            )}
             <Row label={t('plugins.overview.updatedAt')}>
               <RelativeTime value={p.updated_at} />
             </Row>

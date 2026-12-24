@@ -95,10 +95,16 @@ type Service struct {
 	unknownSchedMu  sync.Mutex
 	unknownSchedLog map[string]time.Time // schedule rows this build does not register -> when last logged
 	redisGroupReady atomic.Bool
-	// DeliveryLease bounds how long an event delivery may stay 'running' before the dispatcher reclaims it (N2,
-	// default 10m): the dispatcher was killed or the handler hangs. The attempt counts; backoff then applies.
-	DeliveryLease       time.Duration
-	lastDeliveryReclaim atomic.Int64
+	// DeliveryLease is how long an event delivery may stay 'running' without a renewal before it is reclaimed (N2,
+	// default 10m). The dispatcher renews it every lease/3 while the handler runs, so only the deliveries of a
+	// dispatcher that is gone are reclaimed. The attempt counts.
+	DeliveryLease time.Duration
+	lanes         dispatchLanes
+	// EventConcurrency is events.concurrency (COR-11): event dispatchers per process, default 1.
+	EventConcurrency int
+	// HandlerTimeout is jobs.handler_timeout: the timeout of job handlers and subscribers that declare none
+	// (module.JobHandler.Timeout, module.Subscription.Timeout). 0 = none.
+	HandlerTimeout time.Duration
 
 	mu          sync.RWMutex
 	handlers    map[string]module.JobHandler
@@ -356,7 +362,7 @@ func (s *Service) processOne(ctx context.Context, jobID *uuid.UUID) (bool, error
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	skipJobs, _ := s.skipLists()
-	rec, err := store.New(tx).ClaimDueJob(ctx, store.ClaimDueJobParams{Now: now, SkipNames: skipJobs, JobID: jobID})
+	rec, err := store.New(db.CustomPlans(tx)).ClaimDueJob(ctx, store.ClaimDueJobParams{Now: now, SkipNames: skipJobs, JobID: jobID})
 	if db.IsNoRows(err) {
 		return false, nil
 	}
@@ -421,6 +427,9 @@ func (s *Service) processOne(ctx context.Context, jobID *uuid.UUID) (bool, error
 
 	// SEC-10: handler errors may carry driver/table names; store and notify only the public part, log the rest.
 	code, detail := apierr.Public(runErr)
+	if errors.Is(runErr, errHandlerTimeout) {
+		code, detail = codeHandlerTimeout, handlerTimeoutDetail
+	}
 	s.logger().Error("job failed", "job_id", rec.ID.String(), "job", rec.Name, "attempt", rec.Attempt, "error", runErr)
 	errObj, _ := json.Marshal(map[string]any{"code": code, "detail": detail})
 	if rec.Attempt < rec.MaxAttempts {
@@ -560,13 +569,15 @@ func redisStepErr(err error) error {
 	return err
 }
 
-const reclaimEvery = 15 * time.Second
+var reclaimEvery = 15 * time.Second
 
 var minHeartbeatInterval = time.Second
 
 // runHandler runs one job handler with panic recovery (a panicking job fails instead of crashing the server) and a
 // heartbeat that extends the lease every lease/3 while the handler runs (S2). If the lease is lost (ExtendJobLease
 // affects 0 rows because another worker reclaimed or cancelled the job), the handler's context is cancelled at once.
+// The handler timeout (runBounded) cancels it too; the heartbeat keeps the lease until the handler returns, so a
+// handler that ignores its context is never run a second time next to itself.
 func (s *Service) runHandler(ctx context.Context, h module.JobHandler, claim string, job module.Job, lease time.Duration) (err error) {
 	id := job.ID
 	runCtx, cancelRun := context.WithCancel(context.WithValue(ctx, claimKey{}, jobClaim{id: id, token: claim}))
@@ -605,7 +616,43 @@ func (s *Service) runHandler(ctx context.Context, h module.JobHandler, claim str
 			err = fmt.Errorf("job panicked: %v", p)
 		}
 	}()
-	return h.Handle(runCtx, job)
+	s.mu.RLock()
+	mod := s.jobModules[job.Name]
+	s.mu.RUnlock()
+	return s.runBounded(runCtx, h.Timeout, mod, "job", func(ctx context.Context) error { return h.Handle(ctx, job) },
+		"job_id", id.String(), "job", job.Name, "attempt", job.Attempt)
+}
+
+const (
+	codeHandlerTimeout   = "handler_timeout"
+	handlerTimeoutDetail = "The handler exceeded its time limit"
+)
+
+var errHandlerTimeout = errors.New("jobs: handler timeout")
+
+// runBounded runs fn with the handler timeout: own, or HandlerTimeout when own is 0; none when the result is <= 0.
+// A run that outlives it is logged and counted; if it then fails, its error matches errHandlerTimeout. A run that
+// finishes its work anyway stays a success, so the side effect is not repeated.
+func (s *Service) runBounded(ctx context.Context, own time.Duration, mod, kind string, fn func(context.Context) error, attrs ...any) error {
+	limit := own
+	if limit == 0 {
+		limit = s.HandlerTimeout
+	}
+	if limit <= 0 {
+		return fn(ctx)
+	}
+	tctx, cancel := context.WithTimeoutCause(ctx, limit, errHandlerTimeout)
+	defer cancel()
+	err := fn(tctx)
+	if !errors.Is(context.Cause(tctx), errHandlerTimeout) { // in time, or cancelled first by shutdown or a lost claim
+		return err
+	}
+	metrics.HandlerTimeouts.WithLabelValues(mod, kind).Inc()
+	s.logger().Warn("handler exceeded its timeout", append([]any{"module", mod, "kind", kind, "limit", limit.String()}, attrs...)...)
+	if err != nil {
+		return fmt.Errorf("%w after %s: %w", errHandlerTimeout, limit, err)
+	}
+	return nil
 }
 
 func (s *Service) logger() *slog.Logger {
@@ -646,11 +693,6 @@ func (s *Service) notifyFinished(ctx context.Context, jobID uuid.UUID, kind stri
 // DispatchEventsOnce claims and delivers at most one pending outbox event subscription (JOB-02).
 func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 	now := s.now()
-	if last := s.lastDeliveryReclaim.Load(); now.UnixNano()-last >= int64(reclaimEvery) && s.lastDeliveryReclaim.CompareAndSwap(last, now.UnixNano()) {
-		if _, err := s.ReclaimStuckDeliveries(ctx); err != nil {
-			s.logger().Warn("reclaim stuck event deliveries failed", "err", err)
-		}
-	}
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -658,6 +700,13 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	_, skipSubs := s.skipLists()
+	unlock := func() {}
+	if s.EventConcurrency > 1 {
+		s.lanes.claim.Lock()
+		unlock = sync.OnceFunc(s.lanes.claim.Unlock)
+		defer unlock()
+		skipSubs = append(skipSubs, s.busySubscriptions()...)
+	}
 	row, err := store.New(tx).ClaimDueDelivery(ctx, store.ClaimDueDeliveryParams{Now: now, SkipSubscriptions: skipSubs})
 	if db.IsNoRows(err) {
 		return false, nil
@@ -671,6 +720,10 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 	if err := store.New(tx).StartDelivery(ctx, store.StartDeliveryParams{EventID: ev.ID, Subscription: subName, Attempt: attempt, Now: now}); err != nil {
 		return false, err
 	}
+	if s.EventConcurrency > 1 {
+		defer s.occupy(subName)() // until the outcome is recorded
+		unlock()
+	}
 	s.mu.RLock()
 	bs, isBatch := s.batchSubs[subName]
 	s.mu.RUnlock()
@@ -683,14 +736,18 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 
 	s.mu.RLock()
 	sub, ok := s.subsByName[subName]
+	mod := s.subModules[subName]
 	s.mu.RUnlock()
 
+	held := s.holdDeliveries(ctx, subName, []uuid.UUID{ev.ID}, now)
 	var handleErr error
 	if !ok || sub.Handle == nil {
 		handleErr = fmt.Errorf("unknown subscription %q", subName)
 	} else {
-		handleErr = safeHandle(ctx, sub.Handle, ev)
+		handleErr = s.runBounded(ctx, sub.Timeout, mod, "event", func(ctx context.Context) error { return safeHandle(ctx, sub.Handle, ev) },
+			"event_id", ev.ID.String(), "subscription", subName, "attempt", attempt)
 	}
+	now = held() // the claim as last renewed
 
 	// Bookkeeping must survive shutdown so a completed delivery is not left 'running' for 10m and redelivered.
 	bookCtx, bookCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -701,7 +758,7 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 		n, err := dbq.MarkDeliveryDelivered(bookCtx, store.MarkDeliveryDeliveredParams{EventID: ev.ID, Subscription: subName, DeliveredAt: doneAt, StartedAt: now})
 		return true, s.deliveryBooked(subName, 1, n, err)
 	}
-	code, _ := apierr.Public(handleErr)
+	code := deliveryCode(handleErr)
 	s.logger().Error("event delivery failed", "event_id", ev.ID.String(), "subscription", subName, "attempt", attempt, "error", handleErr)
 	if attempt < maxAttempts {
 		n, err := dbq.RetryDelivery(bookCtx, store.RetryDeliveryParams{
@@ -711,6 +768,15 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 	}
 	n, err := dbq.MarkDeliveryFailed(bookCtx, store.MarkDeliveryFailedParams{EventID: ev.ID, Subscription: subName, LastError: code, StartedAt: now})
 	return true, s.deliveryBooked(subName, 1, n, err)
+}
+
+// deliveryCode is the last_error stored on a failed delivery.
+func deliveryCode(err error) string {
+	if errors.Is(err, errHandlerTimeout) {
+		return codeHandlerTimeout
+	}
+	code, _ := apierr.Public(err)
+	return code
 }
 
 // deliveryBooked logs outcomes that were not recorded because the delivery was reclaimed while its handler ran.
@@ -735,12 +801,15 @@ func safeHandle(ctx context.Context, h func(context.Context, module.Event) error
 // ReclaimStuckDeliveries resets deliveries 'running' for longer than DeliveryLease (default 10m): retried now
 // when attempts remain, failed otherwise. DispatchEventsOnce calls it at most every reclaimEvery.
 func (s *Service) ReclaimStuckDeliveries(ctx context.Context) (int64, error) {
-	lease := s.DeliveryLease
-	if lease <= 0 {
-		lease = 10 * time.Minute
-	}
 	now := s.now()
-	return store.New(s.DB).ReclaimStuckDeliveries(ctx, store.ReclaimStuckDeliveriesParams{Now: now, Cutoff: now.Add(-lease)})
+	return store.New(s.DB).ReclaimStuckDeliveries(ctx, store.ReclaimStuckDeliveriesParams{Now: now, Cutoff: now.Add(-s.deliveryLease())})
+}
+
+func (s *Service) deliveryLease() time.Duration {
+	if s.DeliveryLease <= 0 {
+		return 10 * time.Minute
+	}
+	return s.DeliveryLease
 }
 
 // SyncSchedules ensures all registered cron jobs exist in core.job_schedules.
@@ -1074,6 +1143,8 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 	m.svc.Log = d.Log
 	if root := config.RootOf(d.Config); root != nil { // root key jobs.concurrency (not modules.jobs.*)
 		m.svc.Concurrency = root.Int("jobs.concurrency", 4)
+		m.svc.HandlerTimeout = root.Duration("jobs.handler_timeout", 0)
+		m.svc.EventConcurrency = root.Int("events.concurrency", 1)
 		m.svc.ListenURL = root.DB.ListenURL
 	}
 	if d.DB != nil {
@@ -1084,7 +1155,8 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 	return nil
 }
 
-// Run implements module.Runner: a pool of job workers (jobs.concurrency), one event dispatcher and a cron/reclaim loop.
+// Run implements module.Runner: a pool of job workers (jobs.concurrency), events.concurrency event dispatchers, the
+// delivery reclaim loop and the cron loop.
 // Idle loops back off exponentially (poll interval up to IdleMax) so an empty queue costs few queries. Run returns after
 // every loop has stopped (W5: the caller closes the DB pool only after that).
 func (m *Module) Run(ctx context.Context) error {
@@ -1159,8 +1231,12 @@ func (m *Module) Run(ctx context.Context) error {
 			})
 		}
 	}
+	for range max(m.svc.EventConcurrency, 1) {
+		wg.Add(1)
+		go loop("event dispatch", chanEvents, m.svc.DispatchEventsOnce)
+	}
 	wg.Add(1)
-	go loop("event dispatch", chanEvents, m.svc.DispatchEventsOnce)
+	go func() { defer wg.Done(); m.svc.RunReclaim(ctx) }()
 	wg.Add(1)
 	go func() {
 		defer wg.Done()

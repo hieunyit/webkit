@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -26,6 +25,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/rbac"
 	"github.com/hieunyit/webkit/go/internal/migrations"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/batch"
 	"github.com/hieunyit/webkit/go/platform/config"
@@ -241,10 +241,7 @@ func setupIAM(t *testing.T) *iamEnv {
 // setupIAMTraced is setupIAM with a pgx tracer on the pool (N6: round-trip counts).
 func setupIAMTraced(t *testing.T, tracer pgx.QueryTracer) *iamEnv {
 	t.Helper()
-	dsn := os.Getenv("WEBKIT_TEST_DB")
-	if dsn == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	pool, err := db.ConnectWithOptions(ctx, dsn, db.Options{MaxConns: 5, Tracer: tracer})
 	if err != nil {

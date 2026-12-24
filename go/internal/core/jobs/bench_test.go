@@ -268,9 +268,14 @@ func BenchmarkPRF11_Events(b *testing.B) {
 }
 
 // BenchmarkPRF11_EventsBehindStalled: one delivery of another subscription whose handler takes 1 s is due first.
-// first-fast-ms is how long the first healthy delivery waits for it: about 1000 with one dispatcher (COR-11), and
-// bounded by the handler timeout once COR-10 sets one (the handler returns when its context ends).
+// first-fast-ms is how long the first healthy delivery waits for it: about 1000 with one dispatcher, the idle latency
+// with two (COR-11); COR-10's handler timeout bounds it too (the handler returns when its context ends).
 func BenchmarkPRF11_EventsBehindStalled(b *testing.B) {
+	b.Run("dispatchers=1", func(b *testing.B) { benchBehindStalled(b, 1, false) })
+	b.Run("dispatchers=2/unordered", func(b *testing.B) { benchBehindStalled(b, 2, true) })
+}
+
+func benchBehindStalled(b *testing.B, dispatchers int, unordered bool) {
 	var (
 		first sync.Once
 		at    time.Time
@@ -278,7 +283,7 @@ func BenchmarkPRF11_EventsBehindStalled(b *testing.B) {
 	stall := sleeper(time.Second)
 	e := perfSetup(b, demoMod{subs: []module.Subscription{
 		{Name: "demo.stalled", Event: "demo.stall", Handle: func(ctx context.Context, _ module.Event) error { return stall(ctx) }},
-		{Name: "demo.fast", Event: "demo.thing", Handle: func(context.Context, module.Event) error {
+		{Name: "demo.fast", Event: "demo.thing", Unordered: unordered, Handle: func(context.Context, module.Event) error {
 			first.Do(func() { at = time.Now() })
 			return nil
 		}},
@@ -294,6 +299,7 @@ func BenchmarkPRF11_EventsBehindStalled(b *testing.B) {
 		}
 		return nil
 	})
+	e.svc.EventConcurrency = dispatchers
 	done := e.tr.expect(b.N + 1)
 	b.ResetTimer()
 	start := time.Now()

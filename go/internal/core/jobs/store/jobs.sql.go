@@ -451,6 +451,34 @@ func (q *Queries) DeleteStaleAuthThrottle(ctx context.Context, arg DeleteStaleAu
 	return result.RowsAffected(), nil
 }
 
+const extendDeliveryLeases = `-- name: ExtendDeliveryLeases :execrows
+UPDATE core.event_deliveries SET started_at = $1::timestamptz
+WHERE subscription = $2 AND event_id = ANY($3::uuid[])
+  AND status = 'running' AND started_at = $4::timestamptz
+`
+
+type ExtendDeliveryLeasesParams struct {
+	Now          time.Time
+	Subscription string
+	EventIds     []uuid.UUID
+	StartedAt    time.Time
+}
+
+// The dispatcher renews the lease of the deliveries whose handler is still running: started_at moves to @now. Only
+// rows still held under @started_at are touched, so a delivery that was reclaimed meanwhile is not taken back.
+func (q *Queries) ExtendDeliveryLeases(ctx context.Context, arg ExtendDeliveryLeasesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, extendDeliveryLeases,
+		arg.Now,
+		arg.Subscription,
+		arg.EventIds,
+		arg.StartedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const extendJobLease = `-- name: ExtendJobLease :execrows
 UPDATE core.jobs SET lease_until = $1::timestamptz
 WHERE id = $2 AND status = 'running' AND worker_id = $3 AND attempt = $4
@@ -808,7 +836,7 @@ type MarkDeliveryDeliveredParams struct {
 	StartedAt    time.Time
 }
 
-// started_at is the claim: a dispatcher that was presumed dead (ReclaimStuckDeliveries) and reports late writes nothing.
+// started_at is the claim (as last renewed): a dispatcher that was presumed dead (ReclaimStuckDeliveries) and reports late writes nothing.
 // Same for the five below.
 func (q *Queries) MarkDeliveryDelivered(ctx context.Context, arg MarkDeliveryDeliveredParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markDeliveryDelivered,
@@ -991,7 +1019,7 @@ type ReclaimStuckDeliveriesParams struct {
 	Cutoff time.Time
 }
 
-// N2: a delivery 'running' since before @cutoff lost its dispatcher (crash, kill, hung handler). The attempt it
+// N2: a delivery 'running' whose lease was not renewed since @cutoff lost its dispatcher (crash, kill). The attempt it
 // used counts: retry now when attempts remain, dead-letter (failed) otherwise.
 func (q *Queries) ReclaimStuckDeliveries(ctx context.Context, arg ReclaimStuckDeliveriesParams) (int64, error) {
 	result, err := q.db.Exec(ctx, reclaimStuckDeliveries, arg.Now, arg.Cutoff)

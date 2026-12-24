@@ -270,6 +270,8 @@ const dbPkg = webkitRoot + "go/platform/db"
 var dbAllowed = map[string]bool{
 	"NewID": true, "IsNoRows": true, "NotFound": true, "IsUniqueViolation": true, "Tx": true, "WithTx": true,
 	"DefaultStatementTimeout": true,
+	// CustomPlans only changes how the plugin's own Deps.DB plans a statement (an unnamed statement per execution).
+	"CustomPlans": true, "CustomPlanQuerier": true, "Querier": true,
 }
 
 // errorsPkg is go/platform/errors: Register/RegisterI18n change the process-wide problem catalog, so a plugin may only

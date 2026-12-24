@@ -19,3 +19,9 @@ Webkit ghép các module Go vào một binary. [Điểm khởi động](../../cm
 - **Dữ liệu**. OpenAPI mô tả HTTP. [Catalog core_api](../../contracts/core-api/catalog.yaml) mô tả đối tượng SQL. [Dataset](../guides/reporting.md) mô tả truy vấn báo cáo có quyền người dùng. Chọn đúng lớp trước khi đề nghị thêm endpoint.
 
 Để điều tra lỗi quyền, đi từ manifest → tập quyền mở rộng → approval và trạng thái plugin → grant DB → quyền actor và scope. Với lỗi dữ liệu trống, thử bằng actor có quyền và actor bị giới hạn trên cùng fixture.
+
+## Kiểm tra trước khi thiết kế plugin nhiều replica
+
+- Tra [vòng đời plugin](backend/plugin-lifecycle.md) bằng `context plugin-lifecycle`. Đối chiếu [manifest](../../go/module/plugin.go) với [điều kiện mở route](../../go/internal/plugins/isolate.go). `plugin_read` đòi hỏi `requires`. Nếu nhà cung cấp bị tắt thì plugin phụ thuộc có thể bị chặn.
+- [Tier standard](../../go/internal/plugins/plugins.go) mặc định có 64 request đồng thời và pool 4 kết nối mỗi instance. `WrapHTTP` giữ slot trong thời gian handler chạy, kể cả streaming. Đo cạnh tranh với UI, tránh giữ kết nối DB trong khi chờ I/O bên ngoài.
+- Kiểm tra chữ ký thật bằng `sdk describe Deps` và [wiring](../../go/webkit/defaults.go). Dịch vụ nội bộ như kiểm tra step-up của settings không mặc nhiên có trong SDK. Đánh dấu phần phải bổ sung contract và test quyền từ chối trước khi phụ thuộc vào nó.

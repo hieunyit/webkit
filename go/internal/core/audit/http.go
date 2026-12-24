@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hieunyit/webkit/go/internal/core/audit/store"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	"github.com/hieunyit/webkit/go/module"
@@ -232,9 +233,7 @@ func eventFromRow(r store.GetEventRow) Event {
 	}
 	ev.ScopeModule, ev.ScopeKind = deref(r.ScopeModule), deref(r.ScopeKind)
 	ev.IP, ev.UserAgent, ev.ActorName, ev.ActorEmail = deref(r.Ip), deref(r.UserAgent), deref(r.ActorName), deref(r.ActorEmail)
-	if len(r.Changes) > 0 {
-		_ = json.Unmarshal(r.Changes, &ev.Changes)
-	}
+	ev.Changes = besteffort.Decode[map[string]any](context.Background(), "audit.changes", r.Changes, "audit_event_id", r.ID.String())
 	return ev
 }
 

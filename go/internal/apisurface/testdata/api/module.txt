@@ -257,6 +257,7 @@ field JobHandler.Handle func(context.Context, Job) error
 field JobHandler.Name string
 field JobHandler.Obligation bool
 field JobHandler.Schedule string
+field JobHandler.Timeout time.Duration
 field LoginDayCount.Day time.Time
 field LoginDayCount.N int64
 field LoginDayCount.Result string
@@ -422,6 +423,8 @@ field StorageUsage.QuotaBytes int64
 field Subscription.Event string
 field Subscription.Handle func(context.Context, Event) error
 field Subscription.Name string
+field Subscription.Timeout time.Duration
+field Subscription.Unordered bool
 field User.Email string
 field User.ID github.com/google/uuid.UUID
 field User.Locale string

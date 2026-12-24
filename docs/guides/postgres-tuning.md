@@ -12,10 +12,17 @@ Every pgx pool connection (`platform/db.ConnectWithOptions`) starts with these, 
 |---|---|---|
 | `statement_timeout` | `db.statement_timeout` (10 s) | SEC-20 / spec 8.4. A timed-out statement returns 503 + Retry-After, not 500. |
 | `jit` | `off` | JIT compilation cost 100-400 ms per list query and never paid back on OLTP queries (G6). |
-| `plan_cache_mode` | `force_custom_plan` | List queries use `(@x = '' OR col = @x)` filters and keyset cursors; a cached generic plan cannot turn them into index bounds (deep pages went O(offset)). |
 
-So `jit` and `plan_cache_mode` need no server change for webkit itself. Setting them server-wide as well (below) also
-covers ad-hoc sessions, the migrate Job and plugin pools that pass their own URL.
+So `jit` needs no server change for webkit itself. Setting it server-wide as well (below) also covers ad-hoc sessions,
+the migrate Job and plugin pools that pass their own URL.
+
+`plan_cache_mode` is no longer set by the app (it was `force_custom_plan` on every session until the machine
+authorization profile of 2026-12-24, docs/PERF.md "plan_cache_mode"). Forcing custom plans re-planned every statement
+on every execution, including the statements inside `core_api.*` plpgsql functions; planning was 74 % of the database
+time of a machine-heavy plugin. The few queries that do need a plan made for their values (catch-all filters such as
+`(@x = '' OR col = @x)` with a keyset cursor, which a cached generic plan cannot turn into index bounds) ask for one
+themselves through `db.CustomPlans`: they run as unnamed statements, planned on each execution. A
+`plan_cache_mode` parameter in `db.url` still applies to every pool, plugin pools included.
 
 ## Server settings (postgresql.conf / managed-service parameter group)
 
@@ -32,7 +39,7 @@ Start here for a dedicated DB host or instance with `RAM` GiB of memory and SSD/
 | `effective_io_concurrency` | `200` on SSD | Bitmap heap scans (trigram search, audit filters) prefetch pages. |
 | `max_connections` | pool budget + 20% (see below) | Each connection costs ~10 MB plus work_mem. Prefer a pooler over a large value. |
 | `jit` | `off` | Same reason as above, for sessions that do not go through the app pool. |
-| `plan_cache_mode` | leave `auto` server-wide | The app sets `force_custom_plan` itself; other clients may rely on generic plans. |
+| `plan_cache_mode` | leave `auto` (the default) | Do not set `force_custom_plan` server-wide or on the app role: it re-plans every statement (see above); the queries that need custom plans already get them. |
 | `idle_in_transaction_session_timeout` | `60s` | A session left idle in a transaction holds row locks (the audit chain head under hash_chain) and the xmin horizon (bloat on sessions, jobs, rate_limits). The app never idles inside a transaction for more than a round trip. |
 | `idle_session_timeout` | `0` (off) | The pool already closes idle connections (`db.max_conn_idle_time`, 5 min); a server-side kill would only produce reconnect noise. |
 | `lock_timeout` | `0` server-wide; set per session for DDL | App statements are bounded by `statement_timeout`. The migrate Job and the `webkit partitions` CronJob should run with `lock_timeout` (see "DDL" below). |
