@@ -34,6 +34,12 @@ jobs:
           check-latest: true
       - name: Self-test of the gate
         run: bash tools/perf/benchcmp_test.sh
+      # PRF-13: informational, a warning above +10% and no failure
+      - name: Server binary size
+        run: |
+          set -o pipefail
+          tools/perf/binary-size.sh | tee size.txt
+          { echo '### Binary size'; grep -v '^::' size.txt; } >> "$GITHUB_STEP_SUMMARY"
       - name: Run every benchmark 10 times
         run: tools/perf/benchcmp.sh run bench-new.txt
       - name: Gate allocs/op and B/op (ns/op advisory)
