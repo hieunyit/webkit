@@ -1,6 +1,6 @@
 # Mục lục tài liệu
 
-Bắt đầu từ [README của repo](../README.md). Viết code bằng agent: [docs/ai/INDEX.md](ai/INDEX.md).
+Bắt đầu từ [README của repo](../README.md). Chạy lần đầu: [getting-started](getting-started.md). Viết code bằng agent: [docs/ai/INDEX.md](ai/INDEX.md).
 
 ## Sản phẩm (dành cho người dùng webkit)
 

@@ -12,6 +12,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 ### Added
 
 - Guide `docs/guides/dev-loop.md`: the daily development loop (dependencies, server, web, code generation, tests, gates, new plugin).
+- `docs/getting-started.md`: first run from a checkout to signing in, with the expected result of each step.
 - README files for the npm packages, the Helm chart and the tools under `tools/`.
 - Guide `docs/guides/module-vs-plugin.md`: when to write a plain module and when a plugin.
 - `make docs-check` (CI) now fails when reader-facing docs (README, SECURITY, ARCHITECTURE, runbook, `docs/guides`, `docs/ai`, `docs/reference`) carry internal task, batch or review IDs; the remaining ones were removed.

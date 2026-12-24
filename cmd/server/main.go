@@ -1,5 +1,5 @@
 // Command server is the webkit reference binary: the core + the plugins under plugins/ (inventory).
-// Same shape as a generated project (spec 4.1); CLI: serve|migrate|create-admin|reset-mfa|anonymize-copy|routes.
+// Same shape as a generated project (spec 4.1). CLI commands: see webkit.App.RunCommand or the README.
 package main
 
 import (
