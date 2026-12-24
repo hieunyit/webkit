@@ -248,7 +248,7 @@ test('CQ-07: --allow-unpublished generates with a warning', () => {
 
 test('CQ-07: --webkit-ref writes a go get hint and needs no tag', () => {
   const target = path.join(tmpRoot, 'by-ref');
-  const r = cli(['by-ref', '--dir', target, '--webkit-version', NO_TAG, '--webkit-ref', 'abc1234']);
+  const r = cli(['by-ref', '--dir', target, '--webkit-version', NO_TAG, '--webkit-ref', 'abc1234', '--allow-unpublished']);
   assert.equal(r.status, 0, r.stderr);
   assert.match(fs.readFileSync(path.join(target, 'go.mod'), 'utf8'), /go get github.com\/hieunyit\/webkit@abc1234/);
   assert.equal(cli(['x-app', '--webkit-ref', 'not-a-commit']).status, 1);
@@ -299,4 +299,17 @@ test('CQ-08: --absolute-paths keeps the absolute path', () => {
   assert.ok(files['go.mod'].includes(`replace github.com/hieunyit/webkit => ${wsRoot}\n`));
   assert.ok(files['web/package.json'].includes(`file:${wsRoot}/web/packages/webkit-ui`));
   assert.ok(files.Makefile.includes(`node ${wsRoot}/tools/webkit-plugin`));
+});
+
+test('N-03: --webkit-ref without published npm packages is refused unless --allow-unpublished', () => {
+  const opts = { webkitVersion: NO_TAG, webkitRef: 'abc1234' };
+  const refused = releaseGate(opts, false, false);
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /npm packages @hieunyit\/webkit-\* \^1\.0\.0 are not published/);
+  assert.match(refused.error, /--webkit-path/);
+  const allowed = releaseGate({ ...opts, allowUnpublished: true }, false, false);
+  assert.equal(allowed.ok, true);
+  assert.match(allowed.warnings[0], /npm install in web\/ will fail/);
+  assert.deepEqual(releaseGate(opts, false, true), { ok: true, warnings: [] });
+  assert.deepEqual(releaseGate({ webkitVersion: NO_TAG, webkitPath: '/x' }, false, false), { ok: true, warnings: [] });
 });

@@ -44,4 +44,18 @@ func TestCOR01_AnonymizeCopyConfirmDatabase(t *testing.T) {
 	if err := pool.QueryRow(context.Background(), `SELECT name FROM core.users WHERE id=$1`, uid).Scan(&name); err != nil || name != "T" {
 		t.Fatalf("user changed after a refused run: %q %v", name, err)
 	}
+
+	// Without the core privacy module (installCore not run, or a custom UseCore set) the module and plugin hooks
+	// cannot be collected: refuse before anything is written.
+	var db string
+	if err := pool.QueryRow(context.Background(), `SELECT current_database()`).Scan(&db); err != nil {
+		t.Fatal(err)
+	}
+	err = New(cfg).cliAnonymize(t.Context(), []string{"--confirm-database=" + db})
+	if err == nil || !strings.Contains(err.Error(), "no core privacy module") || !strings.Contains(err.Error(), "nothing was changed") {
+		t.Fatalf("want a refusal without the privacy module, got %v", err)
+	}
+	if err := pool.QueryRow(context.Background(), `SELECT name FROM core.users WHERE id=$1`, uid).Scan(&name); err != nil || name != "T" {
+		t.Fatalf("user changed after a refused run: %q %v", name, err)
+	}
 }

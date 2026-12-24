@@ -193,15 +193,17 @@ func (a *App) cliAnonymize(ctx context.Context, args []string) error {
 	if got != want {
 		return fmt.Errorf("anonymize-copy refuses to run: connected to database %q but --confirm-database=%q; nothing was changed", got, want)
 	}
+	// Without the core privacy module the AnonymizeProvider hooks of modules and plugins cannot be collected, and the
+	// copy would keep their personal data while reporting success: refuse instead.
+	if a.core == nil || a.core.privacy == nil {
+		return errors.New("anonymize-copy refuses to run: the app has no core privacy module, so module and plugin anonymize hooks would be skipped; nothing was changed")
+	}
 	// COR-01: the app is built (not only connected) so the AnonymizeProvider of every module runs, and plugin providers
 	// get their own pools. Start reuses the pool checked above.
 	if err := a.Start(ctx, false); err != nil {
 		return err
 	}
-	opts := privacy.AnonymizeCopyOptions{AllowQuarantineLeft: *allowQuarantine}
-	if a.core != nil && a.core.privacy != nil {
-		opts.Anonymizers = a.core.privacy.CopyAnonymizers()
-	}
+	opts := privacy.AnonymizeCopyOptions{AllowQuarantineLeft: *allowQuarantine, Anonymizers: a.core.privacy.CopyAnonymizers()}
 	st, err := privacy.AnonymizeCopyWith(ctx, a.Pool(), opts)
 	if st != nil {
 		fmt.Printf("%+v\n", *st)
