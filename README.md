@@ -60,10 +60,20 @@ make db                       # chỉ Postgres (chạy server cần thêm Redis:
 | Lệnh | Việc |
 |---|---|
 | `make build` | `go build ./... && go vet ./...` |
-| `make test` | `go test ./...` (test cần DB chạy khi có `WEBKIT_TEST_DB`) |
+| `make test` | `go test ./...`, hoặc chỉ `PKG=...` (test cần DB chạy khi có `WEBKIT_TEST_DB`) |
 | `make lint` | gofmt + go vet + `make golangci` (golangci-lint v2.6.2, `.golangci.yml`) |
 | `make gen-api` / `make check-gen-api` | sinh lại / kiểm tra `go/api/coreapi/models.gen.go` |
 | `make tidy` | `go mod tidy` |
+
+Test cần database, chạy với Postgres của compose (dùng database riêng, không dùng `webkit`):
+
+```sh
+docker compose exec -T db createdb -U webkit webkit_test   # một lần
+WEBKIT_TEST_DB='postgres://webkit:webkit@localhost:5432/webkit_test?sslmode=disable' make test
+```
+
+`make` dùng `--network host` cho container (`DOCKER_NET`). Trên Docker Desktop (macOS/Windows) truyền `DOCKER_NET=` và
+dùng `host.docker.internal` thay cho `localhost`.
 
 ### 3. Chạy server demo (lõi + plugin `plugins/inventory`)
 

@@ -5,7 +5,7 @@ Dữ liệu: 50k users, 200k audit events, 50k jobs, 50k resources (200 customer
 
 > Nén response: app **không** nén on-the-fly (kể cả API JSON); số đo bên dưới là không nén. Ingress/CDN nén, asset tĩnh tiền nén ở build. Xem `docs/adr/ADR-response-compression.md`.
 ## Bundle budget (PRF-05)
-`npm run check:budget` (web/) là gate duy nhất: tổng gzip các file JS nạp ở `index.html`, ngưỡng 152 KB trong `web/scripts/check-budget.mjs`. CI ghi bảng chunk và headroom vào job summary. Đo trên `725e3a8`: 146,69 KB, headroom 5,31 KB (3,5%). Nâng ngưỡng cần mục trong `docs/DECISIONS.md`.
+`npm run check:budget` (web/) là gate duy nhất: tổng gzip các file JS nạp ở `index.html`, ngưỡng 152 KB trong `web/scripts/check-budget.mjs`. CI ghi bảng chunk và headroom vào job summary. Đo trên `725e3a8`: 146,69 KB, headroom 5,31 KB (3,5%). PRF-06 (`createApp` nạp lười `AppShell`): 147,64 KB → 141,99 KB, headroom 10,01 KB (6,6%); chunk `AppShell` chỉ tải khi vào route sau đăng nhập. Nâng ngưỡng cần mục trong `docs/DECISIONS.md`.
 
 ## k6 nightly (PRF-10)
 Workflow `perf-http-nightly.yml` (nightly trên master, hoặc chạy tay) chạy `tools/perf/ci-run.sh`: DB tạm `webkit_perf_ci`, server `cmd/server`, k6 `users,user_get,write,login`, 3 lần mỗi kịch bản 60 s, lấy trung vị. Kết quả ở job summary và artifact `perf-http-<run id>` (30 ngày).
