@@ -181,11 +181,11 @@ func withScale(ip, fp string, scale int) string {
 // canonicalChanges is the canonical form of stored changes (jsonb text), the form every hash and entry MAC written
 // since the canonical number form covers; ok is false when they cannot be decoded (a mismatch).
 func canonicalChanges(stored []byte) (canon []byte, ok bool) {
+	var v any = json.RawMessage(stored)
 	if len(stored) == 0 {
-		c, _ := CanonicalJSON(nil)
-		return c, true
+		v = nil
 	}
-	canon, err := CanonicalJSON(json.RawMessage(stored))
+	canon, err := CanonicalJSON(v)
 	return canon, err == nil
 }
 
