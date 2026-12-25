@@ -1202,10 +1202,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách nhóm */
+        /** List groups */
         get: operations["listGroups"];
         put?: never;
-        /** Tạo nhóm mới */
+        /** Create a group */
         post: operations["createGroup"];
         delete?: never;
         options?: never;
@@ -1222,15 +1222,15 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Chi tiết nhóm */
+        /** Get a group */
         get: operations["getGroup"];
         put?: never;
         post?: never;
-        /** Xoá nhóm (chỉ khi không còn role binding) */
+        /** Delete a group (only when it has no role bindings) */
         delete: operations["deleteGroup"];
         options?: never;
         head?: never;
-        /** Cập nhật nhóm */
+        /** Update a group */
         patch: operations["updateGroup"];
         trace?: never;
     };
@@ -1243,10 +1243,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Danh sách thành viên nhóm */
+        /** List group members */
         get: operations["listGroupMembers"];
         put?: never;
-        /** Thêm thành viên vào nhóm */
+        /** Add a member to a group */
         post: operations["addGroupMember"];
         delete?: never;
         options?: never;
@@ -1311,11 +1311,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Bỏ thành viên khỏi nhóm */
+        /** Remove a member from a group */
         delete: operations["removeGroupMember"];
         options?: never;
         head?: never;
-        /** Cập nhật thời hạn thành viên nhóm */
+        /** Update a group membership's expiry */
         patch: operations["updateGroupMember"];
         trace?: never;
     };
@@ -1343,10 +1343,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách service account trong phạm vi người gọi quản lý */
+        /** List service accounts the caller manages */
         get: operations["listServiceAccounts"];
         put?: never;
-        /** Tạo service account mới */
+        /** Create a service account */
         post: operations["createServiceAccount"];
         delete?: never;
         options?: never;
@@ -1363,14 +1363,14 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Chi tiết service account */
+        /** Get a service account */
         get: operations["getServiceAccount"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Cập nhật service account */
+        /** Update a service account */
         patch: operations["updateServiceAccount"];
         trace?: never;
     };
@@ -1383,7 +1383,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Vô hiệu hoá service account và ngừng mọi token */
+        /** Disable a service account and stop all of its tokens */
         post: operations["disableServiceAccount"];
         delete?: never;
         options?: never;
@@ -1400,7 +1400,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Kích hoạt lại service account */
+        /** Re-enable a service account */
         post: operations["enableServiceAccount"];
         delete?: never;
         options?: never;
@@ -1417,10 +1417,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Danh sách API token của service account */
+        /** List a service account's API tokens */
         get: operations["listServiceAccountTokens"];
         put?: never;
-        /** Tạo API token cho service account (hạn tối đa 365 ngày, cần phiên nâng cấp) */
+        /** Create an API token for a service account (at most 365 days, requires an elevated session) */
         post: operations["createServiceAccountToken"];
         delete?: never;
         options?: never;
@@ -1438,7 +1438,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Thu hồi token của service account */
+        /** Revoke a service account token */
         delete: operations["revokeServiceAccountToken"];
         options?: never;
         head?: never;
@@ -1469,7 +1469,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh mục quyền của lõi và mọi module */
+        /** Permission catalog of the core and all modules */
         get: operations["listPermissions"];
         put?: never;
         post?: never;
@@ -1486,10 +1486,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách vai trò mặc định và tuỳ chỉnh */
+        /** List default and custom roles */
         get: operations["listRoles"];
         put?: never;
-        /** Tạo vai trò tuỳ chỉnh */
+        /** Create a custom role */
         post: operations["createRole"];
         delete?: never;
         options?: never;
@@ -1506,15 +1506,15 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Chi tiết vai trò */
+        /** Get a role */
         get: operations["getRole"];
         put?: never;
         post?: never;
-        /** Xoá vai trò tuỳ chỉnh không còn binding */
+        /** Delete a custom role that has no bindings */
         delete: operations["deleteRole"];
         options?: never;
         head?: never;
-        /** Cập nhật vai trò tuỳ chỉnh (hỗ trợ dry_run) */
+        /** Update a custom role (supports dry_run) */
         patch: operations["updateRole"];
         trace?: never;
     };
@@ -1542,10 +1542,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách phân quyền (role bindings) */
+        /** List role assignments (role bindings) */
         get: operations["listRoleBindings"];
         put?: never;
-        /** Gán vai trò cho user, nhóm hoặc service account */
+        /** Assign a role to a user, group or service account */
         post: operations["createRoleBinding"];
         delete?: never;
         options?: never;
@@ -1585,11 +1585,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Gỡ vai trò */
+        /** Remove a role */
         delete: operations["deleteRoleBinding"];
         options?: never;
         head?: never;
-        /** Cập nhật thời hạn role binding (không áp cho super admin) */
+        /** Update a role binding's expiry (not applicable to super admin) */
         patch: operations["updateRoleBinding"];
         trace?: never;
     };
@@ -1651,10 +1651,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách phiên nhập dữ liệu */
+        /** List import sessions */
         get: operations["listImports"];
         put?: never;
-        /** Tải lên file CSV để kiểm tra (chưa ghi dữ liệu) */
+        /** Upload a CSV file for validation (no data is written yet) */
         post: operations["createImport"];
         delete?: never;
         options?: never;
@@ -1669,7 +1669,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Trạng thái và tổng kết phiên nhập */
+        /** Get an import session's status and summary */
         get: operations["getImport"];
         put?: never;
         post?: never;
@@ -1686,7 +1686,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách từng dòng trong phiên nhập */
+        /** List the rows of an import session */
         get: operations["listImportRows"];
         put?: never;
         post?: never;
@@ -1705,7 +1705,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Thực thi ghi dữ liệu phiên nhập trong một transaction */
+        /** Write an import session's data in one transaction */
         post: operations["commitImport"];
         delete?: never;
         options?: never;
@@ -1722,7 +1722,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Huỷ phiên nhập khi chưa commit */
+        /** Cancel an import session that is not committed */
         post: operations["cancelImport"];
         delete?: never;
         options?: never;
@@ -1737,7 +1737,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tải file CSV mẫu có dòng tiêu đề chuẩn */
+        /** Download the CSV template with the standard header row */
         get: operations["downloadImportTemplate"];
         put?: never;
         post?: never;
@@ -1754,10 +1754,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách file xuất của bản thân */
+        /** List your own export files */
         get: operations["listExports"];
         put?: never;
-        /** Tạo tác vụ xuất dữ liệu nền (CSV hoặc JSON) */
+        /** Create a background data export job (CSV or JSON) */
         post: operations["createExport"];
         delete?: never;
         options?: never;
@@ -1772,7 +1772,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Trạng thái và số dòng của tác vụ xuất */
+        /** Get an export job's status and row count */
         get: operations["getExport"];
         put?: never;
         post?: never;
@@ -1789,7 +1789,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tải file đã xuất (lưu giữ 24 giờ) */
+        /** Download an exported file (kept for 24 hours) */
         get: operations["downloadExportFile"];
         put?: never;
         post?: never;
@@ -1807,8 +1807,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Tải file lưu trữ qua URL ký sẵn (Deps.Storage.PresignGet)
-         * @description Token là quyền truy cập: ký HMAC, ngắn hạn (mặc định 5 phút, tối đa 1 giờ), gắn với đúng phiên bản object. Lõi tự stream nội dung (trình duyệt không nói chuyện với bucket). Sai, hết hạn, object đã bị thay hay xoá đều trả 404. Phản hồi luôn có X-Content-Type-Options nosniff và CSP sandbox; Content-Disposition là attachment, trừ ảnh/PDF khi URL được ký với inline.
+         * Download a stored file through a signed URL (Deps.Storage.PresignGet)
+         * @description The token is the access right: HMAC-signed, short-lived (5 minutes by default, at most 1 hour), bound to one exact object version. The core streams the content itself (the browser does not talk to the bucket). Invalid, expired, replaced or deleted objects all return 404. The response always has X-Content-Type-Options nosniff and CSP sandbox; Content-Disposition is attachment, except for images/PDF when the URL is signed as inline.
          */
         get: operations["downloadStoredFile"];
         put?: never;
@@ -1826,7 +1826,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách hàng đợi job nền */
+        /** List background job queues */
         get: operations["listJobs"];
         put?: never;
         post?: never;
@@ -1883,7 +1883,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Trạng thái một job nền */
+        /** Get a background job's status */
         get: operations["getJob"];
         put?: never;
         post?: never;
@@ -1902,7 +1902,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Huỷ job chưa hoàn tất */
+        /** Cancel an unfinished job */
         post: operations["cancelJob"];
         delete?: never;
         options?: never;
@@ -1919,7 +1919,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Chạy lại job thất bại */
+        /** Retry a failed job */
         post: operations["retryJob"];
         delete?: never;
         options?: never;
@@ -1934,7 +1934,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tìm kiếm toàn cục (gộp lõi và module, tối đa 20 kết quả, lọc quyền) */
+        /** Global search (merges core and modules, at most 20 results, permission filtered) */
         get: operations["globalSearch"];
         put?: never;
         post?: never;
@@ -1951,7 +1951,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh mục dataset báo cáo người gọi được truy vấn (đủ quyền, plugin đang bật) */
+        /** Catalog of report datasets the caller may query (has permission, plugin enabled) */
         get: operations["listDatasets"];
         put?: never;
         post?: never;
@@ -1971,8 +1971,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Truy vấn một dataset (chỉ trả dữ liệu đã gộp, lọc theo quyền và phạm vi người gọi)
-         * @description Mọi tên chỉ số, chiều và bộ lọc phải có trong khai báo của dataset; giá trị bộ lọc được kiểm theo kiểu. Dataset có time_dimension nhận start_at (gồm) và end_at (không gồm), mặc định default_days ngày gần nhất, tối đa max_days ngày. limit mặc định và tối đa là max_rows; is_truncated=true khi còn nhóm vượt limit. Người chỉ có quyền theo phạm vi (dataset scoped) chỉ thấy dữ liệu trong phạm vi của mình. Kết quả có thể được dùng lại tối đa 15 giây cho cùng người gọi và cùng truy vấn khi người gọi có quyền toàn hệ thống. Mỗi người gọi chạy tối đa 2 truy vấn cùng lúc; truy vấn tiếp theo chờ, quá thời gian của dataset thì trả 503. Giới hạn 60 lần/phút dùng chung với GET /datasets. core.audit_daily bỏ các nhóm dưới 5 sự kiện khi người gọi chỉ có audit:read theo phạm vi.
+         * Query a dataset (returns aggregated data only, filtered by the caller's permissions and scopes)
+         * @description Every metric, dimension and filter name must be declared by the dataset; filter values are validated by type. A dataset with a time_dimension accepts start_at (inclusive) and end_at (exclusive), defaulting to the last default_days days, at most max_days days. limit defaults to and is capped at max_rows; is_truncated=true when more groups exceed limit. Callers with only scoped permission (scoped dataset) see only data within their scopes. A result may be reused for up to 15 seconds for the same caller and query when the caller has system-wide permission. Each caller runs at most 2 queries at a time; a further query waits and returns 503 after the dataset timeout. The limit of 60 requests per minute is shared with GET /datasets. core.audit_daily drops groups with fewer than 5 events when the caller only has scoped audit:read.
          */
         post: operations["queryDataset"];
         delete?: never;
@@ -1988,7 +1988,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Siêu dữ liệu ứng dụng (phiên bản, tính năng, ngôn ngữ, loại nhập/xuất) */
+        /** Application metadata (version, features, languages, import/export kinds) */
         get: operations["getMeta"];
         put?: never;
         post?: never;
@@ -2005,14 +2005,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lấy cài đặt hệ thống theo mục (không trả mật khẩu SMTP) */
+        /** Get system settings by section (the SMTP password is not returned) */
         get: operations["getSettings"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Cập nhật cài đặt hệ thống bằng merge-patch theo mục (cần phiên nâng cấp) */
+        /** Update system settings with a per-section merge-patch (requires an elevated session) */
         patch: operations["updateSettings"];
         trace?: never;
     };
@@ -2024,8 +2024,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Danh sách plugin (manifest, trạng thái, phụ thuộc, năng lực, quyền, route, job, schema cài đặt)
-         * @description Mọi plugin biên dịch trong bản build cùng các plugin còn trong DB nhưng đã gỡ khỏi bản build (state missing). Tập nhỏ, một trang duy nhất (không có next_page_token). state là trạng thái hiệu lực trên pod trả lời: enabled | disabled | failed | tripped | missing | pending_approval (docs/plans/plugin-contract.md §3).
+         * List plugins (manifest, state, dependencies, capabilities, permissions, routes, jobs, settings schema)
+         * @description Every plugin compiled into the build, plus plugins still in the database but removed from the build (state missing). A small set, returned as a single page (no next_page_token). state is the effective state on the responding pod: enabled | disabled | failed | tripped | missing | pending_approval (docs/plans/plugin-contract.md §3).
          */
         get: operations["listPlugins"];
         put?: never;
@@ -2043,7 +2043,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Chi tiết một plugin */
+        /** Get a plugin */
         get: operations["getPlugin"];
         put?: never;
         post?: never;
@@ -2063,8 +2063,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped ngay, không chờ tripped_until)
-         * @description Từ chối 409 dependency_disabled (kèm missing[]) khi một plugin trong requires chưa bật, 409 plugin_failed khi plugin lỗi lúc khởi động (sửa và khởi động lại), 409 capability_not_approved khi năng lực đổi chưa được duyệt. Ghi audit plugin.enabled. Mọi pod cập nhật qua LISTEN/NOTIFY (≤ 1 giây; TTL 30 giây dự phòng).
+         * Enable a plugin (requires an elevated session; clears the tripped state at once, without waiting for tripped_until)
+         * @description Rejected with 409 dependency_disabled (with missing[]) when a plugin in requires is not enabled, 409 plugin_failed when the plugin failed at startup (fix it and restart), 409 capability_not_approved when changed capabilities are not approved yet. Writes the plugin.enabled audit event. All pods update through LISTEN/NOTIFY (≤ 1 second; 30-second TTL as fallback).
          */
         post: operations["enablePlugin"];
         delete?: never;
@@ -2083,8 +2083,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Tắt plugin (cần phiên nâng cấp; dữ liệu và role binding giữ nguyên)
-         * @description Từ chối 409 plugin_cannot_disable (can_disable false) và 409 plugin_required_by (kèm required_by[]: các plugin đang bật phụ thuộc plugin này). Khi tắt, route trả 404 plugin_disabled, job mới không được lấy ra chạy, event giữ pending; DSAR, ẩn danh, retention và audit forward vẫn chạy. Ghi audit plugin.disabled (cảnh báo bảo mật khi security_relevant).
+         * Disable a plugin (requires an elevated session; data and role bindings are kept)
+         * @description Rejected with 409 plugin_cannot_disable (can_disable false) and 409 plugin_required_by (with required_by[]: the enabled plugins that depend on this one). While disabled, routes return 404 plugin_disabled, new jobs are not picked up, events stay pending; DSAR, anonymization, retention and audit forwarding still run. Writes the plugin.disabled audit event (security alert when security_relevant).
          */
         post: operations["disablePlugin"];
         delete?: never;
@@ -2103,8 +2103,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Duyệt bộ năng lực hiện tại của plugin (cần phiên nâng cấp)
-         * @description capabilities_hash phải bằng hash hiện tại (409 capability_hash_mismatch nếu manifest đã đổi kể từ lúc tải). Plugin pending_approval trở lại trạng thái theo enabled. Ghi audit plugin.capabilities_approved. Chỉ super admin (403 permission_denied, required_role super_admin): duyệt năng lực mở thêm quyền cho code plugin (core_read như users_contact có e-mail, egress, secrets).
+         * Approve a plugin's current capability set (requires an elevated session)
+         * @description capabilities_hash must equal the current hash (409 capability_hash_mismatch if the manifest changed since it was loaded). A pending_approval plugin returns to the state given by enabled. Writes the plugin.capabilities_approved audit event. Super admin only (403 permission_denied, required_role super_admin): approving capabilities grants more rights to plugin code (core_read such as users_contact includes email, egress, secrets).
          */
         post: operations["approvePluginCapabilities"];
         delete?: never;
@@ -2121,8 +2121,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Danh sách chính sách tích hợp (cấu hình hiện tại, đã duyệt, hiệu lực, thay đổi chờ duyệt)
-         * @description Mỗi integration profile của webkit.yaml plugins.integrations (và profile đã duyệt nhưng không còn cấu hình). Plugin chỉ dùng effective_policy: giao của chính sách đã duyệt và cấu hình hiện tại. status approved khi cấu hình hiện tại nằm trọn trong chính sách đã duyệt, pending khi cấu hình mở rộng (changes kind widen), unapproved khi chưa từng duyệt hoặc không còn cấu hình. Tập nhỏ, một trang duy nhất.
+         * List integration policies (current configuration, approved, effective, pending changes)
+         * @description Every integration profile in webkit.yaml plugins.integrations (and approved profiles that are no longer configured). A plugin only uses effective_policy: the intersection of the approved policy and the current configuration. status is approved when the current configuration lies entirely within the approved policy, pending when the configuration widens it (changes kind widen), unapproved when it was never approved or is no longer configured. A small set, returned as a single page.
          */
         get: operations["listIntegrationPolicies"];
         put?: never;
@@ -2143,8 +2143,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Duyệt chính sách hiện tại của một integration (cần phiên nâng cấp)
-         * @description policy_hash phải bằng hash của cấu hình hiện tại (409 capability_hash_mismatch nếu cấu hình đã đổi kể từ lúc tải). Chỉ super admin (403 permission_denied, required_role super_admin). Ghi audit plugin.integration_policy_approved (các thay đổi mở rộng, plugin sử dụng). Mọi pod áp dụng ngay (NOTIFY).
+         * Approve an integration's current policy (requires an elevated session)
+         * @description policy_hash must equal the hash of the current configuration (409 capability_hash_mismatch if the configuration changed since it was loaded). Super admin only (403 permission_denied, required_role super_admin). Writes the plugin.integration_policy_approved audit event (widening changes, plugins using it). All pods apply it immediately (NOTIFY).
          */
         post: operations["approveIntegrationPolicy"];
         delete?: never;
@@ -2160,7 +2160,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Giá trị cài đặt hiệu lực của plugin (không gồm trường bí mật) */
+        /** A plugin's effective setting values (secret fields excluded) */
         get: operations["getPluginSettings"];
         put?: never;
         post?: never;
@@ -2168,8 +2168,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Cập nhật cài đặt plugin bằng merge-patch (cần phiên nâng cấp)
-         * @description Khoá là tên cài đặt bỏ tiền tố "<plugin_id>."; mỗi giá trị được kiểm theo JSON Schema của SettingDef. Trường bí mật (x-secret, writeOnly hoặc format password) chỉ đặt qua biến môi trường: gửi lên là 422 mã trường secret_env_only. ETag dùng chung phiên bản cài đặt hệ thống. Ghi audit plugin.settings_updated.
+         * Update plugin settings with a merge-patch (requires an elevated session)
+         * @description Keys are setting names without the "<plugin_id>." prefix; each value is validated against the SettingDef JSON Schema. Secret fields (x-secret, writeOnly or format password) are set only through environment variables: sending one is 422 with field code secret_env_only. The ETag shares the system settings version. Writes the plugin.settings_updated audit event.
          */
         patch: operations["updatePluginSettings"];
         trace?: never;
@@ -2181,7 +2181,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách mẫu email ghi đè (theo mã và ngôn ngữ; tập nhỏ, không phân trang) */
+        /** List email template overrides (by code and language; small set, not paginated) */
         get: operations["listEmailTemplates"];
         put?: never;
         post?: never;
@@ -2199,7 +2199,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Ghi đè (upsert) một mẫu email cho một ngôn ngữ */
+        /** Override (upsert) an email template for one language */
         put: operations["putEmailTemplate"];
         post?: never;
         delete?: never;
@@ -2217,7 +2217,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Gửi email thử qua SMTP đã cấu hình */
+        /** Send a test email through the configured SMTP server */
         post: operations["sendTestEmail"];
         delete?: never;
         options?: never;
@@ -2232,7 +2232,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Liveness probe (ngoài /api/v1, chỉ trong cluster) */
+        /** Liveness probe (outside /api/v1, in-cluster only) */
         get: operations["getHealthz"];
         put?: never;
         post?: never;
@@ -2249,7 +2249,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Readiness probe kiểm tra DB và migration (ngoài /api/v1) */
+        /** Readiness probe checking the database and migrations (outside /api/v1) */
         get: operations["getReadyz"];
         put?: never;
         post?: never;
@@ -2266,7 +2266,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Metric Prometheus (chỉ trong cluster) */
+        /** Prometheus metrics (in-cluster only) */
         get: operations["getMetrics"];
         put?: never;
         post?: never;
@@ -2283,7 +2283,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Trang tài liệu API dựng từ OpenAPI spec */
+        /** API documentation page built from the OpenAPI spec */
         get: operations["getApiDocs"];
         put?: never;
         post?: never;
@@ -2300,7 +2300,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách IdP đã cấu hình và trạng thái kết nối */
+        /** List configured IdPs and their connection status */
         get: operations["listSsoProviders"];
         put?: never;
         post?: never;
@@ -2319,7 +2319,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Kiểm tra discovery, JWKS và xác thực client với IdP */
+        /** Check discovery, JWKS and client authentication against the IdP */
         post: operations["testSsoProvider"];
         delete?: never;
         options?: never;
@@ -2334,10 +2334,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách ánh xạ nhóm IdP sang nhóm nội bộ */
+        /** List mappings from IdP groups to internal groups */
         get: operations["listSsoGroupMappings"];
         put?: never;
-        /** Tạo ánh xạ nhóm IdP (cần phiên nâng cấp, từ chối nhóm super admin) */
+        /** Create an IdP group mapping (requires an elevated session, rejects super admin groups) */
         post: operations["createSsoGroupMapping"];
         delete?: never;
         options?: never;
@@ -2355,7 +2355,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Xoá ánh xạ nhóm IdP (cần phiên nâng cấp) */
+        /** Delete an IdP group mapping (requires an elevated session) */
         delete: operations["deleteSsoGroupMapping"];
         options?: never;
         head?: never;
@@ -2369,10 +2369,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách SCIM token */
+        /** List SCIM tokens */
         get: operations["listScimTokens"];
         put?: never;
-        /** Tạo SCIM token cho IdP (hạn tối đa 365 ngày, cần phiên nâng cấp) */
+        /** Create a SCIM token for an IdP (at most 365 days, requires an elevated session) */
         post: operations["createScimToken"];
         delete?: never;
         options?: never;
@@ -2390,7 +2390,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Thu hồi SCIM token */
+        /** Revoke a SCIM token */
         delete: operations["revokeScimToken"];
         options?: never;
         head?: never;
@@ -2455,10 +2455,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** SCIM 2.0 liệt kê người dùng */
+        /** SCIM 2.0 list users */
         get: operations["listScimUsers"];
         put?: never;
-        /** SCIM 2.0 cấp tài khoản người dùng */
+        /** SCIM 2.0 provision a user account */
         post: operations["createScimUser"];
         delete?: never;
         options?: never;
@@ -2475,16 +2475,16 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** SCIM 2.0 đọc người dùng */
+        /** SCIM 2.0 read a user */
         get: operations["getScimUser"];
-        /** SCIM 2.0 cập nhật toàn bộ người dùng (active false = vô hiệu hoá) */
+        /** SCIM 2.0 replace a user (active false = disable) */
         put: operations["replaceScimUser"];
         post?: never;
-        /** SCIM 2.0 xoá người dùng = vô hiệu hoá (active false, IAM-03); không xoá cứng */
+        /** SCIM 2.0 delete user = disable (active false, IAM-03); no hard delete */
         delete: operations["deleteScimUser"];
         options?: never;
         head?: never;
-        /** SCIM 2.0 sửa từng phần người dùng (PatchOp) */
+        /** SCIM 2.0 partially update a user (PatchOp) */
         patch: operations["patchScimUser"];
         trace?: never;
     };
@@ -2495,10 +2495,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** SCIM 2.0 liệt kê nhóm */
+        /** SCIM 2.0 list groups */
         get: operations["listScimGroups"];
         put?: never;
-        /** SCIM 2.0 tạo nhóm */
+        /** SCIM 2.0 create a group */
         post: operations["createScimGroup"];
         delete?: never;
         options?: never;
@@ -2515,16 +2515,16 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** SCIM 2.0 đọc nhóm */
+        /** SCIM 2.0 read a group */
         get: operations["getScimGroup"];
-        /** SCIM 2.0 thay thế nhóm (displayName và thành viên nguồn scim) */
+        /** SCIM 2.0 replace a group (displayName and members of source scim) */
         put: operations["replaceScimGroup"];
         post?: never;
-        /** SCIM 2.0 xoá nhóm (409 nếu nhóm đang được gán quyền; không xoá user) */
+        /** SCIM 2.0 delete a group (409 if the group holds role assignments; users are not deleted) */
         delete: operations["deleteScimGroup"];
         options?: never;
         head?: never;
-        /** SCIM 2.0 cập nhật tên và thành viên nhóm (add/replace/remove) */
+        /** SCIM 2.0 update group name and members (add/replace/remove) */
         patch: operations["patchScimGroup"];
         trace?: never;
     };
@@ -2535,9 +2535,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Phiên bản hiện tại của thông báo xử lý dữ liệu cá nhân */
+        /** Current version of the personal data processing notice */
         get: operations["getPrivacyNotice"];
-        /** Phát hành phiên bản mới của thông báo xử lý dữ liệu cá nhân (cần phiên nâng cấp) */
+        /** Publish a new version of the personal data processing notice (requires an elevated session) */
         put: operations["publishPrivacyNotice"];
         post?: never;
         delete?: never;
@@ -2555,7 +2555,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Tiếp nhận báo lỗi phía trình duyệt (server che dữ liệu nhạy cảm rồi ghi log) */
+        /** Receive browser-side error reports (the server redacts sensitive data, then logs them) */
         post: operations["reportClientError"];
         delete?: never;
         options?: never;
@@ -2570,10 +2570,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Báo cáo của tôi, báo cáo chia sẻ và báo cáo có sẵn */
+        /** My reports, shared reports and built-in reports */
         get: operations["listReports"];
         put?: never;
-        /** Lưu báo cáo mới (mọi dataset phải là dataset người gọi được xem) */
+        /** Save a new report (every dataset must be one the caller can view) */
         post: operations["createReport"];
         delete?: never;
         options?: never;
@@ -2588,7 +2588,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Dataset dùng được trong dashboard theo quyền của người gọi */
+        /** Datasets usable in dashboards under the caller's permissions */
         get: operations["listReportDatasets"];
         put?: never;
         post?: never;
@@ -2607,7 +2607,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Chạy thử một định nghĩa chưa lưu (trình dựng báo cáo) */
+        /** Test run an unsaved definition (report builder) */
         post: operations["previewReport"];
         delete?: never;
         options?: never;
@@ -2624,18 +2624,18 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Xem báo cáo (của tôi, chia sẻ hoặc có sẵn) */
+        /** View a report (mine, shared or built-in) */
         get: operations["getReport"];
         put?: never;
         post?: never;
         /**
-         * Xoá báo cáo của tôi hoặc báo cáo dựng sẵn nếu có quyền quản lý
-         * @description Xoá báo cáo dựng sẵn sẽ gỡ khỏi danh sách của tất cả người dùng. Yêu cầu reports:manage ngoài reports:write.
+         * Delete my report, or a built-in report with the manage permission
+         * @description Deleting a built-in report removes it from every user's list. Requires reports:manage in addition to reports:write.
          */
         delete: operations["deleteReport"];
         options?: never;
         head?: never;
-        /** Sửa báo cáo của tôi (JSON Merge Patch, If-Match) */
+        /** Edit my report (JSON Merge Patch, If-Match) */
         patch: operations["updateReport"];
         trace?: never;
     };
@@ -2649,8 +2649,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Chạy báo cáo với quyền của người gọi (không lưu kết quả)
-         * @description Mỗi nguồn chạy qua registry dataset của lõi với người gọi làm actor: quyền của dataset được kiểm, dữ liệu thu hẹp theo phạm vi người gọi. Nguồn không được phép hoặc không có trả error riêng; các nguồn khác vẫn có kết quả.
+         * Run a report with the caller's permissions (results are not stored)
+         * @description Each source runs through the core dataset registry with the caller as actor: the dataset's permission is checked and data is narrowed to the caller's scopes. A source that is not allowed or does not exist returns its own error; the other sources still return results.
          */
         get: operations["getReportResults"];
         put?: never;
@@ -2827,7 +2827,7 @@ export interface components {
             /** Format: email */
             email: string;
         };
-        /** @description Phạm vi khi gán vai trò; vắng nghĩa là toàn hệ thống */
+        /** @description Scope of a role assignment; absent means system-wide */
         ScopeInput: {
             module: string;
             type: string;
@@ -3083,7 +3083,7 @@ export interface components {
             description?: string;
             readonly member_count: number;
             /**
-             * @description Nguồn tạo nhóm (manual = admin tạo, scim = IdP tạo qua SCIM, idp dành cho đồng bộ IdP)
+             * @description How the group was created (manual = created by an admin, scim = created by the IdP through SCIM, idp is reserved for IdP sync)
              * @enum {string}
              */
             readonly source: "manual" | "idp" | "scim";
@@ -3108,7 +3108,7 @@ export interface components {
             name: string;
             description?: string;
             owner_user_id: components["schemas"]["Id"];
-            /** @description Tên hiển thị của chủ sở hữu */
+            /** @description Display name of the owner */
             readonly owner_name?: string;
             /** @enum {string} */
             readonly status: "active" | "disabled";
@@ -3120,9 +3120,9 @@ export interface components {
             description: components["schemas"]["I18n"];
             module: string;
             is_global_only: boolean;
-            /** @description Id plugin sở hữu quyền (chỉ có với quyền của plugin) */
+            /** @description Id of the plugin that owns the permission (only for plugin permissions) */
             plugin?: string;
-            /** @description true khi plugin sở hữu đang không bật; quyền vẫn nằm trong vai trò */
+            /** @description true when the owning plugin is not enabled; the permission stays in roles */
             is_plugin_disabled?: boolean;
         };
         /** @description One permission source (a role assigned directly or through a group), with its scope and the effective permissions of that source */
@@ -3153,17 +3153,17 @@ export interface components {
             description?: string;
             permissions: string[];
             readonly is_system: boolean;
-            /** @description Mã ổn định của vai trò hệ thống (rỗng với vai trò tuỳ chỉnh) */
+            /** @description Stable code of a system role (empty for custom roles) */
             readonly code?: string;
             /**
              * Format: int64
-             * @description Phiên bản cho If-Match
+             * @description Version for If-Match
              */
             readonly version?: number;
             readonly created_at?: components["schemas"]["Timestamp"];
             readonly updated_at?: components["schemas"]["Timestamp"];
         };
-        /** @description Kết quả xem trước khi gửi dry_run (chưa ghi gì) */
+        /** @description Preview result when sending dry_run (nothing is written) */
         RoleDryRun: {
             dry_run: boolean;
             role: components["schemas"]["Role"];
@@ -3176,13 +3176,13 @@ export interface components {
             readonly id: components["schemas"]["Id"];
             /**
              * Format: int64
-             * @description Phiên bản cho If-Match của PATCH/DELETE (mỗi phần tử danh sách đều có)
+             * @description Version for the If-Match of PATCH/DELETE (present on every list item)
              */
             readonly version: number;
             /** @enum {string} */
             subject_type: "user" | "group" | "service_account";
             subject_id: components["schemas"]["Id"];
-            /** @description Tên hiển thị của chủ thể; vắng mặt khi chủ thể không còn tồn tại */
+            /** @description Display name of the subject; absent when the subject no longer exists */
             readonly subject_name?: string;
             role_id: components["schemas"]["Id"];
             scope?: components["schemas"]["ScopeRef"];
@@ -3269,7 +3269,7 @@ export interface components {
             readonly attempt?: number;
             readonly max_attempts?: number;
             readonly is_cancellable?: boolean;
-            /** @description Tham số job (đã che trường nhạy cảm) */
+            /** @description Job parameters (sensitive fields redacted) */
             readonly payload?: unknown;
             readonly progress_message?: string;
         };
@@ -3329,9 +3329,9 @@ export interface components {
             link_path: string;
         };
         Dataset: {
-            /** @description <module>.<name> (dataset lõi là core.*) */
+            /** @description <module>.<name> (core datasets are core.*) */
             readonly id: string;
-            /** @description Module cung cấp (core cho dataset lõi) */
+            /** @description Providing module (core for core datasets) */
             module: string;
             title: components["schemas"]["I18n"];
             description?: components["schemas"]["I18n"];
@@ -3348,7 +3348,7 @@ export interface components {
                 label: components["schemas"]["I18n"];
                 type: components["schemas"]["DatasetFieldType"];
                 values?: string[];
-                /** @description Nhãn hiển thị (vi/en) của từng giá trị trong values; giá trị không có nhãn thì hiện nguyên văn */
+                /** @description Display labels (vi/en) for each value in values; a value without a label is shown as is */
                 value_labels?: {
                     [key: string]: components["schemas"]["I18n"];
                 };
@@ -3357,12 +3357,12 @@ export interface components {
                 name: string;
                 label: components["schemas"]["I18n"];
                 type: components["schemas"]["DatasetFieldType"];
-                /** @description Mặc định eq, ne, in */
+                /** @description Default eq, ne, in */
                 ops?: ("eq" | "ne" | "in" | "gte" | "lte")[];
-                /** @description Tập giá trị cho phép (enum) */
+                /** @description Set of allowed values (enum) */
                 values?: string[];
             }[];
-            /** @description Mọi quyền đều cần; is_scoped=true thì giữ quyền ở một phạm vi bất kỳ là đủ (dữ liệu bị thu hẹp theo phạm vi) */
+            /** @description All permissions are required; with is_scoped=true holding the permission at any scope is enough (data is narrowed to the scopes) */
             permissions: string[];
             is_scoped: boolean;
             time_dimension?: string;
@@ -3373,11 +3373,11 @@ export interface components {
             timeout_ms: number;
             drill_down?: components["schemas"]["DatasetDrillDown"];
         };
-        /** @description Trang trong ứng dụng liệt kê bản ghi gốc của một dòng kết quả. Giao diện mở path với query, đặt từng params[].param bằng giá trị của chiều params[].dimension ở dòng đó; dataset có khoảng thời gian thì from_param / to_param nhận khoảng truy vấn (YYYY-MM-DD, UTC). Dòng chỉ bấm được khi mọi chiều và bộ lọc của truy vấn đều có trong params. */
+        /** @description An in-app page listing the underlying records of a result row. The UI opens path with query, setting each params[].param to the value of dimension params[].dimension in that row; for datasets with a time range, from_param / to_param receive the queried range (YYYY-MM-DD, UTC). A row is clickable only when every dimension and filter of the query is in params. */
         DatasetDrillDown: {
-            /** @description Đường dẫn trong ứng dụng, ví dụ /admin/iam */
+            /** @description In-app path, for example /admin/iam */
             path: string;
-            /** @description Tham số cố định, ví dụ tab */
+            /** @description Fixed parameters, for example tab */
             query?: {
                 [key: string]: string;
             };
@@ -3391,7 +3391,7 @@ export interface components {
         /** @enum {string} */
         DatasetFieldType: "string" | "integer" | "number" | "boolean" | "date" | "uuid";
         DatasetQuery: {
-            /** @description Rỗng = mọi chỉ số */
+            /** @description Empty = all metrics */
             metrics?: string[];
             group_by?: string[];
             filters?: {
@@ -3405,21 +3405,21 @@ export interface components {
             }[];
             /**
              * Format: date-time
-             * @description Gồm (mặc định end_at trừ default_days ngày)
+             * @description Inclusive (defaults to end_at minus default_days days)
              */
             start_at?: string;
             /**
              * Format: date-time
-             * @description Không gồm (mặc định đầu ngày UTC mai)
+             * @description Exclusive (defaults to the start of tomorrow, UTC)
              */
             end_at?: string;
-            /** @description 0 hoặc vắng = max_rows của dataset */
+            /** @description 0 or absent = the dataset's max_rows */
             limit?: number;
             order_by?: {
                 field: string;
                 is_desc?: boolean;
             }[];
-            /** @description Chỉ với dataset có row_level_permission và người gọi giữ quyền đó toàn hệ thống */
+            /** @description Only for datasets with row_level_permission when the caller holds that permission system-wide */
             is_row_level?: boolean;
         };
         DatasetResult: {
@@ -3430,7 +3430,7 @@ export interface components {
                 /** @enum {string} */
                 role: "dimension" | "metric";
             }[];
-            /** @description Mỗi dòng một giá trị cho mỗi cột (chuỗi, số, boolean hoặc null), theo thứ tự columns */
+            /** @description One value per column in each row (string, number, boolean or null), in the order of columns */
             rows: (string | number | boolean | null)[][];
             is_truncated: boolean;
             /** Format: date-time */
@@ -3447,7 +3447,7 @@ export interface components {
             label: components["schemas"]["I18n"];
             permission: string;
         };
-        /** @description Biểu ngữ toàn cục (spec mục 8.4 và 5): chế độ bảo trì (core.maintenance, mọi người dùng thấy) và cảnh báo mặc định bảo mật bị nới (core.session/core.password_policy; chỉ trả cho người có system:manage), kèm biểu ngữ thông báo tuỳ ý của quản trị (core.banner). */
+        /** @description Global banners (spec sections 8.4 and 5): maintenance mode (core.maintenance, seen by everyone) and warnings that security defaults are relaxed (core.session/core.password_policy; only returned to users with system:manage), plus an optional custom announcement banner from administrators (core.banner). */
         MetaBanners: {
             is_maintenance?: boolean;
             maintenance_message?: components["schemas"]["I18n"];
@@ -3477,11 +3477,11 @@ export interface components {
             locales: ("vi" | "en")[];
             import_kinds: components["schemas"]["MetaKind"][];
             export_kinds: components["schemas"]["MetaKind"][];
-            /** @description Id các plugin đang bật (state enabled). UI chỉ kích hoạt route, nav, slot của các plugin này. */
+            /** @description Ids of the enabled plugins (state enabled). The UI only activates routes, nav and slots of these plugins. */
             enabled_plugins: string[];
             banners?: components["schemas"]["MetaBanners"];
         };
-        /** @description Năng lực plugin khai trong plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), dạng chuẩn hoá (danh sách đã sắp xếp); tên khoá theo plugin.yaml */
+        /** @description Capabilities a plugin declares in plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), in normalized form (sorted lists); key names follow plugin.yaml */
         PluginCapabilities: {
             routes: string[];
             public_routes: {
@@ -3512,21 +3512,21 @@ export interface components {
             machine_tx?: boolean;
             /** @description Experimental CH05: allows sensitive writes to bind a live cookie-session user to the plugin transaction; only when declared */
             human_tx?: boolean;
-            /** @description R1: "<plugin>.<object>" đọc được (SELECT trên <plugin>_api.<object>); chỉ có khi khai */
+            /** @description R1: "<plugin>.<object>" readable (SELECT on <plugin>_api.<object>); present only when declared */
             plugin_read?: string[];
-            /** @description R1: đối tượng trong schema <id>_api mà plugin khác đọc được bằng plugin_read; chỉ có khi khai */
+            /** @description R1: objects in the <id>_api schema that other plugins can read through plugin_read; present only when declared */
             exports?: string[];
-            /** @description R1: khoá ngoại tới core.users(id) / core.groups(id); chỉ có khi khai */
+            /** @description R1: foreign keys to core.users(id) / core.groups(id); present only when declared */
             core_references?: ("users" | "groups")[];
-            /** @description R2: các dataset ("<id>.<name>") mà plugin cung cấp cho hệ thống báo cáo; chỉ có khi khai */
+            /** @description R2: datasets ("<id>.<name>") the plugin provides to the reporting system; present only when declared */
             datasets?: string[];
-            /** @description R2: các dataset (exact, "<module>.*" hoặc "*") mà plugin được truy vấn thay mặt người gọi; chỉ có khi khai */
+            /** @description R2: datasets (exact, "<module>.*" or "*") the plugin may query on behalf of the caller; present only when declared */
             datasets_read?: string[];
-            /** @description MCP: các tool read-only được plugin đóng góp và phải được duyệt capabilities; chỉ có khi khai */
+            /** @description MCP: read-only tools contributed by the plugin, subject to capability approval; present only when declared */
             mcp_tools?: string[];
-            /** @description A4: id các integration profile (webkit.yaml plugins.integrations.<id>) plugin gọi qua Deps.Integrations; chính sách của từng profile được duyệt riêng (GET /integration-policies); chỉ có khi khai */
+            /** @description A4: ids of integration profiles (webkit.yaml plugins.integrations.<id>) the plugin calls through Deps.Integrations; each profile's policy is approved separately (GET /integration-policies); present only when declared */
             integrations?: string[];
-            /** @description R3: hạn mức Deps.Storage của plugin (MB, kẹp bởi trần của lõi); chỉ có khi khai */
+            /** @description R3: the plugin's Deps.Storage quota (MB, clamped by the core maximum); present only when declared */
             storage?: {
                 /** Format: int64 */
                 quota_mb: number;
@@ -3536,7 +3536,7 @@ export interface components {
                 max_objects: number;
             };
         };
-        /** @description Chính sách của một integration profile (A4), dạng chuẩn hoá: host chính xác và port, allow_private chỉ trong allowed_cidrs, allow_http (mặc định chỉ HTTPS), credential do transport tự thêm (secret_ref là tên biến môi trường, không bao giờ là giá trị), timeout_ms, max_response_mb. */
+        /** @description Policy of an integration profile (A4), in normalized form: exact host and port, allow_private only within allowed_cidrs, allow_http (HTTPS only by default), credential added by the transport itself (secret_ref is an environment variable name, never the value), timeout_ms, max_response_mb. */
         IntegrationPolicy: {
             hosts: {
                 host: string;
@@ -3556,7 +3556,7 @@ export interface components {
             timeout_ms: number;
             max_response_mb: number;
         };
-        /** @description Một khác biệt giữa chính sách đã duyệt và cấu hình hiện tại; widen chờ duyệt, narrow áp dụng ngay */
+        /** @description One difference between the approved policy and the current configuration; widen waits for approval, narrow applies immediately */
         IntegrationPolicyChange: {
             /** @enum {string} */
             field: "hosts" | "ports" | "allow_private" | "allowed_cidrs" | "allow_http" | "auth" | "timeout_ms" | "max_response_mb";
@@ -3564,42 +3564,42 @@ export interface components {
             /** @enum {string} */
             kind: "widen" | "narrow";
         };
-        /** @description Trạng thái duyệt của một integration profile (GET /integration-policies) */
+        /** @description Approval state of an integration profile (GET /integration-policies) */
         IntegrationPolicyStatus: {
             id: string;
             /** @enum {string} */
             status: "approved" | "pending" | "unapproved";
             is_configured: boolean;
-            /** @description Cấu hình hiện tại (null khi profile không còn trong webkit.yaml) */
+            /** @description Current configuration (null when the profile is no longer in webkit.yaml) */
             policy: components["schemas"]["IntegrationPolicy"] | null;
             policy_hash: string;
             approved_policy: components["schemas"]["IntegrationPolicy"] | null;
             approved_policy_hash: string;
-            /** @description Chính sách plugin đang dùng (giao của đã duyệt và hiện tại); null khi chưa dùng được */
+            /** @description Policy the plugin is using (intersection of approved and current); null when it cannot be used yet */
             effective_policy: components["schemas"]["IntegrationPolicy"] | null;
             changes: components["schemas"]["IntegrationPolicyChange"][];
-            /** @description Plugin biên dịch trong bản build khai integration này */
+            /** @description Plugins compiled into the build that declare this integration */
             used_by: string[];
             /** Format: uuid */
             approved_by: string | null;
             /** Format: date-time */
             approved_at: string | null;
         };
-        /** @description Plugin biên dịch trong bản build (hoặc còn trong DB, state missing). version là phiên bản dòng (ETag "v<version>", dùng cho If-Match); plugin_version là semver của manifest (docs/plans/plugin-contract.md §6). */
+        /** @description A plugin compiled into the build (or still in the database, state missing). version is the row version (ETag "v<version>", used for If-Match); plugin_version is the manifest semver (docs/plans/plugin-contract.md §6). */
         Plugin: {
             readonly id: string;
             /**
-             * @description R1: mức cách ly (trusted: role và pool của lõi; isolated: role riêng; remote: ngoài process)
+             * @description R1: isolation level (trusted: the core's role and pool; isolated: own role; remote: out of process)
              * @enum {string}
              */
             readonly isolation: "trusted" | "isolated" | "remote";
             /**
-             * @description R1: git (duyệt qua deploy, plugins.capabilities.json + CODEOWNERS) hoặc ui (super admin duyệt)
+             * @description R1: git (approved through deployment, plugins.capabilities.json + CODEOWNERS) or ui (approved by a super admin)
              * @enum {string}
              */
             readonly approval_mode: "git" | "ui";
             /**
-             * @description R1: hạng tài nguyên, quyết định giới hạn mặc định
+             * @description R1: resource tier, which sets the default limits
              * @enum {string}
              */
             readonly tier: "light" | "standard" | "heavy";
@@ -3615,17 +3615,17 @@ export interface components {
             state: "enabled" | "disabled" | "failed" | "tripped" | "missing" | "pending_approval";
             /** @enum {string} */
             state_reason?: "init_failed" | "deps_failed" | "capability_violation" | "incompatible" | "dependency_missing" | "breaker_tripped" | "breaker_exhausted";
-            /** @description Ý định của quản trị viên; state vẫn có thể là failed, tripped hoặc pending_approval */
+            /** @description The administrator's intent; state can still be failed, tripped or pending_approval */
             is_enabled: boolean;
-            /** @description can_disable của manifest */
+            /** @description can_disable from the manifest */
             is_disableable: boolean;
-            /** @description critical của manifest (lỗi lúc khởi động làm dừng server) */
+            /** @description critical from the manifest (a startup error stops the server) */
             is_critical: boolean;
-            /** @description security_relevant của manifest (tắt plugin sinh cảnh báo bảo mật) */
+            /** @description security_relevant from the manifest (disabling the plugin raises a security alert) */
             is_security_relevant: boolean;
             is_default_enabled: boolean;
             requires: string[];
-            /** @description Các plugin trong bản build khai requires plugin này */
+            /** @description Plugins in the build that declare requires on this plugin */
             required_by: string[];
             violations?: {
                 kind: string;
@@ -3635,7 +3635,7 @@ export interface components {
             tripped_at?: string | null;
             /**
              * Format: date-time
-             * @description Thời điểm plugin bị ngắt (state tripped) tự quay lại phục vụ; null khi không tự phục hồi (state_reason breaker_exhausted, hoặc plugins.breaker.auto_recover=false) hoặc khi plugin không bị ngắt.
+             * @description When a tripped plugin (state tripped) goes back to serving on its own; null when it does not recover automatically (state_reason breaker_exhausted, or plugins.breaker.auto_recover=false) or when the plugin is not tripped.
              */
             tripped_until?: string | null;
             capabilities: components["schemas"]["PluginCapabilities"];
@@ -3675,7 +3675,7 @@ export interface components {
                 name: string;
                 event: string;
             }[];
-            /** @description JSON Schema (object) dựng từ SettingDef của plugin để UI sinh form; trường bí mật đánh x-secret/writeOnly */
+            /** @description JSON Schema (object) built from the plugin's SettingDef for the UI to generate a form; secret fields are marked x-secret/writeOnly */
             settings_schema?: {
                 [key: string]: unknown;
             } | null;
@@ -3685,16 +3685,16 @@ export interface components {
             readonly version: number;
         };
         PluginSettings: {
-            /** @description Giá trị hiệu lực theo khoá (bỏ tiền tố "<plugin_id>."), không gồm trường bí mật */
+            /** @description Effective values by key (without the "<plugin_id>." prefix), secret fields excluded */
             values: {
                 [key: string]: unknown;
             };
             /** Format: int64 */
             version: number;
         };
-        /** @description Cài đặt hiệu lực theo mục (`core`, từng module; mỗi mục là các khoá cài đặt), cảnh báo khi mặc định bảo mật bị nới (SET-03) và version (cũng là ETag). */
+        /** @description Effective settings by section (`core`, each module; each section holds setting keys), warnings when security defaults are relaxed (SET-03) and version (also the ETag). */
         Settings: {
-            /** @description core và policies có schema cố định; mỗi module thêm một mục theo tên của nó (giá trị theo JSON Schema của SettingDef do module khai báo). */
+            /** @description core and policies have a fixed schema; each module adds a section under its name (values follow the JSON Schema of the SettingDef the module declares). */
             sections: {
                 core: components["schemas"]["SettingsCore"];
                 policies?: components["schemas"]["SettingsPolicies"];
@@ -3711,7 +3711,7 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
-        /** @description Merge-patch theo mục, ví dụ {"core": {"session": {"idle_timeout_seconds": 900}}}. Khoá của core và policies kiểm theo schema dưới đây; mục của module kiểm ở server theo JSON Schema của SettingDef (422 kèm pointer). */
+        /** @description Merge-patch by section, for example {"core": {"session": {"idle_timeout_seconds": 900}}}. Keys of core and policies are validated against the schema below; module sections are validated by the server against the SettingDef JSON Schema (422 with a pointer). */
         SettingsPatch: {
             core?: components["schemas"]["SettingsCorePatch"];
             policies?: components["schemas"]["SettingsPoliciesPatch"];
@@ -3720,73 +3720,73 @@ export interface components {
                 [key: string]: unknown;
             };
         };
-        /** @description core.password_policy: chính sách mật khẩu (SET-02; min_length < 12 hoặc tắt check_breached là nới, SET-03). */
+        /** @description core.password_policy: password policy (SET-02; min_length < 12 or turning off check_breached relaxes it, SET-03). */
         SettingsPasswordPolicy: {
-            /** @description Độ dài mật khẩu tối thiểu */
+            /** @description Minimum password length */
             min_length: number;
-            /** @description Kiểm mật khẩu lộ lọt */
+            /** @description Check for breached passwords */
             check_breached: boolean;
-            /** @description Số ngày hết hạn mật khẩu (0 = không hết hạn) */
+            /** @description Password expiry in days (0 = never expires) */
             max_age_days: number;
         };
-        /** @description core.session: thời hạn phiên và bắt buộc MFA (SEC-05; giá trị ban đầu từ policies.* của webkit.yaml). */
+        /** @description core.session: session lifetimes and mandatory MFA (SEC-05; initial values from policies.* in webkit.yaml). */
         SettingsSession: {
             idle_timeout_seconds: number;
             absolute_timeout_seconds: number;
-            /** @description Tắt là nới mặc định bảo mật (SET-03) */
+            /** @description Turning it off relaxes the security default (SET-03) */
             mfa_required: boolean;
         };
-        /** @description core.smtp: máy chủ SMTP. Mật khẩu KHÔNG có trong cài đặt (SEC-06): chỉ đặt qua WEBKIT_SMTP_URL, không ghi được qua API (gửi password trả 422) và không bao giờ trả về; has_password cho biết biến môi trường có mật khẩu. */
+        /** @description core.smtp: SMTP server. The password is NOT part of the settings (SEC-06): it is set only through WEBKIT_SMTP_URL, cannot be written through the API (sending password returns 422) and is never returned; has_password tells whether the environment variable contains a password. */
         SettingsSmtp: {
-            /** @description Tên máy hoặc IPv4; rỗng = dùng WEBKIT_SMTP_URL */
+            /** @description Host name or IPv4; empty = use WEBKIT_SMTP_URL */
             host: string;
             port: number;
             username: string;
-            /** @description Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định */
+            /** @description Sender address (address only, without a display name); empty = default */
             from: string;
             /**
-             * @description none chỉ được khi app.deploy_env=dev (SEC-18)
+             * @description none is only allowed when app.deploy_env=dev (SEC-18)
              * @enum {string}
              */
             tls_mode: "starttls" | "tls" | "none";
-            /** @description WEBKIT_SMTP_URL có mật khẩu (chỉ đọc) */
+            /** @description WEBKIT_SMTP_URL has a password (read-only) */
             readonly has_password: boolean;
         };
-        /** @description core.banner: biểu ngữ thông báo của quản trị (hiện trong Meta.banners khi enabled và có message.vi). */
+        /** @description core.banner: the administrator's announcement banner (shown in Meta.banners when enabled and message.vi is set). */
         SettingsBanner: {
             enabled: boolean;
             /** @enum {string} */
             level: "info" | "warning" | "critical";
             message: components["schemas"]["SettingsMessage"];
         };
-        /** @description core.maintenance: chế độ bảo trì (API ghi trả 503, super admin vẫn vào được). */
+        /** @description core.maintenance: maintenance mode (write APIs return 503, super admins can still get in). */
         SettingsMaintenance: {
             enabled: boolean;
             message: components["schemas"]["SettingsMessage"];
         };
-        /** @description core.audit: lưu giữ và chống sửa nhật ký audit. */
+        /** @description core.audit: retention and tamper protection of the audit log. */
         SettingsAudit: {
             retention_months: number;
             tamper_evidence: boolean;
-            /** @description Chuyển bản sao sự kiện sang SIEM */
+            /** @description Forward a copy of events to the SIEM */
             forward: boolean;
         };
-        /** @description core.privacy: thông báo quyền riêng tư (PRIV-01). */
+        /** @description core.privacy: privacy notice (PRIV-01). */
         SettingsPrivacy: {
             notice_enabled: boolean;
         };
-        /** @description Nội dung song ngữ của banner/bảo trì (tối đa 500 ký tự mỗi ngôn ngữ). */
+        /** @description Bilingual content of the banner/maintenance message (at most 500 characters per language). */
         SettingsMessage: {
             vi: string;
             en: string;
         };
-        /** @description core.brand: tên ứng dụng, logo và màu chủ đạo hiển thị trên giao diện (có thể cập nhật qua System Settings). */
+        /** @description core.brand: application name, logo and primary color shown in the UI (can be updated in System Settings). */
         SettingsBrand: {
             name: string;
             logo: string;
             primary: string;
         };
-        /** @description Mục core của cài đặt hệ thống (mỗi khoá là một SettingDef của component settings). */
+        /** @description The core section of system settings (each key is a SettingDef of the settings component). */
         SettingsCore: {
             brand: components["schemas"]["SettingsBrand"];
             password_policy: components["schemas"]["SettingsPasswordPolicy"];
@@ -3798,85 +3798,85 @@ export interface components {
             privacy: components["schemas"]["SettingsPrivacy"];
             mcp: components["schemas"]["SettingsMcp"];
         };
-        /** @description Mục policies (do component iam đăng ký). */
+        /** @description The policies section (registered by the iam component). */
         SettingsPolicies: {
-            /** @description IAM-11; 0 là tắt (nới, SET-03) */
+            /** @description IAM-11; 0 is off (relaxed, SET-03) */
             inactive_lock_days: number;
         };
-        /** @description Merge-patch của core.password_policy (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định). */
+        /** @description Merge-patch of core.password_policy (all fields optional; sending null for the whole key deletes the stored value and restores the default). */
         SettingsPasswordPolicyPatch: {
-            /** @description Độ dài mật khẩu tối thiểu */
+            /** @description Minimum password length */
             min_length?: number;
-            /** @description Kiểm mật khẩu lộ lọt */
+            /** @description Check for breached passwords */
             check_breached?: boolean;
-            /** @description Số ngày hết hạn mật khẩu (0 = không hết hạn) */
+            /** @description Password expiry in days (0 = never expires) */
             max_age_days?: number;
         } | null;
-        /** @description Merge-patch của core.session (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định). */
+        /** @description Merge-patch of core.session (all fields optional; sending null for the whole key deletes the stored value and restores the default). */
         SettingsSessionPatch: {
             idle_timeout_seconds?: number;
             absolute_timeout_seconds?: number;
-            /** @description Tắt là nới mặc định bảo mật (SET-03) */
+            /** @description Turning it off relaxes the security default (SET-03) */
             mfa_required?: boolean;
         } | null;
-        /** @description Merge-patch của core.smtp (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định). */
+        /** @description Merge-patch of core.smtp (all fields optional; sending null for the whole key deletes the stored value and restores the default). */
         SettingsSmtpPatch: {
-            /** @description Tên máy hoặc IPv4; rỗng = dùng WEBKIT_SMTP_URL */
+            /** @description Host name or IPv4; empty = use WEBKIT_SMTP_URL */
             host?: string;
             port?: number;
             username?: string;
-            /** @description Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định */
+            /** @description Sender address (address only, without a display name); empty = default */
             from?: string;
             /**
-             * @description none chỉ được khi app.deploy_env=dev (SEC-18)
+             * @description none is only allowed when app.deploy_env=dev (SEC-18)
              * @enum {string}
              */
             tls_mode?: "starttls" | "tls" | "none";
         } | null;
-        /** @description Merge-patch của core.banner (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định). */
+        /** @description Merge-patch of core.banner (all fields optional; sending null for the whole key deletes the stored value and restores the default). */
         SettingsBannerPatch: {
             enabled?: boolean;
             /** @enum {string} */
             level?: "info" | "warning" | "critical";
             message?: components["schemas"]["SettingsMessagePatch"];
         } | null;
-        /** @description Merge-patch của core.maintenance (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định). */
+        /** @description Merge-patch of core.maintenance (all fields optional; sending null for the whole key deletes the stored value and restores the default). */
         SettingsMaintenancePatch: {
             enabled?: boolean;
             message?: components["schemas"]["SettingsMessagePatch"];
         } | null;
-        /** @description Merge-patch của core.audit (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định). */
+        /** @description Merge-patch of core.audit (all fields optional; sending null for the whole key deletes the stored value and restores the default). */
         SettingsAuditPatch: {
             retention_months?: number;
             tamper_evidence?: boolean;
-            /** @description Chuyển bản sao sự kiện sang SIEM */
+            /** @description Forward a copy of events to the SIEM */
             forward?: boolean;
         } | null;
-        /** @description Merge-patch của core.privacy (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định). */
+        /** @description Merge-patch of core.privacy (all fields optional; sending null for the whole key deletes the stored value and restores the default). */
         SettingsPrivacyPatch: {
             notice_enabled?: boolean;
         } | null;
-        /** @description Merge-patch của SettingsMessage. */
+        /** @description Merge-patch of SettingsMessage. */
         SettingsMessagePatch: {
             vi?: string;
             en?: string;
         };
-        /** @description Merge-patch của core.brand (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định). */
+        /** @description Merge-patch of core.brand (all fields optional; sending null for the whole key deletes the stored value and restores the default). */
         SettingsBrandPatch: {
             name?: string;
             logo?: string;
             primary?: string;
         } | null;
-        /** @description Cấu hình MCP của core; xác thực dùng personal API token Webkit. */
+        /** @description Core MCP configuration; authentication uses a Webkit personal API token. */
         SettingsMcp: {
-            /** @description Cho phép client MCP kết nối tại /mcp */
+            /** @description Allow MCP clients to connect at /mcp */
             is_enabled: boolean;
         };
-        /** @description Merge-patch của core.mcp. */
+        /** @description Merge-patch of core.mcp. */
         SettingsMcpPatch: {
             is_enabled?: boolean;
         } | null;
-        /** @description Merge-patch của mục core: chỉ gửi khoá cần đổi; null xoá giá trị đã lưu, khoá trở về mặc định. */
+        /** @description Merge-patch of the core section: send only the keys to change; null deletes the stored value and the key returns to its default. */
         SettingsCorePatch: {
             brand?: components["schemas"]["SettingsBrandPatch"];
             password_policy?: components["schemas"]["SettingsPasswordPolicyPatch"];
@@ -3888,9 +3888,9 @@ export interface components {
             privacy?: components["schemas"]["SettingsPrivacyPatch"];
             mcp?: components["schemas"]["SettingsMcpPatch"];
         };
-        /** @description Merge-patch của mục policies; null xoá giá trị đã lưu, khoá trở về mặc định. */
+        /** @description Merge-patch of the policies section; null deletes the stored value and the key returns to its default. */
         SettingsPoliciesPatch: {
-            /** @description IAM-11; 0 là tắt (nới, SET-03) */
+            /** @description IAM-11; 0 is off (relaxed, SET-03) */
             inactive_lock_days?: number | null;
         };
         SsoProvider: {
@@ -3966,17 +3966,17 @@ export interface components {
             column_widths?: {
                 [key: string]: number;
             };
-            /** @description Chạy thêm truy vấn trên khoảng thời gian liền trước, cùng độ dài, để so sánh (chỉ dataset có time_dimension; dataset khác trả 422) */
+            /** @description Also run the query over the preceding period of the same length for comparison (only datasets with a time_dimension; others return 422) */
             has_previous_period?: boolean;
         };
-        /** @description Bộ lọc chung của dashboard. Áp cho mọi nguồn có dataset khai filter cùng tên (eq khi một giá trị, in khi nhiều); nguồn khác chạy như cũ và ghi field vào ignored_filters. */
+        /** @description Dashboard-wide filters. Applied to every source whose dataset declares a filter of the same name (eq for one value, in for several); other sources run unchanged and list the field in ignored_filters. */
         DashboardFilter: {
             field: string;
             values: string[];
         };
         ReportDefinition: {
             chart: components["schemas"]["ChartType"];
-            /** @description Nếu có, thay khoảng thời gian của mọi nguồn có time_dimension bằng range_days ngày gần nhất (UTC) lúc chạy */
+            /** @description If set, replaces the time range of every source with a time_dimension with the last range_days days (UTC) at run time */
             range_days?: number;
             sources: components["schemas"]["ReportSource"][];
         };
@@ -4013,15 +4013,15 @@ export interface components {
             is_truncated?: boolean;
             /**
              * Format: date-time
-             * @description Đầu khoảng thời gian của kết quả (dataset có time_dimension)
+             * @description Start of the result's time range (datasets with a time_dimension)
              */
             start_at?: string;
             /**
              * Format: date-time
-             * @description Cuối khoảng thời gian (không bao gồm)
+             * @description End of the time range (exclusive)
              */
             end_at?: string;
-            /** @description Cùng truy vấn trên khoảng liền trước (khi nguồn bật has_previous_period); vắng khi truy vấn đó lỗi */
+            /** @description The same query over the preceding period (when the source enables has_previous_period); absent when that query fails */
             previous?: {
                 /** Format: date-time */
                 start_at: string;
@@ -4036,7 +4036,7 @@ export interface components {
                 rows: (string | number | boolean | null)[][];
                 is_truncated: boolean;
             };
-            /** @description Các bộ lọc chung của dashboard mà dataset của nguồn này không hỗ trợ (không áp dụng) */
+            /** @description Dashboard-wide filters that this source's dataset does not support (not applied) */
             ignored_filters?: string[];
             error?: {
                 /** @enum {string} */
@@ -4081,7 +4081,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description SCIM chưa bật hoặc không tìm thấy (404), lỗi theo RFC 7644 */
+        /** @description SCIM is not enabled or not found (404), error in RFC 7644 format */
         ScimNotFound: {
             headers: {
                 [name: string]: unknown;
@@ -7019,7 +7019,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách Group */
+            /** @description List of Group */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7056,7 +7056,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Nhóm đã tạo */
+            /** @description Group created */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -7089,7 +7089,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Thông tin nhóm */
+            /** @description Group details */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -7127,7 +7127,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Đã xoá nhóm */
+            /** @description Group deleted */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -7165,7 +7165,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Nhóm sau cập nhật */
+            /** @description Updated group */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -7202,7 +7202,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách GroupMember */
+            /** @description List of GroupMember */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7242,7 +7242,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Thành viên đã thêm */
+            /** @description Member added */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -7339,7 +7339,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Đã bỏ thành viên */
+            /** @description Member removed */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -7377,7 +7377,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Thành viên nhóm sau cập nhật */
+            /** @description Updated group member */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7448,7 +7448,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách ServiceAccount */
+            /** @description List of ServiceAccount */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7487,7 +7487,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description ServiceAccount đã tạo */
+            /** @description ServiceAccount created */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -7520,7 +7520,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Thông tin ServiceAccount */
+            /** @description ServiceAccount details */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -7566,7 +7566,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description ServiceAccount sau cập nhật */
+            /** @description Updated ServiceAccount */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -7606,7 +7606,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description ServiceAccount đã vô hiệu hoá */
+            /** @description ServiceAccount disabled */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7643,7 +7643,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description ServiceAccount đã kích hoạt lại */
+            /** @description ServiceAccount re-enabled */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7719,7 +7719,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Token đã tạo (chỉ trả giá trị một lần) */
+            /** @description Token created (the value is returned only once) */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -7810,7 +7810,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh mục Permission */
+            /** @description List of Permission */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7844,7 +7844,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách Role */
+            /** @description List of Role */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7882,7 +7882,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Vai trò đã tạo */
+            /** @description Role created */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -7915,7 +7915,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Thông tin Role */
+            /** @description Role details */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -7953,7 +7953,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Đã xoá vai trò */
+            /** @description Role deleted */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -7973,11 +7973,11 @@ export interface operations {
     updateRole: {
         parameters: {
             query?: {
-                /** @description true để chỉ xem trước người bị ảnh hưởng, chưa ghi gì (không cần If-Match) */
+                /** @description true to only preview the affected users without writing anything (If-Match not needed) */
                 dry_run?: boolean;
             };
             header?: {
-                /** @description ETag hiện tại của vai trò; bắt buộc trừ khi dry_run=true */
+                /** @description Current ETag of the role; required unless dry_run=true */
                 "If-Match"?: string;
             };
             path: {
@@ -7995,7 +7995,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Role sau cập nhật */
+            /** @description Updated role */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -8072,7 +8072,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách RoleBinding */
+            /** @description List of RoleBinding */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8113,7 +8113,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description RoleBinding đã tạo */
+            /** @description RoleBinding created */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -8173,7 +8173,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Đã gỡ role binding */
+            /** @description Role binding removed */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -8205,13 +8205,13 @@ export interface operations {
         requestBody: {
             content: {
                 "application/merge-patch+json": {
-                    /** @description Không gửi là giữ nguyên hạn; null là bỏ hạn (vĩnh viễn); thời điểm là đặt hạn mới (phải ở tương lai) */
+                    /** @description Omit to keep the expiry; null removes it (permanent); a timestamp sets a new expiry (must be in the future) */
                     expires_at?: components["schemas"]["Timestamp"] | null;
                 };
             };
         };
         responses: {
-            /** @description RoleBinding sau cập nhật */
+            /** @description Updated RoleBinding */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -8416,7 +8416,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách Import */
+            /** @description List of Import */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8458,7 +8458,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Phiên nhập ở trạng thái validating */
+            /** @description Import session in the validating state */
             202: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -8490,7 +8490,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Thông tin Import */
+            /** @description Import details */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -8524,7 +8524,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách ImportRow */
+            /** @description List of ImportRow */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8565,7 +8565,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Phiên nhập chuyển sang trạng thái committing */
+            /** @description Import session moved to the committing state */
             202: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -8604,7 +8604,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Phiên nhập đã huỷ */
+            /** @description Import session cancelled */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8635,7 +8635,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description File CSV mẫu */
+            /** @description CSV template file */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8665,7 +8665,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách Export */
+            /** @description List of Export */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8706,7 +8706,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Tác vụ xuất đã được xếp hàng */
+            /** @description Export job queued */
             202: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -8737,7 +8737,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Thông tin Export */
+            /** @description Export details */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8764,7 +8764,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Nội dung file xuất */
+            /** @description Exported file content */
             200: {
                 headers: {
                     "Content-Disposition"?: string;
@@ -8794,7 +8794,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Nội dung file */
+            /** @description File content */
             200: {
                 headers: {
                     "Content-Disposition"?: string;
@@ -8829,7 +8829,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách Job */
+            /** @description List of Job */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8915,7 +8915,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Thông tin Job */
+            /** @description Job details */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8949,7 +8949,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Job đã chuyển trạng thái cancelled */
+            /** @description Job moved to the cancelled state */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8987,7 +8987,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Job đã được đưa lại vào hàng đợi */
+            /** @description Job put back in the queue */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9016,7 +9016,7 @@ export interface operations {
                 page_token?: components["parameters"]["PageToken"];
                 q: string;
                 types?: string;
-                /** @description Phạm vi dạng <module>.<type>:<id>. Chỉ trả kết quả nằm trong phạm vi đó và các phạm vi con, vẫn lọc theo quyền người gọi; nhà cung cấp không hỗ trợ phạm vi (user, nhóm lõi) bị bỏ qua. global hoặc vắng = không giới hạn. */
+                /** @description Scope in the form <module>.<type>:<id>. Only returns results within that scope and its child scopes, still filtered by the caller's permissions; providers that do not support scopes (core users and groups) are skipped. global or absent = no limit. */
                 scope?: string;
             };
             header?: never;
@@ -9025,7 +9025,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Kết quả tìm kiếm */
+            /** @description Search results */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9059,7 +9059,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh mục dataset, sắp theo id */
+            /** @description Dataset catalog, sorted by id */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9093,7 +9093,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Kết quả đã gộp */
+            /** @description Aggregated results */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9108,7 +9108,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
-            /** @description Truy vấn quá thời gian hoặc hệ thống đang bận (kèm Retry-After) */
+            /** @description The query timed out or the system is busy (with Retry-After) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9128,7 +9128,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Thông tin Meta */
+            /** @description Meta information */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9152,7 +9152,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Cài đặt hệ thống */
+            /** @description System settings */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -9184,7 +9184,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Cài đặt hệ thống sau cập nhật */
+            /** @description Updated system settings */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -9217,7 +9217,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách plugin */
+            /** @description List of plugins */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9277,7 +9277,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Plugin sau khi bật */
+            /** @description Plugin after enabling */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -9311,7 +9311,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Plugin sau khi tắt */
+            /** @description Plugin after disabling */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -9351,7 +9351,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Plugin sau khi duyệt */
+            /** @description Plugin after approval */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -9386,7 +9386,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách chính sách tích hợp */
+            /** @description List of integration policies */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9421,7 +9421,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Chính sách sau khi duyệt */
+            /** @description Policy after approval */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9450,7 +9450,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Cài đặt plugin */
+            /** @description Plugin settings */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -9487,7 +9487,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Cài đặt plugin sau cập nhật */
+            /** @description Updated plugin settings */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -9521,7 +9521,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách mẫu email */
+            /** @description List of email templates */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9560,7 +9560,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Mẫu email đã lưu */
+            /** @description Email template saved */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9595,7 +9595,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Đã xếp hàng email thử */
+            /** @description Test email queued */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -9618,7 +9618,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Tiến trình còn sống */
+            /** @description The process is alive */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9641,7 +9641,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Ứng dụng sẵn sàng nhận lưu lượng */
+            /** @description The application is ready to receive traffic */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9653,7 +9653,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Chưa sẵn sàng (DB hoặc migration lỗi) */
+            /** @description Not ready (database or migration error) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9694,7 +9694,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Trang HTML tài liệu API */
+            /** @description API documentation HTML page */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9719,7 +9719,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách SsoProvider */
+            /** @description List of SsoProvider */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9754,7 +9754,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Kết quả kiểm tra kết nối IdP */
+            /** @description IdP connection check result */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9792,7 +9792,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách IdpGroupMapping */
+            /** @description List of IdpGroupMapping */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9830,7 +9830,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Ánh xạ đã tạo */
+            /** @description Mapping created */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -9862,7 +9862,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Đã xoá ánh xạ nhóm */
+            /** @description Group mapping deleted */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -9892,7 +9892,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách ScimToken */
+            /** @description List of ScimToken */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9929,7 +9929,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description ScimToken kèm giá trị token trả về một lần duy nhất */
+            /** @description ScimToken with the token value, returned only once */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -9959,7 +9959,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Đã thu hồi SCIM token */
+            /** @description SCIM token revoked */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -10084,7 +10084,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description SCIM User đã tạo */
+            /** @description SCIM User created */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -10182,7 +10182,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Đã vô hiệu hoá người dùng */
+            /** @description User disabled */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -10346,21 +10346,21 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Đã xoá nhóm */
+            /** @description Group deleted */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Không tìm thấy */
+            /** @description Not found */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Nhóm đang được gán quyền (SCIM mutability) */
+            /** @description The group holds role assignments (SCIM mutability) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10409,7 +10409,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Thông báo xử lý dữ liệu cá nhân */
+            /** @description Personal data processing notice */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -10430,7 +10430,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Không bắt buộc, server không kiểm; mỗi lần phát hành luôn tạo phiên bản kế tiếp */
+                /** @description Optional and not checked by the server; every publish always creates the next version */
                 "If-Match"?: string;
             };
             path?: never;
@@ -10444,7 +10444,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Phiên bản mới đã phát hành */
+            /** @description New version published */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -10482,7 +10482,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Đã ghi nhận lỗi phía client */
+            /** @description Client error recorded */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -10510,7 +10510,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Trang báo cáo (của tôi trước, rồi theo updated_at giảm dần) */
+            /** @description Page of reports (mine first, then by updated_at descending) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10546,7 +10546,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Báo cáo đã lưu */
+            /** @description Report saved */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -10563,7 +10563,7 @@ export interface operations {
             409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
-            /** @description Registry dataset tạm thời không khả dụng (kèm Retry-After) */
+            /** @description The dataset registry is temporarily unavailable (with Retry-After) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -10588,7 +10588,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh mục dataset */
+            /** @description Dataset catalog */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10619,13 +10619,13 @@ export interface operations {
             content: {
                 "application/json": {
                     definition: components["schemas"]["ReportDefinition"];
-                    /** @description Bộ lọc chung của dashboard, như tham số filter của GET /reports/{report_id}/results */
+                    /** @description Dashboard-wide filters, like the filter parameter of GET /reports/{report_id}/results */
                     filters?: components["schemas"]["DashboardFilter"][];
                 };
             };
         };
         responses: {
-            /** @description Kết quả từng nguồn */
+            /** @description Results per source */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10652,7 +10652,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Báo cáo */
+            /** @description Report */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -10682,7 +10682,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Đã xoá */
+            /** @description Deleted */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -10720,7 +10720,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Báo cáo sau khi sửa */
+            /** @description Updated report */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -10735,7 +10735,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             412: components["responses"]["PreconditionFailed"];
-            /** @description Định dạng Content-Type không được hỗ trợ (yêu cầu application/merge-patch+json) */
+            /** @description Unsupported Content-Type (application/merge-patch+json is required) */
             415: {
                 headers: {
                     [name: string]: unknown;
@@ -10752,9 +10752,9 @@ export interface operations {
     getReportResults: {
         parameters: {
             query?: {
-                /** @description Tạm ghi đè khoảng thời gian (N ngày gần nhất UTC) khi chạy dashboard */
+                /** @description Temporarily override the time range (last N days, UTC) when running a dashboard */
                 range_days?: number;
-                /** @description Bộ lọc chung của dashboard, dạng <field>:<value>, lặp lại được; nhiều giá trị cùng field thành in. Áp cho nguồn có dataset khai filter đó, nguồn khác ghi vào ignored_filters. Field không nguồn nào hỗ trợ: 422. */
+                /** @description Dashboard-wide filters in the form <field>:<value>, repeatable; several values for one field become in. Applied to sources whose dataset declares that filter; other sources list it in ignored_filters. A field no source supports: 422. */
                 filter?: string[];
             };
             header?: never;
@@ -10765,7 +10765,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Kết quả từng nguồn */
+            /** @description Results per source */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -2150,7 +2150,7 @@ type Brand struct {
 // ChartType defines model for ChartType.
 type ChartType string
 
-// DashboardFilter Bộ lọc chung của dashboard. Áp cho mọi nguồn có dataset khai filter cùng tên (eq khi một giá trị, in khi nhiều); nguồn khác chạy như cũ và ghi field vào ignored_filters.
+// DashboardFilter Dashboard-wide filters. Applied to every source whose dataset declares a filter of the same name (eq for one value, in for several); other sources run unchanged and list the field in ignored_filters.
 type DashboardFilter struct {
 	Field  string   `json:"field"`
 	Values []string `json:"values"`
@@ -2165,26 +2165,26 @@ type Dataset struct {
 		Name  string           `json:"name"`
 		Type  DatasetFieldType `json:"type"`
 
-		// ValueLabels Nhãn hiển thị (vi/en) của từng giá trị trong values; giá trị không có nhãn thì hiện nguyên văn
+		// ValueLabels Display labels (vi/en) for each value in values; a value without a label is shown as is
 		ValueLabels *map[string]I18n `json:"value_labels,omitempty"`
 		Values      *[]string        `json:"values,omitempty"`
 	} `json:"dimensions"`
 
-	// DrillDown Trang trong ứng dụng liệt kê bản ghi gốc của một dòng kết quả. Giao diện mở path với query, đặt từng params[].param bằng giá trị của chiều params[].dimension ở dòng đó; dataset có khoảng thời gian thì from_param / to_param nhận khoảng truy vấn (YYYY-MM-DD, UTC). Dòng chỉ bấm được khi mọi chiều và bộ lọc của truy vấn đều có trong params.
+	// DrillDown An in-app page listing the underlying records of a result row. The UI opens path with query, setting each params[].param to the value of dimension params[].dimension in that row; for datasets with a time range, from_param / to_param receive the queried range (YYYY-MM-DD, UTC). A row is clickable only when every dimension and filter of the query is in params.
 	DrillDown *DatasetDrillDown `json:"drill_down,omitempty"`
 	Filters   []struct {
 		Label I18n   `json:"label"`
 		Name  string `json:"name"`
 
-		// Ops Mặc định eq, ne, in
+		// Ops Default eq, ne, in
 		Ops  *[]DatasetFiltersOps `json:"ops,omitempty"`
 		Type DatasetFieldType     `json:"type"`
 
-		// Values Tập giá trị cho phép (enum)
+		// Values Set of allowed values (enum)
 		Values *[]string `json:"values,omitempty"`
 	} `json:"filters"`
 
-	// Id <module>.<name> (dataset lõi là core.*)
+	// Id <module>.<name> (core datasets are core.*)
 	Id       string `json:"id"`
 	IsScoped bool   `json:"is_scoped"`
 	MaxDays  *int   `json:"max_days,omitempty"`
@@ -2196,10 +2196,10 @@ type Dataset struct {
 		Type        DatasetMetricsType        `json:"type"`
 	} `json:"metrics"`
 
-	// Module Module cung cấp (core cho dataset lõi)
+	// Module Providing module (core for core datasets)
 	Module string `json:"module"`
 
-	// Permissions Mọi quyền đều cần; is_scoped=true thì giữ quyền ở một phạm vi bất kỳ là đủ (dữ liệu bị thu hẹp theo phạm vi)
+	// Permissions All permissions are required; with is_scoped=true holding the permission at any scope is enough (data is narrowed to the scopes)
 	Permissions        []string `json:"permissions"`
 	RowLevelPermission *string  `json:"row_level_permission,omitempty"`
 	TimeDimension      *string  `json:"time_dimension,omitempty"`
@@ -2216,7 +2216,7 @@ type DatasetMetricsAggregation string
 // DatasetMetricsType defines model for Dataset.Metrics.Type.
 type DatasetMetricsType string
 
-// DatasetDrillDown Trang trong ứng dụng liệt kê bản ghi gốc của một dòng kết quả. Giao diện mở path với query, đặt từng params[].param bằng giá trị của chiều params[].dimension ở dòng đó; dataset có khoảng thời gian thì from_param / to_param nhận khoảng truy vấn (YYYY-MM-DD, UTC). Dòng chỉ bấm được khi mọi chiều và bộ lọc của truy vấn đều có trong params.
+// DatasetDrillDown An in-app page listing the underlying records of a result row. The UI opens path with query, setting each params[].param to the value of dimension params[].dimension in that row; for datasets with a time range, from_param / to_param receive the queried range (YYYY-MM-DD, UTC). A row is clickable only when every dimension and filter of the query is in params.
 type DatasetDrillDown struct {
 	FromParam *string `json:"from_param,omitempty"`
 	Params    []struct {
@@ -2224,10 +2224,10 @@ type DatasetDrillDown struct {
 		Param     string `json:"param"`
 	} `json:"params"`
 
-	// Path Đường dẫn trong ứng dụng, ví dụ /admin/iam
+	// Path In-app path, for example /admin/iam
 	Path string `json:"path"`
 
-	// Query Tham số cố định, ví dụ tab
+	// Query Fixed parameters, for example tab
 	Query   *map[string]string `json:"query,omitempty"`
 	ToParam *string            `json:"to_param,omitempty"`
 }
@@ -2237,7 +2237,7 @@ type DatasetFieldType string
 
 // DatasetQuery defines model for DatasetQuery.
 type DatasetQuery struct {
-	// EndAt Không gồm (mặc định đầu ngày UTC mai)
+	// EndAt Exclusive (defaults to the start of tomorrow, UTC)
 	EndAt   *time.Time `json:"end_at,omitempty"`
 	Filters *[]struct {
 		Field  string                 `json:"field"`
@@ -2246,20 +2246,20 @@ type DatasetQuery struct {
 	} `json:"filters,omitempty"`
 	GroupBy *[]string `json:"group_by,omitempty"`
 
-	// IsRowLevel Chỉ với dataset có row_level_permission và người gọi giữ quyền đó toàn hệ thống
+	// IsRowLevel Only for datasets with row_level_permission when the caller holds that permission system-wide
 	IsRowLevel *bool `json:"is_row_level,omitempty"`
 
-	// Limit 0 hoặc vắng = max_rows của dataset
+	// Limit 0 or absent = the dataset's max_rows
 	Limit *int `json:"limit,omitempty"`
 
-	// Metrics Rỗng = mọi chỉ số
+	// Metrics Empty = all metrics
 	Metrics *[]string `json:"metrics,omitempty"`
 	OrderBy *[]struct {
 		Field  string `json:"field"`
 		IsDesc *bool  `json:"is_desc,omitempty"`
 	} `json:"order_by,omitempty"`
 
-	// StartAt Gồm (mặc định end_at trừ default_days ngày)
+	// StartAt Inclusive (defaults to end_at minus default_days days)
 	StartAt *time.Time `json:"start_at,omitempty"`
 }
 
@@ -2277,7 +2277,7 @@ type DatasetResult struct {
 	EndAt       *time.Time `json:"end_at,omitempty"`
 	IsTruncated bool       `json:"is_truncated"`
 
-	// Rows Mỗi dòng một giá trị cho mỗi cột (chuỗi, số, boolean hoặc null), theo thứ tự columns
+	// Rows One value per column in each row (string, number, boolean or null), in the order of columns
 	Rows    [][]*any   `json:"rows"`
 	StartAt *time.Time `json:"start_at,omitempty"`
 }
@@ -2341,7 +2341,7 @@ type Group struct {
 	MemberCount int    `json:"member_count"`
 	Name        string `json:"name"`
 
-	// Source Nguồn tạo nhóm (manual = admin tạo, scim = IdP tạo qua SCIM, idp dành cho đồng bộ IdP)
+	// Source How the group was created (manual = created by an admin, scim = created by the IdP through SCIM, idp is reserved for IdP sync)
 	Source GroupSource `json:"source"`
 
 	// UpdatedAt RFC 3339 UTC with a Z suffix
@@ -2351,7 +2351,7 @@ type Group struct {
 	Version *int64 `json:"version,omitempty"`
 }
 
-// GroupSource Nguồn tạo nhóm (manual = admin tạo, scim = IdP tạo qua SCIM, idp dành cho đồng bộ IdP)
+// GroupSource How the group was created (manual = created by an admin, scim = created by the IdP through SCIM, idp is reserved for IdP sync)
 type GroupSource string
 
 // GroupMember defines model for GroupMember.
@@ -2472,7 +2472,7 @@ type ImportRow struct {
 // ImportRowStatus defines model for ImportRow.Status.
 type ImportRowStatus string
 
-// IntegrationPolicy Chính sách của một integration profile (A4), dạng chuẩn hoá: host chính xác và port, allow_private chỉ trong allowed_cidrs, allow_http (mặc định chỉ HTTPS), credential do transport tự thêm (secret_ref là tên biến môi trường, không bao giờ là giá trị), timeout_ms, max_response_mb.
+// IntegrationPolicy Policy of an integration profile (A4), in normalized form: exact host and port, allow_private only within allowed_cidrs, allow_http (HTTPS only by default), credential added by the transport itself (secret_ref is an environment variable name, never the value), timeout_ms, max_response_mb.
 type IntegrationPolicy struct {
 	AllowHttp    bool     `json:"allow_http"`
 	AllowPrivate bool     `json:"allow_private"`
@@ -2494,7 +2494,7 @@ type IntegrationPolicy struct {
 // IntegrationPolicyAuthType defines model for IntegrationPolicy.Auth.Type.
 type IntegrationPolicyAuthType string
 
-// IntegrationPolicyChange Một khác biệt giữa chính sách đã duyệt và cấu hình hiện tại; widen chờ duyệt, narrow áp dụng ngay
+// IntegrationPolicyChange One difference between the approved policy and the current configuration; widen waits for approval, narrow applies immediately
 type IntegrationPolicyChange struct {
 	Field IntegrationPolicyChangeField `json:"field"`
 	Kind  IntegrationPolicyChangeKind  `json:"kind"`
@@ -2507,7 +2507,7 @@ type IntegrationPolicyChangeField string
 // IntegrationPolicyChangeKind defines model for IntegrationPolicyChange.Kind.
 type IntegrationPolicyChangeKind string
 
-// IntegrationPolicyStatus Trạng thái duyệt của một integration profile (GET /integration-policies)
+// IntegrationPolicyStatus Approval state of an integration profile (GET /integration-policies)
 type IntegrationPolicyStatus struct {
 	ApprovedAt         *time.Time                `json:"approved_at"`
 	ApprovedBy         *openapi_types.UUID       `json:"approved_by"`
@@ -2515,17 +2515,17 @@ type IntegrationPolicyStatus struct {
 	ApprovedPolicyHash string                    `json:"approved_policy_hash"`
 	Changes            []IntegrationPolicyChange `json:"changes"`
 
-	// EffectivePolicy Chính sách plugin đang dùng (giao của đã duyệt và hiện tại); null khi chưa dùng được
+	// EffectivePolicy Policy the plugin is using (intersection of approved and current); null when it cannot be used yet
 	EffectivePolicy *IntegrationPolicy `json:"effective_policy"`
 	Id              string             `json:"id"`
 	IsConfigured    bool               `json:"is_configured"`
 
-	// Policy Cấu hình hiện tại (null khi profile không còn trong webkit.yaml)
+	// Policy Current configuration (null when the profile is no longer in webkit.yaml)
 	Policy     *IntegrationPolicy            `json:"policy"`
 	PolicyHash string                        `json:"policy_hash"`
 	Status     IntegrationPolicyStatusStatus `json:"status"`
 
-	// UsedBy Plugin biên dịch trong bản build khai integration này
+	// UsedBy Plugins compiled into the build that declare this integration
 	UsedBy []string `json:"used_by"`
 }
 
@@ -2553,7 +2553,7 @@ type Job struct {
 	MaxAttempts   *int   `json:"max_attempts,omitempty"`
 	Module        string `json:"module"`
 
-	// Payload Tham số job (đã che trường nhạy cảm)
+	// Payload Job parameters (sensitive fields redacted)
 	Payload  any `json:"payload,omitempty"`
 	Progress struct {
 		Processed int `json:"processed"`
@@ -2650,7 +2650,7 @@ type MeStatus string
 
 // Meta defines model for Meta.
 type Meta struct {
-	// Banners Biểu ngữ toàn cục (spec mục 8.4 và 5): chế độ bảo trì (core.maintenance, mọi người dùng thấy) và cảnh báo mặc định bảo mật bị nới (core.session/core.password_policy; chỉ trả cho người có system:manage), kèm biểu ngữ thông báo tuỳ ý của quản trị (core.banner).
+	// Banners Global banners (spec sections 8.4 and 5): maintenance mode (core.maintenance, seen by everyone) and warnings that security defaults are relaxed (core.session/core.password_policy; only returned to users with system:manage), plus an optional custom announcement banner from administrators (core.banner).
 	Banners *MetaBanners `json:"banners,omitempty"`
 	Brand   *Brand       `json:"brand,omitempty"`
 
@@ -2659,7 +2659,7 @@ type Meta struct {
 	Commit    string    `json:"commit"`
 	DeployEnv string    `json:"deploy_env"`
 
-	// EnabledPlugins Id các plugin đang bật (state enabled). UI chỉ kích hoạt route, nav, slot của các plugin này.
+	// EnabledPlugins Ids of the enabled plugins (state enabled). The UI only activates routes, nav and slots of these plugins.
 	EnabledPlugins []string        `json:"enabled_plugins"`
 	ExportKinds    []MetaKind      `json:"export_kinds"`
 	Features       map[string]bool `json:"features"`
@@ -2672,7 +2672,7 @@ type Meta struct {
 // MetaLocales defines model for Meta.Locales.
 type MetaLocales string
 
-// MetaBanners Biểu ngữ toàn cục (spec mục 8.4 và 5): chế độ bảo trì (core.maintenance, mọi người dùng thấy) và cảnh báo mặc định bảo mật bị nới (core.session/core.password_policy; chỉ trả cho người có system:manage), kèm biểu ngữ thông báo tuỳ ý của quản trị (core.banner).
+// MetaBanners Global banners (spec sections 8.4 and 5): maintenance mode (core.maintenance, seen by everyone) and warnings that security defaults are relaxed (core.session/core.password_policy; only returned to users with system:manage), plus an optional custom announcement banner from administrators (core.banner).
 type MetaBanners struct {
 	IsMaintenance      *bool `json:"is_maintenance,omitempty"`
 	IsRelaxedSecurity  *bool `json:"is_relaxed_security,omitempty"`
@@ -2760,11 +2760,11 @@ type Permission struct {
 	Description  I18n   `json:"description"`
 	IsGlobalOnly bool   `json:"is_global_only"`
 
-	// IsPluginDisabled true khi plugin sở hữu đang không bật; quyền vẫn nằm trong vai trò
+	// IsPluginDisabled true when the owning plugin is not enabled; the permission stays in roles
 	IsPluginDisabled *bool  `json:"is_plugin_disabled,omitempty"`
 	Module           string `json:"module"`
 
-	// Plugin Id plugin sở hữu quyền (chỉ có với quyền của plugin)
+	// Plugin Id of the plugin that owns the permission (only for plugin permissions)
 	Plugin *string `json:"plugin,omitempty"`
 }
 
@@ -2802,33 +2802,33 @@ type PermissionSource_Via struct {
 	AdditionalProperties map[string]any          `json:"-"`
 }
 
-// Plugin Plugin biên dịch trong bản build (hoặc còn trong DB, state missing). version là phiên bản dòng (ETag "v<version>", dùng cho If-Match); plugin_version là semver của manifest (docs/plans/plugin-contract.md §6).
+// Plugin A plugin compiled into the build (or still in the database, state missing). version is the row version (ETag "v<version>", used for If-Match); plugin_version is the manifest semver (docs/plans/plugin-contract.md §6).
 type Plugin struct {
-	// ApprovalMode R1: git (duyệt qua deploy, plugins.capabilities.json + CODEOWNERS) hoặc ui (super admin duyệt)
+	// ApprovalMode R1: git (approved through deployment, plugins.capabilities.json + CODEOWNERS) or ui (approved by a super admin)
 	ApprovalMode             PluginApprovalMode  `json:"approval_mode"`
 	ApprovedCapabilities     *PluginCapabilities `json:"approved_capabilities"`
 	ApprovedCapabilitiesHash string              `json:"approved_capabilities_hash"`
 
-	// Capabilities Năng lực plugin khai trong plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), dạng chuẩn hoá (danh sách đã sắp xếp); tên khoá theo plugin.yaml
+	// Capabilities Capabilities a plugin declares in plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), in normalized form (sorted lists); key names follow plugin.yaml
 	Capabilities     PluginCapabilities `json:"capabilities"`
 	CapabilitiesHash string             `json:"capabilities_hash"`
 	Description      map[string]string  `json:"description"`
 	Id               string             `json:"id"`
 
-	// IsCritical critical của manifest (lỗi lúc khởi động làm dừng server)
+	// IsCritical critical from the manifest (a startup error stops the server)
 	IsCritical       bool `json:"is_critical"`
 	IsDefaultEnabled bool `json:"is_default_enabled"`
 
-	// IsDisableable can_disable của manifest
+	// IsDisableable can_disable from the manifest
 	IsDisableable bool `json:"is_disableable"`
 
-	// IsEnabled Ý định của quản trị viên; state vẫn có thể là failed, tripped hoặc pending_approval
+	// IsEnabled The administrator's intent; state can still be failed, tripped or pending_approval
 	IsEnabled bool `json:"is_enabled"`
 
-	// IsSecurityRelevant security_relevant của manifest (tắt plugin sinh cảnh báo bảo mật)
+	// IsSecurityRelevant security_relevant from the manifest (disabling the plugin raises a security alert)
 	IsSecurityRelevant bool `json:"is_security_relevant"`
 
-	// Isolation R1: mức cách ly (trusted: role và pool của lõi; isolated: role riêng; remote: ngoài process)
+	// Isolation R1: isolation level (trusted: the core's role and pool; isolated: own role; remote: out of process)
 	Isolation PluginIsolation `json:"isolation"`
 	Jobs      []struct {
 		Kind     string `json:"kind"`
@@ -2851,7 +2851,7 @@ type Plugin struct {
 	} `json:"permissions"`
 	PluginVersion string `json:"plugin_version"`
 
-	// RequiredBy Các plugin trong bản build khai requires plugin này
+	// RequiredBy Plugins in the build that declare requires on this plugin
 	RequiredBy []string `json:"required_by"`
 	Requires   []string `json:"requires"`
 	Routes     []struct {
@@ -2862,7 +2862,7 @@ type Plugin struct {
 		Permissions     []string `json:"permissions"`
 	} `json:"routes"`
 
-	// SettingsSchema JSON Schema (object) dựng từ SettingDef của plugin để UI sinh form; trường bí mật đánh x-secret/writeOnly
+	// SettingsSchema JSON Schema (object) built from the plugin's SettingDef for the UI to generate a form; secret fields are marked x-secret/writeOnly
 	SettingsSchema *map[string]any    `json:"settings_schema"`
 	State          PluginState        `json:"state"`
 	StateReason    *PluginStateReason `json:"state_reason,omitempty"`
@@ -2871,11 +2871,11 @@ type Plugin struct {
 		Name  string `json:"name"`
 	} `json:"subscriptions"`
 
-	// Tier R1: hạng tài nguyên, quyết định giới hạn mặc định
+	// Tier R1: resource tier, which sets the default limits
 	Tier      PluginTier `json:"tier"`
 	TrippedAt *time.Time `json:"tripped_at"`
 
-	// TrippedUntil Thời điểm plugin bị ngắt (state tripped) tự quay lại phục vụ; null khi không tự phục hồi (state_reason breaker_exhausted, hoặc plugins.breaker.auto_recover=false) hoặc khi plugin không bị ngắt.
+	// TrippedUntil When a tripped plugin (state tripped) goes back to serving on its own; null when it does not recover automatically (state_reason breaker_exhausted, or plugins.breaker.auto_recover=false) or when the plugin is not tripped.
 	TrippedUntil *time.Time `json:"tripped_until"`
 
 	// UpdatedAt RFC 3339 UTC with a Z suffix
@@ -2889,10 +2889,10 @@ type Plugin struct {
 	} `json:"violations,omitempty"`
 }
 
-// PluginApprovalMode R1: git (duyệt qua deploy, plugins.capabilities.json + CODEOWNERS) hoặc ui (super admin duyệt)
+// PluginApprovalMode R1: git (approved through deployment, plugins.capabilities.json + CODEOWNERS) or ui (approved by a super admin)
 type PluginApprovalMode string
 
-// PluginIsolation R1: mức cách ly (trusted: role và pool của lõi; isolated: role riêng; remote: ngoài process)
+// PluginIsolation R1: isolation level (trusted: the core's role and pool; isolated: own role; remote: out of process)
 type PluginIsolation string
 
 // PluginLimitsTier defines model for Plugin.Limits.Tier.
@@ -2904,22 +2904,22 @@ type PluginState string
 // PluginStateReason defines model for Plugin.StateReason.
 type PluginStateReason string
 
-// PluginTier R1: hạng tài nguyên, quyết định giới hạn mặc định
+// PluginTier R1: resource tier, which sets the default limits
 type PluginTier string
 
-// PluginCapabilities Năng lực plugin khai trong plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), dạng chuẩn hoá (danh sách đã sắp xếp); tên khoá theo plugin.yaml
+// PluginCapabilities Capabilities a plugin declares in plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), in normalized form (sorted lists); key names follow plugin.yaml
 type PluginCapabilities struct {
 	AuditActions []string `json:"audit_actions"`
 	CoreRead     []string `json:"core_read"`
 
-	// CoreReferences R1: khoá ngoại tới core.users(id) / core.groups(id); chỉ có khi khai
+	// CoreReferences R1: foreign keys to core.users(id) / core.groups(id); present only when declared
 	CoreReferences *[]PluginCapabilitiesCoreReferences `json:"core_references,omitempty"`
 	CsvExports     []string                            `json:"csv_exports"`
 
-	// Datasets R2: các dataset ("<id>.<name>") mà plugin cung cấp cho hệ thống báo cáo; chỉ có khi khai
+	// Datasets R2: datasets ("<id>.<name>") the plugin provides to the reporting system; present only when declared
 	Datasets *[]string `json:"datasets,omitempty"`
 
-	// DatasetsRead R2: các dataset (exact, "<module>.*" hoặc "*") mà plugin được truy vấn thay mặt người gọi; chỉ có khi khai
+	// DatasetsRead R2: datasets (exact, "<module>.*" or "*") the plugin may query on behalf of the caller; present only when declared
 	DatasetsRead *[]string `json:"datasets_read,omitempty"`
 	Egress       []struct {
 		Host  string `json:"host"`
@@ -2928,26 +2928,26 @@ type PluginCapabilities struct {
 	EventsPublish   []string `json:"events_publish"`
 	EventsSubscribe []string `json:"events_subscribe"`
 
-	// Exports R1: đối tượng trong schema <id>_api mà plugin khác đọc được bằng plugin_read; chỉ có khi khai
+	// Exports R1: objects in the <id>_api schema that other plugins can read through plugin_read; present only when declared
 	Exports *[]string `json:"exports,omitempty"`
 
 	// HumanTx Experimental CH05: allows sensitive writes to bind a live cookie-session user to the plugin transaction; only when declared
 	HumanTx *bool `json:"human_tx,omitempty"`
 
-	// Integrations A4: id các integration profile (webkit.yaml plugins.integrations.<id>) plugin gọi qua Deps.Integrations; chính sách của từng profile được duyệt riêng (GET /integration-policies); chỉ có khi khai
+	// Integrations A4: ids of integration profiles (webkit.yaml plugins.integrations.<id>) the plugin calls through Deps.Integrations; each profile's policy is approved separately (GET /integration-policies); present only when declared
 	Integrations *[]string `json:"integrations,omitempty"`
 	Jobs         []string  `json:"jobs"`
 
 	// MachineTx Verify a dedicated machine credential in the plugin transaction
 	MachineTx *bool `json:"machine_tx,omitempty"`
 
-	// McpTools MCP: các tool read-only được plugin đóng góp và phải được duyệt capabilities; chỉ có khi khai
+	// McpTools MCP: read-only tools contributed by the plugin, subject to capability approval; present only when declared
 	McpTools     *[]string `json:"mcp_tools,omitempty"`
 	Notify       bool      `json:"notify"`
 	Permissions  []string  `json:"permissions"`
 	PersonalData bool      `json:"personal_data"`
 
-	// PluginRead R1: "<plugin>.<object>" đọc được (SELECT trên <plugin>_api.<object>); chỉ có khi khai
+	// PluginRead R1: "<plugin>.<object>" readable (SELECT on <plugin>_api.<object>); present only when declared
 	PluginRead   *[]string `json:"plugin_read,omitempty"`
 	PublicRoutes []struct {
 		Method string `json:"method"`
@@ -2962,7 +2962,7 @@ type PluginCapabilities struct {
 	Settings     []string `json:"settings"`
 	Slots        []string `json:"slots"`
 
-	// Storage R3: hạn mức Deps.Storage của plugin (MB, kẹp bởi trần của lõi); chỉ có khi khai
+	// Storage R3: the plugin's Deps.Storage quota (MB, clamped by the core maximum); present only when declared
 	Storage *struct {
 		MaxObjectMb int64 `json:"max_object_mb"`
 		MaxObjects  int64 `json:"max_objects"`
@@ -2975,7 +2975,7 @@ type PluginCapabilitiesCoreReferences string
 
 // PluginSettings defines model for PluginSettings.
 type PluginSettings struct {
-	// Values Giá trị hiệu lực theo khoá (bỏ tiền tố "<plugin_id>."), không gồm trường bí mật
+	// Values Effective values by key (without the "<plugin_id>." prefix), secret fields excluded
 	Values  map[string]any `json:"values"`
 	Version int64          `json:"version"`
 }
@@ -3074,7 +3074,7 @@ type ReportCreate struct {
 type ReportDefinition struct {
 	Chart ChartType `json:"chart"`
 
-	// RangeDays Nếu có, thay khoảng thời gian của mọi nguồn có time_dimension bằng range_days ngày gần nhất (UTC) lúc chạy
+	// RangeDays If set, replaces the time range of every source with a time_dimension with the last range_days days (UTC) at run time
 	RangeDays *int           `json:"range_days,omitempty"`
 	Sources   []ReportSource `json:"sources"`
 }
@@ -3094,7 +3094,7 @@ type ReportSource struct {
 	ColumnWidths *map[string]int `json:"column_widths,omitempty"`
 	DatasetId    string          `json:"dataset_id"`
 
-	// HasPreviousPeriod Chạy thêm truy vấn trên khoảng thời gian liền trước, cùng độ dài, để so sánh (chỉ dataset có time_dimension; dataset khác trả 422)
+	// HasPreviousPeriod Also run the query over the preceding period of the same length for comparison (only datasets with a time_dimension; others return 422)
 	HasPreviousPeriod *bool         `json:"has_previous_period,omitempty"`
 	Layout            *WidgetLayout `json:"layout,omitempty"`
 	Query             DatasetQuery  `json:"query"`
@@ -3110,7 +3110,7 @@ type ReportSourceResult struct {
 	} `json:"columns,omitempty"`
 	DatasetId string `json:"dataset_id"`
 
-	// EndAt Cuối khoảng thời gian (không bao gồm)
+	// EndAt End of the time range (exclusive)
 	EndAt *time.Time `json:"end_at,omitempty"`
 	Error *struct {
 		Code               ReportSourceResultErrorCode `json:"code"`
@@ -3118,11 +3118,11 @@ type ReportSourceResult struct {
 		RequiredPermission *string                     `json:"required_permission,omitempty"`
 	} `json:"error,omitempty"`
 
-	// IgnoredFilters Các bộ lọc chung của dashboard mà dataset của nguồn này không hỗ trợ (không áp dụng)
+	// IgnoredFilters Dashboard-wide filters that this source's dataset does not support (not applied)
 	IgnoredFilters *[]string `json:"ignored_filters,omitempty"`
 	IsTruncated    *bool     `json:"is_truncated,omitempty"`
 
-	// Previous Cùng truy vấn trên khoảng liền trước (khi nguồn bật has_previous_period); vắng khi truy vấn đó lỗi
+	// Previous The same query over the preceding period (when the source enables has_previous_period); absent when that query fails
 	Previous *struct {
 		Columns []struct {
 			Name string                                `json:"name"`
@@ -3136,7 +3136,7 @@ type ReportSourceResult struct {
 	} `json:"previous,omitempty"`
 	Rows *[][]*any `json:"rows,omitempty"`
 
-	// StartAt Đầu khoảng thời gian của kết quả (dataset có time_dimension)
+	// StartAt Start of the result's time range (datasets with a time_dimension)
 	StartAt *time.Time `json:"start_at,omitempty"`
 	Title   *I18n      `json:"title,omitempty"`
 }
@@ -3152,7 +3152,7 @@ type ReportSourceResultPreviousColumnsRole string
 
 // Role defines model for Role.
 type Role struct {
-	// Code Mã ổn định của vai trò hệ thống (rỗng với vai trò tuỳ chỉnh)
+	// Code Stable code of a system role (empty for custom roles)
 	Code *string `json:"code,omitempty"`
 
 	// CreatedAt RFC 3339 UTC with a Z suffix
@@ -3168,7 +3168,7 @@ type Role struct {
 	// UpdatedAt RFC 3339 UTC with a Z suffix
 	UpdatedAt *Timestamp `json:"updated_at,omitempty"`
 
-	// Version Phiên bản cho If-Match
+	// Version Version for If-Match
 	Version *int64 `json:"version,omitempty"`
 }
 
@@ -3193,18 +3193,18 @@ type RoleBinding struct {
 	// SubjectId UUIDv7 string
 	SubjectId Id `json:"subject_id"`
 
-	// SubjectName Tên hiển thị của chủ thể; vắng mặt khi chủ thể không còn tồn tại
+	// SubjectName Display name of the subject; absent when the subject no longer exists
 	SubjectName *string                `json:"subject_name,omitempty"`
 	SubjectType RoleBindingSubjectType `json:"subject_type"`
 
-	// Version Phiên bản cho If-Match của PATCH/DELETE (mỗi phần tử danh sách đều có)
+	// Version Version for the If-Match of PATCH/DELETE (present on every list item)
 	Version int64 `json:"version"`
 }
 
 // RoleBindingSubjectType defines model for RoleBinding.SubjectType.
 type RoleBindingSubjectType string
 
-// RoleDryRun Kết quả xem trước khi gửi dry_run (chưa ghi gì)
+// RoleDryRun Preview result when sending dry_run (nothing is written)
 type RoleDryRun struct {
 	AddedPermissions      []string `json:"added_permissions"`
 	AffectedBindingsCount int      `json:"affected_bindings_count"`
@@ -3255,7 +3255,7 @@ type ScimToken struct {
 	Prefix     string     `json:"prefix"`
 }
 
-// ScopeInput Phạm vi khi gán vai trò; vắng nghĩa là toàn hệ thống
+// ScopeInput Scope of a role assignment; absent means system-wide
 type ScopeInput struct {
 	// Id UUIDv7 string
 	Id     Id     `json:"id"`
@@ -3294,7 +3294,7 @@ type ServiceAccount struct {
 	Id   Id     `json:"id"`
 	Name string `json:"name"`
 
-	// OwnerName Tên hiển thị của chủ sở hữu
+	// OwnerName Display name of the owner
 	OwnerName *string `json:"owner_name,omitempty"`
 
 	// OwnerUserId UUIDv7 string
@@ -3367,9 +3367,9 @@ type SessionItem struct {
 	UserAgent  string    `json:"user_agent"`
 }
 
-// Settings Cài đặt hiệu lực theo mục (`core`, từng module; mỗi mục là các khoá cài đặt), cảnh báo khi mặc định bảo mật bị nới (SET-03) và version (cũng là ETag).
+// Settings Effective settings by section (`core`, each module; each section holds setting keys), warnings when security defaults are relaxed (SET-03) and version (also the ETag).
 type Settings struct {
-	// Sections core và policies có schema cố định; mỗi module thêm một mục theo tên của nó (giá trị theo JSON Schema của SettingDef do module khai báo).
+	// Sections core and policies have a fixed schema; each module adds a section under its name (values follow the JSON Schema of the SettingDef the module declares).
 	Sections Settings_Sections `json:"sections"`
 	Version  int64             `json:"version"`
 	Warnings []struct {
@@ -3379,256 +3379,256 @@ type Settings struct {
 	} `json:"warnings"`
 }
 
-// Settings_Sections core và policies có schema cố định; mỗi module thêm một mục theo tên của nó (giá trị theo JSON Schema của SettingDef do module khai báo).
+// Settings_Sections core and policies have a fixed schema; each module adds a section under its name (values follow the JSON Schema of the SettingDef the module declares).
 type Settings_Sections struct {
-	// Core Mục core của cài đặt hệ thống (mỗi khoá là một SettingDef của component settings).
+	// Core The core section of system settings (each key is a SettingDef of the settings component).
 	Core SettingsCore `json:"core"`
 
-	// Policies Mục policies (do component iam đăng ký).
+	// Policies The policies section (registered by the iam component).
 	Policies             *SettingsPolicies         `json:"policies,omitempty"`
 	AdditionalProperties map[string]map[string]any `json:"-"`
 }
 
-// SettingsAudit core.audit: lưu giữ và chống sửa nhật ký audit.
+// SettingsAudit core.audit: retention and tamper protection of the audit log.
 type SettingsAudit struct {
-	// Forward Chuyển bản sao sự kiện sang SIEM
+	// Forward Forward a copy of events to the SIEM
 	Forward         bool `json:"forward"`
 	RetentionMonths int  `json:"retention_months"`
 	TamperEvidence  bool `json:"tamper_evidence"`
 }
 
-// SettingsAuditPatch Merge-patch của core.audit (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+// SettingsAuditPatch Merge-patch of core.audit (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 type SettingsAuditPatch struct {
-	// Forward Chuyển bản sao sự kiện sang SIEM
+	// Forward Forward a copy of events to the SIEM
 	Forward         *bool `json:"forward,omitempty"`
 	RetentionMonths *int  `json:"retention_months,omitempty"`
 	TamperEvidence  *bool `json:"tamper_evidence,omitempty"`
 }
 
-// SettingsBanner core.banner: biểu ngữ thông báo của quản trị (hiện trong Meta.banners khi enabled và có message.vi).
+// SettingsBanner core.banner: the administrator's announcement banner (shown in Meta.banners when enabled and message.vi is set).
 type SettingsBanner struct {
 	Enabled bool                `json:"enabled"`
 	Level   SettingsBannerLevel `json:"level"`
 
-	// Message Nội dung song ngữ của banner/bảo trì (tối đa 500 ký tự mỗi ngôn ngữ).
+	// Message Bilingual content of the banner/maintenance message (at most 500 characters per language).
 	Message SettingsMessage `json:"message"`
 }
 
 // SettingsBannerLevel defines model for SettingsBanner.Level.
 type SettingsBannerLevel string
 
-// SettingsBannerPatch Merge-patch của core.banner (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+// SettingsBannerPatch Merge-patch of core.banner (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 type SettingsBannerPatch struct {
 	Enabled *bool                     `json:"enabled,omitempty"`
 	Level   *SettingsBannerPatchLevel `json:"level,omitempty"`
 
-	// Message Merge-patch của SettingsMessage.
+	// Message Merge-patch of SettingsMessage.
 	Message *SettingsMessagePatch `json:"message,omitempty"`
 }
 
 // SettingsBannerPatchLevel defines model for SettingsBannerPatch.Level.
 type SettingsBannerPatchLevel string
 
-// SettingsBrand core.brand: tên ứng dụng, logo và màu chủ đạo hiển thị trên giao diện (có thể cập nhật qua System Settings).
+// SettingsBrand core.brand: application name, logo and primary color shown in the UI (can be updated in System Settings).
 type SettingsBrand struct {
 	Logo    string `json:"logo"`
 	Name    string `json:"name"`
 	Primary string `json:"primary"`
 }
 
-// SettingsBrandPatch Merge-patch của core.brand (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+// SettingsBrandPatch Merge-patch of core.brand (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 type SettingsBrandPatch struct {
 	Logo    *string `json:"logo,omitempty"`
 	Name    *string `json:"name,omitempty"`
 	Primary *string `json:"primary,omitempty"`
 }
 
-// SettingsCore Mục core của cài đặt hệ thống (mỗi khoá là một SettingDef của component settings).
+// SettingsCore The core section of system settings (each key is a SettingDef of the settings component).
 type SettingsCore struct {
-	// Audit core.audit: lưu giữ và chống sửa nhật ký audit.
+	// Audit core.audit: retention and tamper protection of the audit log.
 	Audit SettingsAudit `json:"audit"`
 
-	// Banner core.banner: biểu ngữ thông báo của quản trị (hiện trong Meta.banners khi enabled và có message.vi).
+	// Banner core.banner: the administrator's announcement banner (shown in Meta.banners when enabled and message.vi is set).
 	Banner SettingsBanner `json:"banner"`
 
-	// Brand core.brand: tên ứng dụng, logo và màu chủ đạo hiển thị trên giao diện (có thể cập nhật qua System Settings).
+	// Brand core.brand: application name, logo and primary color shown in the UI (can be updated in System Settings).
 	Brand SettingsBrand `json:"brand"`
 
-	// Maintenance core.maintenance: chế độ bảo trì (API ghi trả 503, super admin vẫn vào được).
+	// Maintenance core.maintenance: maintenance mode (write APIs return 503, super admins can still get in).
 	Maintenance SettingsMaintenance `json:"maintenance"`
 
-	// Mcp Cấu hình MCP của core; xác thực dùng personal API token Webkit.
+	// Mcp Core MCP configuration; authentication uses a Webkit personal API token.
 	Mcp SettingsMcp `json:"mcp"`
 
-	// PasswordPolicy core.password_policy: chính sách mật khẩu (SET-02; min_length < 12 hoặc tắt check_breached là nới, SET-03).
+	// PasswordPolicy core.password_policy: password policy (SET-02; min_length < 12 or turning off check_breached relaxes it, SET-03).
 	PasswordPolicy SettingsPasswordPolicy `json:"password_policy"`
 
-	// Privacy core.privacy: thông báo quyền riêng tư (PRIV-01).
+	// Privacy core.privacy: privacy notice (PRIV-01).
 	Privacy SettingsPrivacy `json:"privacy"`
 
-	// Session core.session: thời hạn phiên và bắt buộc MFA (SEC-05; giá trị ban đầu từ policies.* của webkit.yaml).
+	// Session core.session: session lifetimes and mandatory MFA (SEC-05; initial values from policies.* in webkit.yaml).
 	Session SettingsSession `json:"session"`
 
-	// Smtp core.smtp: máy chủ SMTP. Mật khẩu KHÔNG có trong cài đặt (SEC-06): chỉ đặt qua WEBKIT_SMTP_URL, không ghi được qua API (gửi password trả 422) và không bao giờ trả về; has_password cho biết biến môi trường có mật khẩu.
+	// Smtp core.smtp: SMTP server. The password is NOT part of the settings (SEC-06): it is set only through WEBKIT_SMTP_URL, cannot be written through the API (sending password returns 422) and is never returned; has_password tells whether the environment variable contains a password.
 	Smtp SettingsSmtp `json:"smtp"`
 }
 
-// SettingsCorePatch Merge-patch của mục core: chỉ gửi khoá cần đổi; null xoá giá trị đã lưu, khoá trở về mặc định.
+// SettingsCorePatch Merge-patch of the core section: send only the keys to change; null deletes the stored value and the key returns to its default.
 type SettingsCorePatch struct {
-	// Audit Merge-patch của core.audit (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+	// Audit Merge-patch of core.audit (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 	Audit *SettingsAuditPatch `json:"audit,omitempty"`
 
-	// Banner Merge-patch của core.banner (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+	// Banner Merge-patch of core.banner (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 	Banner *SettingsBannerPatch `json:"banner,omitempty"`
 
-	// Brand Merge-patch của core.brand (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+	// Brand Merge-patch of core.brand (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 	Brand *SettingsBrandPatch `json:"brand,omitempty"`
 
-	// Maintenance Merge-patch của core.maintenance (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+	// Maintenance Merge-patch of core.maintenance (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 	Maintenance *SettingsMaintenancePatch `json:"maintenance,omitempty"`
 
-	// Mcp Merge-patch của core.mcp.
+	// Mcp Merge-patch of core.mcp.
 	Mcp *SettingsMcpPatch `json:"mcp,omitempty"`
 
-	// PasswordPolicy Merge-patch của core.password_policy (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+	// PasswordPolicy Merge-patch of core.password_policy (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 	PasswordPolicy *SettingsPasswordPolicyPatch `json:"password_policy,omitempty"`
 
-	// Privacy Merge-patch của core.privacy (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+	// Privacy Merge-patch of core.privacy (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 	Privacy *SettingsPrivacyPatch `json:"privacy,omitempty"`
 
-	// Session Merge-patch của core.session (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+	// Session Merge-patch of core.session (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 	Session *SettingsSessionPatch `json:"session,omitempty"`
 
-	// Smtp Merge-patch của core.smtp (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+	// Smtp Merge-patch of core.smtp (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 	Smtp *SettingsSmtpPatch `json:"smtp,omitempty"`
 }
 
-// SettingsMaintenance core.maintenance: chế độ bảo trì (API ghi trả 503, super admin vẫn vào được).
+// SettingsMaintenance core.maintenance: maintenance mode (write APIs return 503, super admins can still get in).
 type SettingsMaintenance struct {
 	Enabled bool `json:"enabled"`
 
-	// Message Nội dung song ngữ của banner/bảo trì (tối đa 500 ký tự mỗi ngôn ngữ).
+	// Message Bilingual content of the banner/maintenance message (at most 500 characters per language).
 	Message SettingsMessage `json:"message"`
 }
 
-// SettingsMaintenancePatch Merge-patch của core.maintenance (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+// SettingsMaintenancePatch Merge-patch of core.maintenance (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 type SettingsMaintenancePatch struct {
 	Enabled *bool `json:"enabled,omitempty"`
 
-	// Message Merge-patch của SettingsMessage.
+	// Message Merge-patch of SettingsMessage.
 	Message *SettingsMessagePatch `json:"message,omitempty"`
 }
 
-// SettingsMcp Cấu hình MCP của core; xác thực dùng personal API token Webkit.
+// SettingsMcp Core MCP configuration; authentication uses a Webkit personal API token.
 type SettingsMcp struct {
-	// IsEnabled Cho phép client MCP kết nối tại /mcp
+	// IsEnabled Allow MCP clients to connect at /mcp
 	IsEnabled bool `json:"is_enabled"`
 }
 
-// SettingsMcpPatch Merge-patch của core.mcp.
+// SettingsMcpPatch Merge-patch of core.mcp.
 type SettingsMcpPatch struct {
 	IsEnabled *bool `json:"is_enabled,omitempty"`
 }
 
-// SettingsMessage Nội dung song ngữ của banner/bảo trì (tối đa 500 ký tự mỗi ngôn ngữ).
+// SettingsMessage Bilingual content of the banner/maintenance message (at most 500 characters per language).
 type SettingsMessage struct {
 	En string `json:"en"`
 	Vi string `json:"vi"`
 }
 
-// SettingsMessagePatch Merge-patch của SettingsMessage.
+// SettingsMessagePatch Merge-patch of SettingsMessage.
 type SettingsMessagePatch struct {
 	En *string `json:"en,omitempty"`
 	Vi *string `json:"vi,omitempty"`
 }
 
-// SettingsPasswordPolicy core.password_policy: chính sách mật khẩu (SET-02; min_length < 12 hoặc tắt check_breached là nới, SET-03).
+// SettingsPasswordPolicy core.password_policy: password policy (SET-02; min_length < 12 or turning off check_breached relaxes it, SET-03).
 type SettingsPasswordPolicy struct {
-	// CheckBreached Kiểm mật khẩu lộ lọt
+	// CheckBreached Check for breached passwords
 	CheckBreached bool `json:"check_breached"`
 
-	// MaxAgeDays Số ngày hết hạn mật khẩu (0 = không hết hạn)
+	// MaxAgeDays Password expiry in days (0 = never expires)
 	MaxAgeDays int `json:"max_age_days"`
 
-	// MinLength Độ dài mật khẩu tối thiểu
+	// MinLength Minimum password length
 	MinLength int `json:"min_length"`
 }
 
-// SettingsPasswordPolicyPatch Merge-patch của core.password_policy (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+// SettingsPasswordPolicyPatch Merge-patch of core.password_policy (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 type SettingsPasswordPolicyPatch struct {
-	// CheckBreached Kiểm mật khẩu lộ lọt
+	// CheckBreached Check for breached passwords
 	CheckBreached *bool `json:"check_breached,omitempty"`
 
-	// MaxAgeDays Số ngày hết hạn mật khẩu (0 = không hết hạn)
+	// MaxAgeDays Password expiry in days (0 = never expires)
 	MaxAgeDays *int `json:"max_age_days,omitempty"`
 
-	// MinLength Độ dài mật khẩu tối thiểu
+	// MinLength Minimum password length
 	MinLength *int `json:"min_length,omitempty"`
 }
 
-// SettingsPatch Merge-patch theo mục, ví dụ {"core": {"session": {"idle_timeout_seconds": 900}}}. Khoá của core và policies kiểm theo schema dưới đây; mục của module kiểm ở server theo JSON Schema của SettingDef (422 kèm pointer).
+// SettingsPatch Merge-patch by section, for example {"core": {"session": {"idle_timeout_seconds": 900}}}. Keys of core and policies are validated against the schema below; module sections are validated by the server against the SettingDef JSON Schema (422 with a pointer).
 type SettingsPatch struct {
-	// Core Merge-patch của mục core: chỉ gửi khoá cần đổi; null xoá giá trị đã lưu, khoá trở về mặc định.
+	// Core Merge-patch of the core section: send only the keys to change; null deletes the stored value and the key returns to its default.
 	Core *SettingsCorePatch `json:"core,omitempty"`
 
-	// Policies Merge-patch của mục policies; null xoá giá trị đã lưu, khoá trở về mặc định.
+	// Policies Merge-patch of the policies section; null deletes the stored value and the key returns to its default.
 	Policies             *SettingsPoliciesPatch    `json:"policies,omitempty"`
 	AdditionalProperties map[string]map[string]any `json:"-"`
 }
 
-// SettingsPolicies Mục policies (do component iam đăng ký).
+// SettingsPolicies The policies section (registered by the iam component).
 type SettingsPolicies struct {
-	// InactiveLockDays IAM-11; 0 là tắt (nới, SET-03)
+	// InactiveLockDays IAM-11; 0 is off (relaxed, SET-03)
 	InactiveLockDays int `json:"inactive_lock_days"`
 }
 
-// SettingsPoliciesPatch Merge-patch của mục policies; null xoá giá trị đã lưu, khoá trở về mặc định.
+// SettingsPoliciesPatch Merge-patch of the policies section; null deletes the stored value and the key returns to its default.
 type SettingsPoliciesPatch struct {
-	// InactiveLockDays IAM-11; 0 là tắt (nới, SET-03)
+	// InactiveLockDays IAM-11; 0 is off (relaxed, SET-03)
 	InactiveLockDays *int `json:"inactive_lock_days,omitempty"`
 }
 
-// SettingsPrivacy core.privacy: thông báo quyền riêng tư (PRIV-01).
+// SettingsPrivacy core.privacy: privacy notice (PRIV-01).
 type SettingsPrivacy struct {
 	NoticeEnabled bool `json:"notice_enabled"`
 }
 
-// SettingsPrivacyPatch Merge-patch của core.privacy (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+// SettingsPrivacyPatch Merge-patch of core.privacy (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 type SettingsPrivacyPatch struct {
 	NoticeEnabled *bool `json:"notice_enabled,omitempty"`
 }
 
-// SettingsSession core.session: thời hạn phiên và bắt buộc MFA (SEC-05; giá trị ban đầu từ policies.* của webkit.yaml).
+// SettingsSession core.session: session lifetimes and mandatory MFA (SEC-05; initial values from policies.* in webkit.yaml).
 type SettingsSession struct {
 	AbsoluteTimeoutSeconds int `json:"absolute_timeout_seconds"`
 	IdleTimeoutSeconds     int `json:"idle_timeout_seconds"`
 
-	// MfaRequired Tắt là nới mặc định bảo mật (SET-03)
+	// MfaRequired Turning it off relaxes the security default (SET-03)
 	MfaRequired bool `json:"mfa_required"`
 }
 
-// SettingsSessionPatch Merge-patch của core.session (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+// SettingsSessionPatch Merge-patch of core.session (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 type SettingsSessionPatch struct {
 	AbsoluteTimeoutSeconds *int `json:"absolute_timeout_seconds,omitempty"`
 	IdleTimeoutSeconds     *int `json:"idle_timeout_seconds,omitempty"`
 
-	// MfaRequired Tắt là nới mặc định bảo mật (SET-03)
+	// MfaRequired Turning it off relaxes the security default (SET-03)
 	MfaRequired *bool `json:"mfa_required,omitempty"`
 }
 
-// SettingsSmtp core.smtp: máy chủ SMTP. Mật khẩu KHÔNG có trong cài đặt (SEC-06): chỉ đặt qua WEBKIT_SMTP_URL, không ghi được qua API (gửi password trả 422) và không bao giờ trả về; has_password cho biết biến môi trường có mật khẩu.
+// SettingsSmtp core.smtp: SMTP server. The password is NOT part of the settings (SEC-06): it is set only through WEBKIT_SMTP_URL, cannot be written through the API (sending password returns 422) and is never returned; has_password tells whether the environment variable contains a password.
 type SettingsSmtp struct {
-	// From Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định
+	// From Sender address (address only, without a display name); empty = default
 	From SettingsSmtp_From `json:"from"`
 
-	// HasPassword WEBKIT_SMTP_URL có mật khẩu (chỉ đọc)
+	// HasPassword WEBKIT_SMTP_URL has a password (read-only)
 	HasPassword bool `json:"has_password"`
 
-	// Host Tên máy hoặc IPv4; rỗng = dùng WEBKIT_SMTP_URL
+	// Host Host name or IPv4; empty = use WEBKIT_SMTP_URL
 	Host string `json:"host"`
 	Port int    `json:"port"`
 
-	// TlsMode none chỉ được khi app.deploy_env=dev (SEC-18)
+	// TlsMode none is only allowed when app.deploy_env=dev (SEC-18)
 	TlsMode  SettingsSmtpTlsMode `json:"tls_mode"`
 	Username string              `json:"username"`
 }
@@ -3639,24 +3639,24 @@ type SettingsSmtpFrom0 = openapi_types.Email
 // SettingsSmtpFrom1 defines model for SettingsSmtp.From.1.
 type SettingsSmtpFrom1 = string
 
-// SettingsSmtp_From Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định
+// SettingsSmtp_From Sender address (address only, without a display name); empty = default
 type SettingsSmtp_From struct {
 	union json.RawMessage
 }
 
-// SettingsSmtpTlsMode none chỉ được khi app.deploy_env=dev (SEC-18)
+// SettingsSmtpTlsMode none is only allowed when app.deploy_env=dev (SEC-18)
 type SettingsSmtpTlsMode string
 
-// SettingsSmtpPatch Merge-patch của core.smtp (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+// SettingsSmtpPatch Merge-patch of core.smtp (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 type SettingsSmtpPatch struct {
-	// From Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định
+	// From Sender address (address only, without a display name); empty = default
 	From *SettingsSmtpPatch_From `json:"from,omitempty"`
 
-	// Host Tên máy hoặc IPv4; rỗng = dùng WEBKIT_SMTP_URL
+	// Host Host name or IPv4; empty = use WEBKIT_SMTP_URL
 	Host *string `json:"host,omitempty"`
 	Port *int    `json:"port,omitempty"`
 
-	// TlsMode none chỉ được khi app.deploy_env=dev (SEC-18)
+	// TlsMode none is only allowed when app.deploy_env=dev (SEC-18)
 	TlsMode  *SettingsSmtpPatchTlsMode `json:"tls_mode,omitempty"`
 	Username *string                   `json:"username,omitempty"`
 }
@@ -3667,12 +3667,12 @@ type SettingsSmtpPatchFrom0 = openapi_types.Email
 // SettingsSmtpPatchFrom1 defines model for SettingsSmtpPatch.From.1.
 type SettingsSmtpPatchFrom1 = string
 
-// SettingsSmtpPatch_From Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định
+// SettingsSmtpPatch_From Sender address (address only, without a display name); empty = default
 type SettingsSmtpPatch_From struct {
 	union json.RawMessage
 }
 
-// SettingsSmtpPatchTlsMode none chỉ được khi app.deploy_env=dev (SEC-18)
+// SettingsSmtpPatchTlsMode none is only allowed when app.deploy_env=dev (SEC-18)
 type SettingsSmtpPatchTlsMode string
 
 // SsoProvider defines model for SsoProvider.
@@ -4790,7 +4790,7 @@ type PublishPrivacyNoticeJSONBody struct {
 
 // PublishPrivacyNoticeParams defines parameters for PublishPrivacyNotice.
 type PublishPrivacyNoticeParams struct {
-	// IfMatch Không bắt buộc, server không kiểm; mỗi lần phát hành luôn tạo phiên bản kế tiếp
+	// IfMatch Optional and not checked by the server; every publish always creates the next version
 	IfMatch *string `json:"If-Match,omitempty"`
 }
 
@@ -4843,10 +4843,10 @@ type UpdateReportParams struct {
 
 // GetReportResultsParams defines parameters for GetReportResults.
 type GetReportResultsParams struct {
-	// RangeDays Tạm ghi đè khoảng thời gian (N ngày gần nhất UTC) khi chạy dashboard
+	// RangeDays Temporarily override the time range (last N days, UTC) when running a dashboard
 	RangeDays *int `form:"range_days,omitempty" json:"range_days,omitempty"`
 
-	// Filter Bộ lọc chung của dashboard, dạng <field>:<value>, lặp lại được; nhiều giá trị cùng field thành in. Áp cho nguồn có dataset khai filter đó, nguồn khác ghi vào ignored_filters. Field không nguồn nào hỗ trợ: 422.
+	// Filter Dashboard-wide filters in the form <field>:<value>, repeatable; several values for one field become in. Applied to sources whose dataset declares that filter; other sources list it in ignored_filters. A field no source supports: 422.
 	Filter *[]string `form:"filter,omitempty" json:"filter,omitempty"`
 }
 
@@ -4854,7 +4854,7 @@ type GetReportResultsParams struct {
 type PreviewReportJSONBody struct {
 	Definition ReportDefinition `json:"definition"`
 
-	// Filters Bộ lọc chung của dashboard, như tham số filter của GET /reports/{report_id}/results
+	// Filters Dashboard-wide filters, like the filter parameter of GET /reports/{report_id}/results
 	Filters *[]DashboardFilter `json:"filters,omitempty"`
 }
 
@@ -4889,7 +4889,7 @@ type CreateRoleBindingJSONBody struct {
 	// RoleId UUIDv7 string
 	RoleId Id `json:"role_id"`
 
-	// Scope Phạm vi khi gán vai trò; vắng nghĩa là toàn hệ thống
+	// Scope Scope of a role assignment; absent means system-wide
 	Scope *ScopeInput `json:"scope,omitempty"`
 
 	// SubjectId UUIDv7 string
@@ -4914,7 +4914,7 @@ type DeleteRoleBindingParams struct {
 
 // UpdateRoleBindingApplicationMergePatchPlusJSONBody defines body for UpdateRoleBinding for application/merge-patch+json ContentType.
 type UpdateRoleBindingApplicationMergePatchPlusJSONBody struct {
-	// ExpiresAt Không gửi là giữ nguyên hạn; null là bỏ hạn (vĩnh viễn); thời điểm là đặt hạn mới (phải ở tương lai)
+	// ExpiresAt Omit to keep the expiry; null removes it (permanent); a timestamp sets a new expiry (must be in the future)
 	ExpiresAt *Timestamp `json:"expires_at"`
 }
 
@@ -4979,10 +4979,10 @@ type UpdateRoleApplicationMergePatchPlusJSONBody struct {
 
 // UpdateRoleParams defines parameters for UpdateRole.
 type UpdateRoleParams struct {
-	// DryRun true để chỉ xem trước người bị ảnh hưởng, chưa ghi gì (không cần If-Match)
+	// DryRun true to only preview the affected users without writing anything (If-Match not needed)
 	DryRun *bool `form:"dry_run,omitempty" json:"dry_run,omitempty"`
 
-	// IfMatch ETag hiện tại của vai trò; bắt buộc trừ khi dry_run=true
+	// IfMatch Current ETag of the role; required unless dry_run=true
 	IfMatch *string `json:"If-Match,omitempty"`
 }
 
@@ -5064,7 +5064,7 @@ type GlobalSearchParams struct {
 	Q         string     `form:"q" json:"q"`
 	Types     *string    `form:"types,omitempty" json:"types,omitempty"`
 
-	// Scope Phạm vi dạng <module>.<type>:<id>. Chỉ trả kết quả nằm trong phạm vi đó và các phạm vi con, vẫn lọc theo quyền người gọi; nhà cung cấp không hỗ trợ phạm vi (user, nhóm lõi) bị bỏ qua. global hoặc vắng = không giới hạn.
+	// Scope Scope in the form <module>.<type>:<id>. Only returns results within that scope and its child scopes, still filtered by the caller's permissions; providers that do not support scopes (core users and groups) are skipped. global or absent = no limit.
 	Scope *string `form:"scope,omitempty" json:"scope,omitempty"`
 }
 

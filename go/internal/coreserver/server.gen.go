@@ -2156,7 +2156,7 @@ type Brand struct {
 // ChartType defines model for ChartType.
 type ChartType string
 
-// DashboardFilter Bộ lọc chung của dashboard. Áp cho mọi nguồn có dataset khai filter cùng tên (eq khi một giá trị, in khi nhiều); nguồn khác chạy như cũ và ghi field vào ignored_filters.
+// DashboardFilter Dashboard-wide filters. Applied to every source whose dataset declares a filter of the same name (eq for one value, in for several); other sources run unchanged and list the field in ignored_filters.
 type DashboardFilter struct {
 	Field  string   `json:"field"`
 	Values []string `json:"values"`
@@ -2171,26 +2171,26 @@ type Dataset struct {
 		Name  string           `json:"name"`
 		Type  DatasetFieldType `json:"type"`
 
-		// ValueLabels Nhãn hiển thị (vi/en) của từng giá trị trong values; giá trị không có nhãn thì hiện nguyên văn
+		// ValueLabels Display labels (vi/en) for each value in values; a value without a label is shown as is
 		ValueLabels *map[string]I18n `json:"value_labels,omitempty"`
 		Values      *[]string        `json:"values,omitempty"`
 	} `json:"dimensions"`
 
-	// DrillDown Trang trong ứng dụng liệt kê bản ghi gốc của một dòng kết quả. Giao diện mở path với query, đặt từng params[].param bằng giá trị của chiều params[].dimension ở dòng đó; dataset có khoảng thời gian thì from_param / to_param nhận khoảng truy vấn (YYYY-MM-DD, UTC). Dòng chỉ bấm được khi mọi chiều và bộ lọc của truy vấn đều có trong params.
+	// DrillDown An in-app page listing the underlying records of a result row. The UI opens path with query, setting each params[].param to the value of dimension params[].dimension in that row; for datasets with a time range, from_param / to_param receive the queried range (YYYY-MM-DD, UTC). A row is clickable only when every dimension and filter of the query is in params.
 	DrillDown *DatasetDrillDown `json:"drill_down,omitempty"`
 	Filters   []struct {
 		Label I18n   `json:"label"`
 		Name  string `json:"name"`
 
-		// Ops Mặc định eq, ne, in
+		// Ops Default eq, ne, in
 		Ops  *[]DatasetFiltersOps `json:"ops,omitempty"`
 		Type DatasetFieldType     `json:"type"`
 
-		// Values Tập giá trị cho phép (enum)
+		// Values Set of allowed values (enum)
 		Values *[]string `json:"values,omitempty"`
 	} `json:"filters"`
 
-	// Id <module>.<name> (dataset lõi là core.*)
+	// Id <module>.<name> (core datasets are core.*)
 	Id       string `json:"id"`
 	IsScoped bool   `json:"is_scoped"`
 	MaxDays  *int   `json:"max_days,omitempty"`
@@ -2202,10 +2202,10 @@ type Dataset struct {
 		Type        DatasetMetricsType        `json:"type"`
 	} `json:"metrics"`
 
-	// Module Module cung cấp (core cho dataset lõi)
+	// Module Providing module (core for core datasets)
 	Module string `json:"module"`
 
-	// Permissions Mọi quyền đều cần; is_scoped=true thì giữ quyền ở một phạm vi bất kỳ là đủ (dữ liệu bị thu hẹp theo phạm vi)
+	// Permissions All permissions are required; with is_scoped=true holding the permission at any scope is enough (data is narrowed to the scopes)
 	Permissions        []string `json:"permissions"`
 	RowLevelPermission *string  `json:"row_level_permission,omitempty"`
 	TimeDimension      *string  `json:"time_dimension,omitempty"`
@@ -2222,7 +2222,7 @@ type DatasetMetricsAggregation string
 // DatasetMetricsType defines model for Dataset.Metrics.Type.
 type DatasetMetricsType string
 
-// DatasetDrillDown Trang trong ứng dụng liệt kê bản ghi gốc của một dòng kết quả. Giao diện mở path với query, đặt từng params[].param bằng giá trị của chiều params[].dimension ở dòng đó; dataset có khoảng thời gian thì from_param / to_param nhận khoảng truy vấn (YYYY-MM-DD, UTC). Dòng chỉ bấm được khi mọi chiều và bộ lọc của truy vấn đều có trong params.
+// DatasetDrillDown An in-app page listing the underlying records of a result row. The UI opens path with query, setting each params[].param to the value of dimension params[].dimension in that row; for datasets with a time range, from_param / to_param receive the queried range (YYYY-MM-DD, UTC). A row is clickable only when every dimension and filter of the query is in params.
 type DatasetDrillDown struct {
 	FromParam *string `json:"from_param,omitempty"`
 	Params    []struct {
@@ -2230,10 +2230,10 @@ type DatasetDrillDown struct {
 		Param     string `json:"param"`
 	} `json:"params"`
 
-	// Path Đường dẫn trong ứng dụng, ví dụ /admin/iam
+	// Path In-app path, for example /admin/iam
 	Path string `json:"path"`
 
-	// Query Tham số cố định, ví dụ tab
+	// Query Fixed parameters, for example tab
 	Query   *map[string]string `json:"query,omitempty"`
 	ToParam *string            `json:"to_param,omitempty"`
 }
@@ -2243,7 +2243,7 @@ type DatasetFieldType string
 
 // DatasetQuery defines model for DatasetQuery.
 type DatasetQuery struct {
-	// EndAt Không gồm (mặc định đầu ngày UTC mai)
+	// EndAt Exclusive (defaults to the start of tomorrow, UTC)
 	EndAt   *time.Time `json:"end_at,omitempty"`
 	Filters *[]struct {
 		Field  string                 `json:"field"`
@@ -2252,20 +2252,20 @@ type DatasetQuery struct {
 	} `json:"filters,omitempty"`
 	GroupBy *[]string `json:"group_by,omitempty"`
 
-	// IsRowLevel Chỉ với dataset có row_level_permission và người gọi giữ quyền đó toàn hệ thống
+	// IsRowLevel Only for datasets with row_level_permission when the caller holds that permission system-wide
 	IsRowLevel *bool `json:"is_row_level,omitempty"`
 
-	// Limit 0 hoặc vắng = max_rows của dataset
+	// Limit 0 or absent = the dataset's max_rows
 	Limit *int `json:"limit,omitempty"`
 
-	// Metrics Rỗng = mọi chỉ số
+	// Metrics Empty = all metrics
 	Metrics *[]string `json:"metrics,omitempty"`
 	OrderBy *[]struct {
 		Field  string `json:"field"`
 		IsDesc *bool  `json:"is_desc,omitempty"`
 	} `json:"order_by,omitempty"`
 
-	// StartAt Gồm (mặc định end_at trừ default_days ngày)
+	// StartAt Inclusive (defaults to end_at minus default_days days)
 	StartAt *time.Time `json:"start_at,omitempty"`
 }
 
@@ -2283,7 +2283,7 @@ type DatasetResult struct {
 	EndAt       *time.Time `json:"end_at,omitempty"`
 	IsTruncated bool       `json:"is_truncated"`
 
-	// Rows Mỗi dòng một giá trị cho mỗi cột (chuỗi, số, boolean hoặc null), theo thứ tự columns
+	// Rows One value per column in each row (string, number, boolean or null), in the order of columns
 	Rows    [][]*any   `json:"rows"`
 	StartAt *time.Time `json:"start_at,omitempty"`
 }
@@ -2347,7 +2347,7 @@ type Group struct {
 	MemberCount int    `json:"member_count"`
 	Name        string `json:"name"`
 
-	// Source Nguồn tạo nhóm (manual = admin tạo, scim = IdP tạo qua SCIM, idp dành cho đồng bộ IdP)
+	// Source How the group was created (manual = created by an admin, scim = created by the IdP through SCIM, idp is reserved for IdP sync)
 	Source GroupSource `json:"source"`
 
 	// UpdatedAt RFC 3339 UTC with a Z suffix
@@ -2357,7 +2357,7 @@ type Group struct {
 	Version *int64 `json:"version,omitempty"`
 }
 
-// GroupSource Nguồn tạo nhóm (manual = admin tạo, scim = IdP tạo qua SCIM, idp dành cho đồng bộ IdP)
+// GroupSource How the group was created (manual = created by an admin, scim = created by the IdP through SCIM, idp is reserved for IdP sync)
 type GroupSource string
 
 // GroupMember defines model for GroupMember.
@@ -2478,7 +2478,7 @@ type ImportRow struct {
 // ImportRowStatus defines model for ImportRow.Status.
 type ImportRowStatus string
 
-// IntegrationPolicy Chính sách của một integration profile (A4), dạng chuẩn hoá: host chính xác và port, allow_private chỉ trong allowed_cidrs, allow_http (mặc định chỉ HTTPS), credential do transport tự thêm (secret_ref là tên biến môi trường, không bao giờ là giá trị), timeout_ms, max_response_mb.
+// IntegrationPolicy Policy of an integration profile (A4), in normalized form: exact host and port, allow_private only within allowed_cidrs, allow_http (HTTPS only by default), credential added by the transport itself (secret_ref is an environment variable name, never the value), timeout_ms, max_response_mb.
 type IntegrationPolicy struct {
 	AllowHttp    bool     `json:"allow_http"`
 	AllowPrivate bool     `json:"allow_private"`
@@ -2500,7 +2500,7 @@ type IntegrationPolicy struct {
 // IntegrationPolicyAuthType defines model for IntegrationPolicy.Auth.Type.
 type IntegrationPolicyAuthType string
 
-// IntegrationPolicyChange Một khác biệt giữa chính sách đã duyệt và cấu hình hiện tại; widen chờ duyệt, narrow áp dụng ngay
+// IntegrationPolicyChange One difference between the approved policy and the current configuration; widen waits for approval, narrow applies immediately
 type IntegrationPolicyChange struct {
 	Field IntegrationPolicyChangeField `json:"field"`
 	Kind  IntegrationPolicyChangeKind  `json:"kind"`
@@ -2513,7 +2513,7 @@ type IntegrationPolicyChangeField string
 // IntegrationPolicyChangeKind defines model for IntegrationPolicyChange.Kind.
 type IntegrationPolicyChangeKind string
 
-// IntegrationPolicyStatus Trạng thái duyệt của một integration profile (GET /integration-policies)
+// IntegrationPolicyStatus Approval state of an integration profile (GET /integration-policies)
 type IntegrationPolicyStatus struct {
 	ApprovedAt         *time.Time                `json:"approved_at"`
 	ApprovedBy         *openapi_types.UUID       `json:"approved_by"`
@@ -2521,17 +2521,17 @@ type IntegrationPolicyStatus struct {
 	ApprovedPolicyHash string                    `json:"approved_policy_hash"`
 	Changes            []IntegrationPolicyChange `json:"changes"`
 
-	// EffectivePolicy Chính sách plugin đang dùng (giao của đã duyệt và hiện tại); null khi chưa dùng được
+	// EffectivePolicy Policy the plugin is using (intersection of approved and current); null when it cannot be used yet
 	EffectivePolicy *IntegrationPolicy `json:"effective_policy"`
 	Id              string             `json:"id"`
 	IsConfigured    bool               `json:"is_configured"`
 
-	// Policy Cấu hình hiện tại (null khi profile không còn trong webkit.yaml)
+	// Policy Current configuration (null when the profile is no longer in webkit.yaml)
 	Policy     *IntegrationPolicy            `json:"policy"`
 	PolicyHash string                        `json:"policy_hash"`
 	Status     IntegrationPolicyStatusStatus `json:"status"`
 
-	// UsedBy Plugin biên dịch trong bản build khai integration này
+	// UsedBy Plugins compiled into the build that declare this integration
 	UsedBy []string `json:"used_by"`
 }
 
@@ -2559,7 +2559,7 @@ type Job struct {
 	MaxAttempts   *int   `json:"max_attempts,omitempty"`
 	Module        string `json:"module"`
 
-	// Payload Tham số job (đã che trường nhạy cảm)
+	// Payload Job parameters (sensitive fields redacted)
 	Payload  any `json:"payload,omitempty"`
 	Progress struct {
 		Processed int `json:"processed"`
@@ -2656,7 +2656,7 @@ type MeStatus string
 
 // Meta defines model for Meta.
 type Meta struct {
-	// Banners Biểu ngữ toàn cục (spec mục 8.4 và 5): chế độ bảo trì (core.maintenance, mọi người dùng thấy) và cảnh báo mặc định bảo mật bị nới (core.session/core.password_policy; chỉ trả cho người có system:manage), kèm biểu ngữ thông báo tuỳ ý của quản trị (core.banner).
+	// Banners Global banners (spec sections 8.4 and 5): maintenance mode (core.maintenance, seen by everyone) and warnings that security defaults are relaxed (core.session/core.password_policy; only returned to users with system:manage), plus an optional custom announcement banner from administrators (core.banner).
 	Banners *MetaBanners `json:"banners,omitempty"`
 	Brand   *Brand       `json:"brand,omitempty"`
 
@@ -2665,7 +2665,7 @@ type Meta struct {
 	Commit    string    `json:"commit"`
 	DeployEnv string    `json:"deploy_env"`
 
-	// EnabledPlugins Id các plugin đang bật (state enabled). UI chỉ kích hoạt route, nav, slot của các plugin này.
+	// EnabledPlugins Ids of the enabled plugins (state enabled). The UI only activates routes, nav and slots of these plugins.
 	EnabledPlugins []string        `json:"enabled_plugins"`
 	ExportKinds    []MetaKind      `json:"export_kinds"`
 	Features       map[string]bool `json:"features"`
@@ -2678,7 +2678,7 @@ type Meta struct {
 // MetaLocales defines model for Meta.Locales.
 type MetaLocales string
 
-// MetaBanners Biểu ngữ toàn cục (spec mục 8.4 và 5): chế độ bảo trì (core.maintenance, mọi người dùng thấy) và cảnh báo mặc định bảo mật bị nới (core.session/core.password_policy; chỉ trả cho người có system:manage), kèm biểu ngữ thông báo tuỳ ý của quản trị (core.banner).
+// MetaBanners Global banners (spec sections 8.4 and 5): maintenance mode (core.maintenance, seen by everyone) and warnings that security defaults are relaxed (core.session/core.password_policy; only returned to users with system:manage), plus an optional custom announcement banner from administrators (core.banner).
 type MetaBanners struct {
 	IsMaintenance      *bool `json:"is_maintenance,omitempty"`
 	IsRelaxedSecurity  *bool `json:"is_relaxed_security,omitempty"`
@@ -2766,11 +2766,11 @@ type Permission struct {
 	Description  I18n   `json:"description"`
 	IsGlobalOnly bool   `json:"is_global_only"`
 
-	// IsPluginDisabled true khi plugin sở hữu đang không bật; quyền vẫn nằm trong vai trò
+	// IsPluginDisabled true when the owning plugin is not enabled; the permission stays in roles
 	IsPluginDisabled *bool  `json:"is_plugin_disabled,omitempty"`
 	Module           string `json:"module"`
 
-	// Plugin Id plugin sở hữu quyền (chỉ có với quyền của plugin)
+	// Plugin Id of the plugin that owns the permission (only for plugin permissions)
 	Plugin *string `json:"plugin,omitempty"`
 }
 
@@ -2808,33 +2808,33 @@ type PermissionSource_Via struct {
 	AdditionalProperties map[string]any          `json:"-"`
 }
 
-// Plugin Plugin biên dịch trong bản build (hoặc còn trong DB, state missing). version là phiên bản dòng (ETag "v<version>", dùng cho If-Match); plugin_version là semver của manifest (docs/plans/plugin-contract.md §6).
+// Plugin A plugin compiled into the build (or still in the database, state missing). version is the row version (ETag "v<version>", used for If-Match); plugin_version is the manifest semver (docs/plans/plugin-contract.md §6).
 type Plugin struct {
-	// ApprovalMode R1: git (duyệt qua deploy, plugins.capabilities.json + CODEOWNERS) hoặc ui (super admin duyệt)
+	// ApprovalMode R1: git (approved through deployment, plugins.capabilities.json + CODEOWNERS) or ui (approved by a super admin)
 	ApprovalMode             PluginApprovalMode  `json:"approval_mode"`
 	ApprovedCapabilities     *PluginCapabilities `json:"approved_capabilities"`
 	ApprovedCapabilitiesHash string              `json:"approved_capabilities_hash"`
 
-	// Capabilities Năng lực plugin khai trong plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), dạng chuẩn hoá (danh sách đã sắp xếp); tên khoá theo plugin.yaml
+	// Capabilities Capabilities a plugin declares in plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), in normalized form (sorted lists); key names follow plugin.yaml
 	Capabilities     PluginCapabilities `json:"capabilities"`
 	CapabilitiesHash string             `json:"capabilities_hash"`
 	Description      map[string]string  `json:"description"`
 	Id               string             `json:"id"`
 
-	// IsCritical critical của manifest (lỗi lúc khởi động làm dừng server)
+	// IsCritical critical from the manifest (a startup error stops the server)
 	IsCritical       bool `json:"is_critical"`
 	IsDefaultEnabled bool `json:"is_default_enabled"`
 
-	// IsDisableable can_disable của manifest
+	// IsDisableable can_disable from the manifest
 	IsDisableable bool `json:"is_disableable"`
 
-	// IsEnabled Ý định của quản trị viên; state vẫn có thể là failed, tripped hoặc pending_approval
+	// IsEnabled The administrator's intent; state can still be failed, tripped or pending_approval
 	IsEnabled bool `json:"is_enabled"`
 
-	// IsSecurityRelevant security_relevant của manifest (tắt plugin sinh cảnh báo bảo mật)
+	// IsSecurityRelevant security_relevant from the manifest (disabling the plugin raises a security alert)
 	IsSecurityRelevant bool `json:"is_security_relevant"`
 
-	// Isolation R1: mức cách ly (trusted: role và pool của lõi; isolated: role riêng; remote: ngoài process)
+	// Isolation R1: isolation level (trusted: the core's role and pool; isolated: own role; remote: out of process)
 	Isolation PluginIsolation `json:"isolation"`
 	Jobs      []struct {
 		Kind     string `json:"kind"`
@@ -2857,7 +2857,7 @@ type Plugin struct {
 	} `json:"permissions"`
 	PluginVersion string `json:"plugin_version"`
 
-	// RequiredBy Các plugin trong bản build khai requires plugin này
+	// RequiredBy Plugins in the build that declare requires on this plugin
 	RequiredBy []string `json:"required_by"`
 	Requires   []string `json:"requires"`
 	Routes     []struct {
@@ -2868,7 +2868,7 @@ type Plugin struct {
 		Permissions     []string `json:"permissions"`
 	} `json:"routes"`
 
-	// SettingsSchema JSON Schema (object) dựng từ SettingDef của plugin để UI sinh form; trường bí mật đánh x-secret/writeOnly
+	// SettingsSchema JSON Schema (object) built from the plugin's SettingDef for the UI to generate a form; secret fields are marked x-secret/writeOnly
 	SettingsSchema *map[string]any    `json:"settings_schema"`
 	State          PluginState        `json:"state"`
 	StateReason    *PluginStateReason `json:"state_reason,omitempty"`
@@ -2877,11 +2877,11 @@ type Plugin struct {
 		Name  string `json:"name"`
 	} `json:"subscriptions"`
 
-	// Tier R1: hạng tài nguyên, quyết định giới hạn mặc định
+	// Tier R1: resource tier, which sets the default limits
 	Tier      PluginTier `json:"tier"`
 	TrippedAt *time.Time `json:"tripped_at"`
 
-	// TrippedUntil Thời điểm plugin bị ngắt (state tripped) tự quay lại phục vụ; null khi không tự phục hồi (state_reason breaker_exhausted, hoặc plugins.breaker.auto_recover=false) hoặc khi plugin không bị ngắt.
+	// TrippedUntil When a tripped plugin (state tripped) goes back to serving on its own; null when it does not recover automatically (state_reason breaker_exhausted, or plugins.breaker.auto_recover=false) or when the plugin is not tripped.
 	TrippedUntil *time.Time `json:"tripped_until"`
 
 	// UpdatedAt RFC 3339 UTC with a Z suffix
@@ -2895,10 +2895,10 @@ type Plugin struct {
 	} `json:"violations,omitempty"`
 }
 
-// PluginApprovalMode R1: git (duyệt qua deploy, plugins.capabilities.json + CODEOWNERS) hoặc ui (super admin duyệt)
+// PluginApprovalMode R1: git (approved through deployment, plugins.capabilities.json + CODEOWNERS) or ui (approved by a super admin)
 type PluginApprovalMode string
 
-// PluginIsolation R1: mức cách ly (trusted: role và pool của lõi; isolated: role riêng; remote: ngoài process)
+// PluginIsolation R1: isolation level (trusted: the core's role and pool; isolated: own role; remote: out of process)
 type PluginIsolation string
 
 // PluginLimitsTier defines model for Plugin.Limits.Tier.
@@ -2910,22 +2910,22 @@ type PluginState string
 // PluginStateReason defines model for Plugin.StateReason.
 type PluginStateReason string
 
-// PluginTier R1: hạng tài nguyên, quyết định giới hạn mặc định
+// PluginTier R1: resource tier, which sets the default limits
 type PluginTier string
 
-// PluginCapabilities Năng lực plugin khai trong plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), dạng chuẩn hoá (danh sách đã sắp xếp); tên khoá theo plugin.yaml
+// PluginCapabilities Capabilities a plugin declares in plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), in normalized form (sorted lists); key names follow plugin.yaml
 type PluginCapabilities struct {
 	AuditActions []string `json:"audit_actions"`
 	CoreRead     []string `json:"core_read"`
 
-	// CoreReferences R1: khoá ngoại tới core.users(id) / core.groups(id); chỉ có khi khai
+	// CoreReferences R1: foreign keys to core.users(id) / core.groups(id); present only when declared
 	CoreReferences *[]PluginCapabilitiesCoreReferences `json:"core_references,omitempty"`
 	CsvExports     []string                            `json:"csv_exports"`
 
-	// Datasets R2: các dataset ("<id>.<name>") mà plugin cung cấp cho hệ thống báo cáo; chỉ có khi khai
+	// Datasets R2: datasets ("<id>.<name>") the plugin provides to the reporting system; present only when declared
 	Datasets *[]string `json:"datasets,omitempty"`
 
-	// DatasetsRead R2: các dataset (exact, "<module>.*" hoặc "*") mà plugin được truy vấn thay mặt người gọi; chỉ có khi khai
+	// DatasetsRead R2: datasets (exact, "<module>.*" or "*") the plugin may query on behalf of the caller; present only when declared
 	DatasetsRead *[]string `json:"datasets_read,omitempty"`
 	Egress       []struct {
 		Host  string `json:"host"`
@@ -2934,26 +2934,26 @@ type PluginCapabilities struct {
 	EventsPublish   []string `json:"events_publish"`
 	EventsSubscribe []string `json:"events_subscribe"`
 
-	// Exports R1: đối tượng trong schema <id>_api mà plugin khác đọc được bằng plugin_read; chỉ có khi khai
+	// Exports R1: objects in the <id>_api schema that other plugins can read through plugin_read; present only when declared
 	Exports *[]string `json:"exports,omitempty"`
 
 	// HumanTx Experimental CH05: allows sensitive writes to bind a live cookie-session user to the plugin transaction; only when declared
 	HumanTx *bool `json:"human_tx,omitempty"`
 
-	// Integrations A4: id các integration profile (webkit.yaml plugins.integrations.<id>) plugin gọi qua Deps.Integrations; chính sách của từng profile được duyệt riêng (GET /integration-policies); chỉ có khi khai
+	// Integrations A4: ids of integration profiles (webkit.yaml plugins.integrations.<id>) the plugin calls through Deps.Integrations; each profile's policy is approved separately (GET /integration-policies); present only when declared
 	Integrations *[]string `json:"integrations,omitempty"`
 	Jobs         []string  `json:"jobs"`
 
 	// MachineTx Verify a dedicated machine credential in the plugin transaction
 	MachineTx *bool `json:"machine_tx,omitempty"`
 
-	// McpTools MCP: các tool read-only được plugin đóng góp và phải được duyệt capabilities; chỉ có khi khai
+	// McpTools MCP: read-only tools contributed by the plugin, subject to capability approval; present only when declared
 	McpTools     *[]string `json:"mcp_tools,omitempty"`
 	Notify       bool      `json:"notify"`
 	Permissions  []string  `json:"permissions"`
 	PersonalData bool      `json:"personal_data"`
 
-	// PluginRead R1: "<plugin>.<object>" đọc được (SELECT trên <plugin>_api.<object>); chỉ có khi khai
+	// PluginRead R1: "<plugin>.<object>" readable (SELECT on <plugin>_api.<object>); present only when declared
 	PluginRead   *[]string `json:"plugin_read,omitempty"`
 	PublicRoutes []struct {
 		Method string `json:"method"`
@@ -2968,7 +2968,7 @@ type PluginCapabilities struct {
 	Settings     []string `json:"settings"`
 	Slots        []string `json:"slots"`
 
-	// Storage R3: hạn mức Deps.Storage của plugin (MB, kẹp bởi trần của lõi); chỉ có khi khai
+	// Storage R3: the plugin's Deps.Storage quota (MB, clamped by the core maximum); present only when declared
 	Storage *struct {
 		MaxObjectMb int64 `json:"max_object_mb"`
 		MaxObjects  int64 `json:"max_objects"`
@@ -2981,7 +2981,7 @@ type PluginCapabilitiesCoreReferences string
 
 // PluginSettings defines model for PluginSettings.
 type PluginSettings struct {
-	// Values Giá trị hiệu lực theo khoá (bỏ tiền tố "<plugin_id>."), không gồm trường bí mật
+	// Values Effective values by key (without the "<plugin_id>." prefix), secret fields excluded
 	Values  map[string]any `json:"values"`
 	Version int64          `json:"version"`
 }
@@ -3080,7 +3080,7 @@ type ReportCreate struct {
 type ReportDefinition struct {
 	Chart ChartType `json:"chart"`
 
-	// RangeDays Nếu có, thay khoảng thời gian của mọi nguồn có time_dimension bằng range_days ngày gần nhất (UTC) lúc chạy
+	// RangeDays If set, replaces the time range of every source with a time_dimension with the last range_days days (UTC) at run time
 	RangeDays *int           `json:"range_days,omitempty"`
 	Sources   []ReportSource `json:"sources"`
 }
@@ -3100,7 +3100,7 @@ type ReportSource struct {
 	ColumnWidths *map[string]int `json:"column_widths,omitempty"`
 	DatasetId    string          `json:"dataset_id"`
 
-	// HasPreviousPeriod Chạy thêm truy vấn trên khoảng thời gian liền trước, cùng độ dài, để so sánh (chỉ dataset có time_dimension; dataset khác trả 422)
+	// HasPreviousPeriod Also run the query over the preceding period of the same length for comparison (only datasets with a time_dimension; others return 422)
 	HasPreviousPeriod *bool         `json:"has_previous_period,omitempty"`
 	Layout            *WidgetLayout `json:"layout,omitempty"`
 	Query             DatasetQuery  `json:"query"`
@@ -3116,7 +3116,7 @@ type ReportSourceResult struct {
 	} `json:"columns,omitempty"`
 	DatasetId string `json:"dataset_id"`
 
-	// EndAt Cuối khoảng thời gian (không bao gồm)
+	// EndAt End of the time range (exclusive)
 	EndAt *time.Time `json:"end_at,omitempty"`
 	Error *struct {
 		Code               ReportSourceResultErrorCode `json:"code"`
@@ -3124,11 +3124,11 @@ type ReportSourceResult struct {
 		RequiredPermission *string                     `json:"required_permission,omitempty"`
 	} `json:"error,omitempty"`
 
-	// IgnoredFilters Các bộ lọc chung của dashboard mà dataset của nguồn này không hỗ trợ (không áp dụng)
+	// IgnoredFilters Dashboard-wide filters that this source's dataset does not support (not applied)
 	IgnoredFilters *[]string `json:"ignored_filters,omitempty"`
 	IsTruncated    *bool     `json:"is_truncated,omitempty"`
 
-	// Previous Cùng truy vấn trên khoảng liền trước (khi nguồn bật has_previous_period); vắng khi truy vấn đó lỗi
+	// Previous The same query over the preceding period (when the source enables has_previous_period); absent when that query fails
 	Previous *struct {
 		Columns []struct {
 			Name string                                `json:"name"`
@@ -3142,7 +3142,7 @@ type ReportSourceResult struct {
 	} `json:"previous,omitempty"`
 	Rows *[][]*any `json:"rows,omitempty"`
 
-	// StartAt Đầu khoảng thời gian của kết quả (dataset có time_dimension)
+	// StartAt Start of the result's time range (datasets with a time_dimension)
 	StartAt *time.Time `json:"start_at,omitempty"`
 	Title   *I18n      `json:"title,omitempty"`
 }
@@ -3158,7 +3158,7 @@ type ReportSourceResultPreviousColumnsRole string
 
 // Role defines model for Role.
 type Role struct {
-	// Code Mã ổn định của vai trò hệ thống (rỗng với vai trò tuỳ chỉnh)
+	// Code Stable code of a system role (empty for custom roles)
 	Code *string `json:"code,omitempty"`
 
 	// CreatedAt RFC 3339 UTC with a Z suffix
@@ -3174,7 +3174,7 @@ type Role struct {
 	// UpdatedAt RFC 3339 UTC with a Z suffix
 	UpdatedAt *Timestamp `json:"updated_at,omitempty"`
 
-	// Version Phiên bản cho If-Match
+	// Version Version for If-Match
 	Version *int64 `json:"version,omitempty"`
 }
 
@@ -3199,18 +3199,18 @@ type RoleBinding struct {
 	// SubjectId UUIDv7 string
 	SubjectId Id `json:"subject_id"`
 
-	// SubjectName Tên hiển thị của chủ thể; vắng mặt khi chủ thể không còn tồn tại
+	// SubjectName Display name of the subject; absent when the subject no longer exists
 	SubjectName *string                `json:"subject_name,omitempty"`
 	SubjectType RoleBindingSubjectType `json:"subject_type"`
 
-	// Version Phiên bản cho If-Match của PATCH/DELETE (mỗi phần tử danh sách đều có)
+	// Version Version for the If-Match of PATCH/DELETE (present on every list item)
 	Version int64 `json:"version"`
 }
 
 // RoleBindingSubjectType defines model for RoleBinding.SubjectType.
 type RoleBindingSubjectType string
 
-// RoleDryRun Kết quả xem trước khi gửi dry_run (chưa ghi gì)
+// RoleDryRun Preview result when sending dry_run (nothing is written)
 type RoleDryRun struct {
 	AddedPermissions      []string `json:"added_permissions"`
 	AffectedBindingsCount int      `json:"affected_bindings_count"`
@@ -3261,7 +3261,7 @@ type ScimToken struct {
 	Prefix     string     `json:"prefix"`
 }
 
-// ScopeInput Phạm vi khi gán vai trò; vắng nghĩa là toàn hệ thống
+// ScopeInput Scope of a role assignment; absent means system-wide
 type ScopeInput struct {
 	// Id UUIDv7 string
 	Id     Id     `json:"id"`
@@ -3300,7 +3300,7 @@ type ServiceAccount struct {
 	Id   Id     `json:"id"`
 	Name string `json:"name"`
 
-	// OwnerName Tên hiển thị của chủ sở hữu
+	// OwnerName Display name of the owner
 	OwnerName *string `json:"owner_name,omitempty"`
 
 	// OwnerUserId UUIDv7 string
@@ -3373,9 +3373,9 @@ type SessionItem struct {
 	UserAgent  string    `json:"user_agent"`
 }
 
-// Settings Cài đặt hiệu lực theo mục (`core`, từng module; mỗi mục là các khoá cài đặt), cảnh báo khi mặc định bảo mật bị nới (SET-03) và version (cũng là ETag).
+// Settings Effective settings by section (`core`, each module; each section holds setting keys), warnings when security defaults are relaxed (SET-03) and version (also the ETag).
 type Settings struct {
-	// Sections core và policies có schema cố định; mỗi module thêm một mục theo tên của nó (giá trị theo JSON Schema của SettingDef do module khai báo).
+	// Sections core and policies have a fixed schema; each module adds a section under its name (values follow the JSON Schema of the SettingDef the module declares).
 	Sections Settings_Sections `json:"sections"`
 	Version  int64             `json:"version"`
 	Warnings []struct {
@@ -3385,256 +3385,256 @@ type Settings struct {
 	} `json:"warnings"`
 }
 
-// Settings_Sections core và policies có schema cố định; mỗi module thêm một mục theo tên của nó (giá trị theo JSON Schema của SettingDef do module khai báo).
+// Settings_Sections core and policies have a fixed schema; each module adds a section under its name (values follow the JSON Schema of the SettingDef the module declares).
 type Settings_Sections struct {
-	// Core Mục core của cài đặt hệ thống (mỗi khoá là một SettingDef của component settings).
+	// Core The core section of system settings (each key is a SettingDef of the settings component).
 	Core SettingsCore `json:"core"`
 
-	// Policies Mục policies (do component iam đăng ký).
+	// Policies The policies section (registered by the iam component).
 	Policies             *SettingsPolicies         `json:"policies,omitempty"`
 	AdditionalProperties map[string]map[string]any `json:"-"`
 }
 
-// SettingsAudit core.audit: lưu giữ và chống sửa nhật ký audit.
+// SettingsAudit core.audit: retention and tamper protection of the audit log.
 type SettingsAudit struct {
-	// Forward Chuyển bản sao sự kiện sang SIEM
+	// Forward Forward a copy of events to the SIEM
 	Forward         bool `json:"forward"`
 	RetentionMonths int  `json:"retention_months"`
 	TamperEvidence  bool `json:"tamper_evidence"`
 }
 
-// SettingsAuditPatch Merge-patch của core.audit (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+// SettingsAuditPatch Merge-patch of core.audit (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 type SettingsAuditPatch struct {
-	// Forward Chuyển bản sao sự kiện sang SIEM
+	// Forward Forward a copy of events to the SIEM
 	Forward         *bool `json:"forward,omitempty"`
 	RetentionMonths *int  `json:"retention_months,omitempty"`
 	TamperEvidence  *bool `json:"tamper_evidence,omitempty"`
 }
 
-// SettingsBanner core.banner: biểu ngữ thông báo của quản trị (hiện trong Meta.banners khi enabled và có message.vi).
+// SettingsBanner core.banner: the administrator's announcement banner (shown in Meta.banners when enabled and message.vi is set).
 type SettingsBanner struct {
 	Enabled bool                `json:"enabled"`
 	Level   SettingsBannerLevel `json:"level"`
 
-	// Message Nội dung song ngữ của banner/bảo trì (tối đa 500 ký tự mỗi ngôn ngữ).
+	// Message Bilingual content of the banner/maintenance message (at most 500 characters per language).
 	Message SettingsMessage `json:"message"`
 }
 
 // SettingsBannerLevel defines model for SettingsBanner.Level.
 type SettingsBannerLevel string
 
-// SettingsBannerPatch Merge-patch của core.banner (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+// SettingsBannerPatch Merge-patch of core.banner (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 type SettingsBannerPatch struct {
 	Enabled *bool                     `json:"enabled,omitempty"`
 	Level   *SettingsBannerPatchLevel `json:"level,omitempty"`
 
-	// Message Merge-patch của SettingsMessage.
+	// Message Merge-patch of SettingsMessage.
 	Message *SettingsMessagePatch `json:"message,omitempty"`
 }
 
 // SettingsBannerPatchLevel defines model for SettingsBannerPatch.Level.
 type SettingsBannerPatchLevel string
 
-// SettingsBrand core.brand: tên ứng dụng, logo và màu chủ đạo hiển thị trên giao diện (có thể cập nhật qua System Settings).
+// SettingsBrand core.brand: application name, logo and primary color shown in the UI (can be updated in System Settings).
 type SettingsBrand struct {
 	Logo    string `json:"logo"`
 	Name    string `json:"name"`
 	Primary string `json:"primary"`
 }
 
-// SettingsBrandPatch Merge-patch của core.brand (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+// SettingsBrandPatch Merge-patch of core.brand (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 type SettingsBrandPatch struct {
 	Logo    *string `json:"logo,omitempty"`
 	Name    *string `json:"name,omitempty"`
 	Primary *string `json:"primary,omitempty"`
 }
 
-// SettingsCore Mục core của cài đặt hệ thống (mỗi khoá là một SettingDef của component settings).
+// SettingsCore The core section of system settings (each key is a SettingDef of the settings component).
 type SettingsCore struct {
-	// Audit core.audit: lưu giữ và chống sửa nhật ký audit.
+	// Audit core.audit: retention and tamper protection of the audit log.
 	Audit SettingsAudit `json:"audit"`
 
-	// Banner core.banner: biểu ngữ thông báo của quản trị (hiện trong Meta.banners khi enabled và có message.vi).
+	// Banner core.banner: the administrator's announcement banner (shown in Meta.banners when enabled and message.vi is set).
 	Banner SettingsBanner `json:"banner"`
 
-	// Brand core.brand: tên ứng dụng, logo và màu chủ đạo hiển thị trên giao diện (có thể cập nhật qua System Settings).
+	// Brand core.brand: application name, logo and primary color shown in the UI (can be updated in System Settings).
 	Brand SettingsBrand `json:"brand"`
 
-	// Maintenance core.maintenance: chế độ bảo trì (API ghi trả 503, super admin vẫn vào được).
+	// Maintenance core.maintenance: maintenance mode (write APIs return 503, super admins can still get in).
 	Maintenance SettingsMaintenance `json:"maintenance"`
 
-	// Mcp Cấu hình MCP của core; xác thực dùng personal API token Webkit.
+	// Mcp Core MCP configuration; authentication uses a Webkit personal API token.
 	Mcp SettingsMcp `json:"mcp"`
 
-	// PasswordPolicy core.password_policy: chính sách mật khẩu (SET-02; min_length < 12 hoặc tắt check_breached là nới, SET-03).
+	// PasswordPolicy core.password_policy: password policy (SET-02; min_length < 12 or turning off check_breached relaxes it, SET-03).
 	PasswordPolicy SettingsPasswordPolicy `json:"password_policy"`
 
-	// Privacy core.privacy: thông báo quyền riêng tư (PRIV-01).
+	// Privacy core.privacy: privacy notice (PRIV-01).
 	Privacy SettingsPrivacy `json:"privacy"`
 
-	// Session core.session: thời hạn phiên và bắt buộc MFA (SEC-05; giá trị ban đầu từ policies.* của webkit.yaml).
+	// Session core.session: session lifetimes and mandatory MFA (SEC-05; initial values from policies.* in webkit.yaml).
 	Session SettingsSession `json:"session"`
 
-	// Smtp core.smtp: máy chủ SMTP. Mật khẩu KHÔNG có trong cài đặt (SEC-06): chỉ đặt qua WEBKIT_SMTP_URL, không ghi được qua API (gửi password trả 422) và không bao giờ trả về; has_password cho biết biến môi trường có mật khẩu.
+	// Smtp core.smtp: SMTP server. The password is NOT part of the settings (SEC-06): it is set only through WEBKIT_SMTP_URL, cannot be written through the API (sending password returns 422) and is never returned; has_password tells whether the environment variable contains a password.
 	Smtp SettingsSmtp `json:"smtp"`
 }
 
-// SettingsCorePatch Merge-patch của mục core: chỉ gửi khoá cần đổi; null xoá giá trị đã lưu, khoá trở về mặc định.
+// SettingsCorePatch Merge-patch of the core section: send only the keys to change; null deletes the stored value and the key returns to its default.
 type SettingsCorePatch struct {
-	// Audit Merge-patch của core.audit (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+	// Audit Merge-patch of core.audit (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 	Audit *SettingsAuditPatch `json:"audit,omitempty"`
 
-	// Banner Merge-patch của core.banner (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+	// Banner Merge-patch of core.banner (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 	Banner *SettingsBannerPatch `json:"banner,omitempty"`
 
-	// Brand Merge-patch của core.brand (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+	// Brand Merge-patch of core.brand (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 	Brand *SettingsBrandPatch `json:"brand,omitempty"`
 
-	// Maintenance Merge-patch của core.maintenance (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+	// Maintenance Merge-patch of core.maintenance (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 	Maintenance *SettingsMaintenancePatch `json:"maintenance,omitempty"`
 
-	// Mcp Merge-patch của core.mcp.
+	// Mcp Merge-patch of core.mcp.
 	Mcp *SettingsMcpPatch `json:"mcp,omitempty"`
 
-	// PasswordPolicy Merge-patch của core.password_policy (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+	// PasswordPolicy Merge-patch of core.password_policy (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 	PasswordPolicy *SettingsPasswordPolicyPatch `json:"password_policy,omitempty"`
 
-	// Privacy Merge-patch của core.privacy (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+	// Privacy Merge-patch of core.privacy (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 	Privacy *SettingsPrivacyPatch `json:"privacy,omitempty"`
 
-	// Session Merge-patch của core.session (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+	// Session Merge-patch of core.session (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 	Session *SettingsSessionPatch `json:"session,omitempty"`
 
-	// Smtp Merge-patch của core.smtp (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+	// Smtp Merge-patch of core.smtp (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 	Smtp *SettingsSmtpPatch `json:"smtp,omitempty"`
 }
 
-// SettingsMaintenance core.maintenance: chế độ bảo trì (API ghi trả 503, super admin vẫn vào được).
+// SettingsMaintenance core.maintenance: maintenance mode (write APIs return 503, super admins can still get in).
 type SettingsMaintenance struct {
 	Enabled bool `json:"enabled"`
 
-	// Message Nội dung song ngữ của banner/bảo trì (tối đa 500 ký tự mỗi ngôn ngữ).
+	// Message Bilingual content of the banner/maintenance message (at most 500 characters per language).
 	Message SettingsMessage `json:"message"`
 }
 
-// SettingsMaintenancePatch Merge-patch của core.maintenance (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+// SettingsMaintenancePatch Merge-patch of core.maintenance (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 type SettingsMaintenancePatch struct {
 	Enabled *bool `json:"enabled,omitempty"`
 
-	// Message Merge-patch của SettingsMessage.
+	// Message Merge-patch of SettingsMessage.
 	Message *SettingsMessagePatch `json:"message,omitempty"`
 }
 
-// SettingsMcp Cấu hình MCP của core; xác thực dùng personal API token Webkit.
+// SettingsMcp Core MCP configuration; authentication uses a Webkit personal API token.
 type SettingsMcp struct {
-	// IsEnabled Cho phép client MCP kết nối tại /mcp
+	// IsEnabled Allow MCP clients to connect at /mcp
 	IsEnabled bool `json:"is_enabled"`
 }
 
-// SettingsMcpPatch Merge-patch của core.mcp.
+// SettingsMcpPatch Merge-patch of core.mcp.
 type SettingsMcpPatch struct {
 	IsEnabled *bool `json:"is_enabled,omitempty"`
 }
 
-// SettingsMessage Nội dung song ngữ của banner/bảo trì (tối đa 500 ký tự mỗi ngôn ngữ).
+// SettingsMessage Bilingual content of the banner/maintenance message (at most 500 characters per language).
 type SettingsMessage struct {
 	En string `json:"en"`
 	Vi string `json:"vi"`
 }
 
-// SettingsMessagePatch Merge-patch của SettingsMessage.
+// SettingsMessagePatch Merge-patch of SettingsMessage.
 type SettingsMessagePatch struct {
 	En *string `json:"en,omitempty"`
 	Vi *string `json:"vi,omitempty"`
 }
 
-// SettingsPasswordPolicy core.password_policy: chính sách mật khẩu (SET-02; min_length < 12 hoặc tắt check_breached là nới, SET-03).
+// SettingsPasswordPolicy core.password_policy: password policy (SET-02; min_length < 12 or turning off check_breached relaxes it, SET-03).
 type SettingsPasswordPolicy struct {
-	// CheckBreached Kiểm mật khẩu lộ lọt
+	// CheckBreached Check for breached passwords
 	CheckBreached bool `json:"check_breached"`
 
-	// MaxAgeDays Số ngày hết hạn mật khẩu (0 = không hết hạn)
+	// MaxAgeDays Password expiry in days (0 = never expires)
 	MaxAgeDays int `json:"max_age_days"`
 
-	// MinLength Độ dài mật khẩu tối thiểu
+	// MinLength Minimum password length
 	MinLength int `json:"min_length"`
 }
 
-// SettingsPasswordPolicyPatch Merge-patch của core.password_policy (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+// SettingsPasswordPolicyPatch Merge-patch of core.password_policy (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 type SettingsPasswordPolicyPatch struct {
-	// CheckBreached Kiểm mật khẩu lộ lọt
+	// CheckBreached Check for breached passwords
 	CheckBreached *bool `json:"check_breached,omitempty"`
 
-	// MaxAgeDays Số ngày hết hạn mật khẩu (0 = không hết hạn)
+	// MaxAgeDays Password expiry in days (0 = never expires)
 	MaxAgeDays *int `json:"max_age_days,omitempty"`
 
-	// MinLength Độ dài mật khẩu tối thiểu
+	// MinLength Minimum password length
 	MinLength *int `json:"min_length,omitempty"`
 }
 
-// SettingsPatch Merge-patch theo mục, ví dụ {"core": {"session": {"idle_timeout_seconds": 900}}}. Khoá của core và policies kiểm theo schema dưới đây; mục của module kiểm ở server theo JSON Schema của SettingDef (422 kèm pointer).
+// SettingsPatch Merge-patch by section, for example {"core": {"session": {"idle_timeout_seconds": 900}}}. Keys of core and policies are validated against the schema below; module sections are validated by the server against the SettingDef JSON Schema (422 with a pointer).
 type SettingsPatch struct {
-	// Core Merge-patch của mục core: chỉ gửi khoá cần đổi; null xoá giá trị đã lưu, khoá trở về mặc định.
+	// Core Merge-patch of the core section: send only the keys to change; null deletes the stored value and the key returns to its default.
 	Core *SettingsCorePatch `json:"core,omitempty"`
 
-	// Policies Merge-patch của mục policies; null xoá giá trị đã lưu, khoá trở về mặc định.
+	// Policies Merge-patch of the policies section; null deletes the stored value and the key returns to its default.
 	Policies             *SettingsPoliciesPatch    `json:"policies,omitempty"`
 	AdditionalProperties map[string]map[string]any `json:"-"`
 }
 
-// SettingsPolicies Mục policies (do component iam đăng ký).
+// SettingsPolicies The policies section (registered by the iam component).
 type SettingsPolicies struct {
-	// InactiveLockDays IAM-11; 0 là tắt (nới, SET-03)
+	// InactiveLockDays IAM-11; 0 is off (relaxed, SET-03)
 	InactiveLockDays int `json:"inactive_lock_days"`
 }
 
-// SettingsPoliciesPatch Merge-patch của mục policies; null xoá giá trị đã lưu, khoá trở về mặc định.
+// SettingsPoliciesPatch Merge-patch of the policies section; null deletes the stored value and the key returns to its default.
 type SettingsPoliciesPatch struct {
-	// InactiveLockDays IAM-11; 0 là tắt (nới, SET-03)
+	// InactiveLockDays IAM-11; 0 is off (relaxed, SET-03)
 	InactiveLockDays *int `json:"inactive_lock_days,omitempty"`
 }
 
-// SettingsPrivacy core.privacy: thông báo quyền riêng tư (PRIV-01).
+// SettingsPrivacy core.privacy: privacy notice (PRIV-01).
 type SettingsPrivacy struct {
 	NoticeEnabled bool `json:"notice_enabled"`
 }
 
-// SettingsPrivacyPatch Merge-patch của core.privacy (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+// SettingsPrivacyPatch Merge-patch of core.privacy (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 type SettingsPrivacyPatch struct {
 	NoticeEnabled *bool `json:"notice_enabled,omitempty"`
 }
 
-// SettingsSession core.session: thời hạn phiên và bắt buộc MFA (SEC-05; giá trị ban đầu từ policies.* của webkit.yaml).
+// SettingsSession core.session: session lifetimes and mandatory MFA (SEC-05; initial values from policies.* in webkit.yaml).
 type SettingsSession struct {
 	AbsoluteTimeoutSeconds int `json:"absolute_timeout_seconds"`
 	IdleTimeoutSeconds     int `json:"idle_timeout_seconds"`
 
-	// MfaRequired Tắt là nới mặc định bảo mật (SET-03)
+	// MfaRequired Turning it off relaxes the security default (SET-03)
 	MfaRequired bool `json:"mfa_required"`
 }
 
-// SettingsSessionPatch Merge-patch của core.session (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+// SettingsSessionPatch Merge-patch of core.session (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 type SettingsSessionPatch struct {
 	AbsoluteTimeoutSeconds *int `json:"absolute_timeout_seconds,omitempty"`
 	IdleTimeoutSeconds     *int `json:"idle_timeout_seconds,omitempty"`
 
-	// MfaRequired Tắt là nới mặc định bảo mật (SET-03)
+	// MfaRequired Turning it off relaxes the security default (SET-03)
 	MfaRequired *bool `json:"mfa_required,omitempty"`
 }
 
-// SettingsSmtp core.smtp: máy chủ SMTP. Mật khẩu KHÔNG có trong cài đặt (SEC-06): chỉ đặt qua WEBKIT_SMTP_URL, không ghi được qua API (gửi password trả 422) và không bao giờ trả về; has_password cho biết biến môi trường có mật khẩu.
+// SettingsSmtp core.smtp: SMTP server. The password is NOT part of the settings (SEC-06): it is set only through WEBKIT_SMTP_URL, cannot be written through the API (sending password returns 422) and is never returned; has_password tells whether the environment variable contains a password.
 type SettingsSmtp struct {
-	// From Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định
+	// From Sender address (address only, without a display name); empty = default
 	From SettingsSmtp_From `json:"from"`
 
-	// HasPassword WEBKIT_SMTP_URL có mật khẩu (chỉ đọc)
+	// HasPassword WEBKIT_SMTP_URL has a password (read-only)
 	HasPassword bool `json:"has_password"`
 
-	// Host Tên máy hoặc IPv4; rỗng = dùng WEBKIT_SMTP_URL
+	// Host Host name or IPv4; empty = use WEBKIT_SMTP_URL
 	Host string `json:"host"`
 	Port int    `json:"port"`
 
-	// TlsMode none chỉ được khi app.deploy_env=dev (SEC-18)
+	// TlsMode none is only allowed when app.deploy_env=dev (SEC-18)
 	TlsMode  SettingsSmtpTlsMode `json:"tls_mode"`
 	Username string              `json:"username"`
 }
@@ -3645,24 +3645,24 @@ type SettingsSmtpFrom0 = openapi_types.Email
 // SettingsSmtpFrom1 defines model for SettingsSmtp.From.1.
 type SettingsSmtpFrom1 = string
 
-// SettingsSmtp_From Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định
+// SettingsSmtp_From Sender address (address only, without a display name); empty = default
 type SettingsSmtp_From struct {
 	union json.RawMessage
 }
 
-// SettingsSmtpTlsMode none chỉ được khi app.deploy_env=dev (SEC-18)
+// SettingsSmtpTlsMode none is only allowed when app.deploy_env=dev (SEC-18)
 type SettingsSmtpTlsMode string
 
-// SettingsSmtpPatch Merge-patch của core.smtp (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+// SettingsSmtpPatch Merge-patch of core.smtp (all fields optional; sending null for the whole key deletes the stored value and restores the default).
 type SettingsSmtpPatch struct {
-	// From Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định
+	// From Sender address (address only, without a display name); empty = default
 	From *SettingsSmtpPatch_From `json:"from,omitempty"`
 
-	// Host Tên máy hoặc IPv4; rỗng = dùng WEBKIT_SMTP_URL
+	// Host Host name or IPv4; empty = use WEBKIT_SMTP_URL
 	Host *string `json:"host,omitempty"`
 	Port *int    `json:"port,omitempty"`
 
-	// TlsMode none chỉ được khi app.deploy_env=dev (SEC-18)
+	// TlsMode none is only allowed when app.deploy_env=dev (SEC-18)
 	TlsMode  *SettingsSmtpPatchTlsMode `json:"tls_mode,omitempty"`
 	Username *string                   `json:"username,omitempty"`
 }
@@ -3673,12 +3673,12 @@ type SettingsSmtpPatchFrom0 = openapi_types.Email
 // SettingsSmtpPatchFrom1 defines model for SettingsSmtpPatch.From.1.
 type SettingsSmtpPatchFrom1 = string
 
-// SettingsSmtpPatch_From Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định
+// SettingsSmtpPatch_From Sender address (address only, without a display name); empty = default
 type SettingsSmtpPatch_From struct {
 	union json.RawMessage
 }
 
-// SettingsSmtpPatchTlsMode none chỉ được khi app.deploy_env=dev (SEC-18)
+// SettingsSmtpPatchTlsMode none is only allowed when app.deploy_env=dev (SEC-18)
 type SettingsSmtpPatchTlsMode string
 
 // SsoProvider defines model for SsoProvider.
@@ -4796,7 +4796,7 @@ type PublishPrivacyNoticeJSONBody struct {
 
 // PublishPrivacyNoticeParams defines parameters for PublishPrivacyNotice.
 type PublishPrivacyNoticeParams struct {
-	// IfMatch Không bắt buộc, server không kiểm; mỗi lần phát hành luôn tạo phiên bản kế tiếp
+	// IfMatch Optional and not checked by the server; every publish always creates the next version
 	IfMatch *string `json:"If-Match,omitempty"`
 }
 
@@ -4849,10 +4849,10 @@ type UpdateReportParams struct {
 
 // GetReportResultsParams defines parameters for GetReportResults.
 type GetReportResultsParams struct {
-	// RangeDays Tạm ghi đè khoảng thời gian (N ngày gần nhất UTC) khi chạy dashboard
+	// RangeDays Temporarily override the time range (last N days, UTC) when running a dashboard
 	RangeDays *int `form:"range_days,omitempty" json:"range_days,omitempty"`
 
-	// Filter Bộ lọc chung của dashboard, dạng <field>:<value>, lặp lại được; nhiều giá trị cùng field thành in. Áp cho nguồn có dataset khai filter đó, nguồn khác ghi vào ignored_filters. Field không nguồn nào hỗ trợ: 422.
+	// Filter Dashboard-wide filters in the form <field>:<value>, repeatable; several values for one field become in. Applied to sources whose dataset declares that filter; other sources list it in ignored_filters. A field no source supports: 422.
 	Filter *[]string `form:"filter,omitempty" json:"filter,omitempty"`
 }
 
@@ -4860,7 +4860,7 @@ type GetReportResultsParams struct {
 type PreviewReportJSONBody struct {
 	Definition ReportDefinition `json:"definition"`
 
-	// Filters Bộ lọc chung của dashboard, như tham số filter của GET /reports/{report_id}/results
+	// Filters Dashboard-wide filters, like the filter parameter of GET /reports/{report_id}/results
 	Filters *[]DashboardFilter `json:"filters,omitempty"`
 }
 
@@ -4895,7 +4895,7 @@ type CreateRoleBindingJSONBody struct {
 	// RoleId UUIDv7 string
 	RoleId Id `json:"role_id"`
 
-	// Scope Phạm vi khi gán vai trò; vắng nghĩa là toàn hệ thống
+	// Scope Scope of a role assignment; absent means system-wide
 	Scope *ScopeInput `json:"scope,omitempty"`
 
 	// SubjectId UUIDv7 string
@@ -4920,7 +4920,7 @@ type DeleteRoleBindingParams struct {
 
 // UpdateRoleBindingApplicationMergePatchPlusJSONBody defines body for UpdateRoleBinding for application/merge-patch+json ContentType.
 type UpdateRoleBindingApplicationMergePatchPlusJSONBody struct {
-	// ExpiresAt Không gửi là giữ nguyên hạn; null là bỏ hạn (vĩnh viễn); thời điểm là đặt hạn mới (phải ở tương lai)
+	// ExpiresAt Omit to keep the expiry; null removes it (permanent); a timestamp sets a new expiry (must be in the future)
 	ExpiresAt *Timestamp `json:"expires_at"`
 }
 
@@ -4985,10 +4985,10 @@ type UpdateRoleApplicationMergePatchPlusJSONBody struct {
 
 // UpdateRoleParams defines parameters for UpdateRole.
 type UpdateRoleParams struct {
-	// DryRun true để chỉ xem trước người bị ảnh hưởng, chưa ghi gì (không cần If-Match)
+	// DryRun true to only preview the affected users without writing anything (If-Match not needed)
 	DryRun *bool `form:"dry_run,omitempty" json:"dry_run,omitempty"`
 
-	// IfMatch ETag hiện tại của vai trò; bắt buộc trừ khi dry_run=true
+	// IfMatch Current ETag of the role; required unless dry_run=true
 	IfMatch *string `json:"If-Match,omitempty"`
 }
 
@@ -5070,7 +5070,7 @@ type GlobalSearchParams struct {
 	Q         string     `form:"q" json:"q"`
 	Types     *string    `form:"types,omitempty" json:"types,omitempty"`
 
-	// Scope Phạm vi dạng <module>.<type>:<id>. Chỉ trả kết quả nằm trong phạm vi đó và các phạm vi con, vẫn lọc theo quyền người gọi; nhà cung cấp không hỗ trợ phạm vi (user, nhóm lõi) bị bỏ qua. global hoặc vắng = không giới hạn.
+	// Scope Scope in the form <module>.<type>:<id>. Only returns results within that scope and its child scopes, still filtered by the caller's permissions; providers that do not support scopes (core users and groups) are skipped. global or absent = no limit.
 	Scope *string `form:"scope,omitempty" json:"scope,omitempty"`
 }
 
@@ -7100,7 +7100,7 @@ func (t *ListUsers200JSONResponseBody_Items_Item) UnmarshalJSON(b []byte) error 
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
-	// GetApiDocs Trang tài liệu API dựng từ OpenAPI spec
+	// GetApiDocs API documentation page built from the OpenAPI spec
 	// (GET /api/docs)
 	GetApiDocs(w http.ResponseWriter, r *http.Request)
 	// ListAuditActions Catalog of core and module audit actions
@@ -7172,64 +7172,64 @@ type ServerInterface interface {
 	// LogoutSsoRp RP-initiated sign-out (revokes the session, then redirects to the identity provider's end_session_endpoint when sso.rp_logout is on)
 	// (GET /auth/sso/{provider_id}/logout)
 	LogoutSsoRp(w http.ResponseWriter, r *http.Request, providerId string)
-	// ReportClientError Tiếp nhận báo lỗi phía trình duyệt (server che dữ liệu nhạy cảm rồi ghi log)
+	// ReportClientError Receive browser-side error reports (the server redacts sensitive data, then logs them)
 	// (POST /client-errors)
 	ReportClientError(w http.ResponseWriter, r *http.Request)
-	// ListDatasets Danh mục dataset báo cáo người gọi được truy vấn (đủ quyền, plugin đang bật)
+	// ListDatasets Catalog of report datasets the caller may query (has permission, plugin enabled)
 	// (GET /datasets)
 	ListDatasets(w http.ResponseWriter, r *http.Request, params ListDatasetsParams)
-	// QueryDataset Truy vấn một dataset (chỉ trả dữ liệu đã gộp, lọc theo quyền và phạm vi người gọi)
+	// QueryDataset Query a dataset (returns aggregated data only, filtered by the caller's permissions and scopes)
 	// (POST /datasets/{dataset_id}:query)
 	QueryDataset(w http.ResponseWriter, r *http.Request, datasetId string)
-	// ListEmailTemplates Danh sách mẫu email ghi đè (theo mã và ngôn ngữ; tập nhỏ, không phân trang)
+	// ListEmailTemplates List email template overrides (by code and language; small set, not paginated)
 	// (GET /email-templates)
 	ListEmailTemplates(w http.ResponseWriter, r *http.Request, params ListEmailTemplatesParams)
-	// PutEmailTemplate Ghi đè (upsert) một mẫu email cho một ngôn ngữ
+	// PutEmailTemplate Override (upsert) an email template for one language
 	// (PUT /email-templates/{code}/{locale})
 	PutEmailTemplate(w http.ResponseWriter, r *http.Request, code string, locale PutEmailTemplateParamsLocale, params PutEmailTemplateParams)
-	// ListExports Danh sách file xuất của bản thân
+	// ListExports List your own export files
 	// (GET /exports)
 	ListExports(w http.ResponseWriter, r *http.Request, params ListExportsParams)
-	// CreateExport Tạo tác vụ xuất dữ liệu nền (CSV hoặc JSON)
+	// CreateExport Create a background data export job (CSV or JSON)
 	// (POST /exports)
 	CreateExport(w http.ResponseWriter, r *http.Request, params CreateExportParams)
-	// GetExport Trạng thái và số dòng của tác vụ xuất
+	// GetExport Get an export job's status and row count
 	// (GET /exports/{export_id})
 	GetExport(w http.ResponseWriter, r *http.Request, exportId ExportId, params GetExportParams)
-	// DownloadExportFile Tải file đã xuất (lưu giữ 24 giờ)
+	// DownloadExportFile Download an exported file (kept for 24 hours)
 	// (GET /exports/{export_id}/file)
 	DownloadExportFile(w http.ResponseWriter, r *http.Request, exportId ExportId)
-	// DownloadStoredFile Tải file lưu trữ qua URL ký sẵn (Deps.Storage.PresignGet)
+	// DownloadStoredFile Download a stored file through a signed URL (Deps.Storage.PresignGet)
 	// (GET /files/{token})
 	DownloadStoredFile(w http.ResponseWriter, r *http.Request, token string)
-	// ListGroups Danh sách nhóm
+	// ListGroups List groups
 	// (GET /groups)
 	ListGroups(w http.ResponseWriter, r *http.Request, params ListGroupsParams)
-	// CreateGroup Tạo nhóm mới
+	// CreateGroup Create a group
 	// (POST /groups)
 	CreateGroup(w http.ResponseWriter, r *http.Request, params CreateGroupParams)
-	// DeleteGroup Xoá nhóm (chỉ khi không còn role binding)
+	// DeleteGroup Delete a group (only when it has no role bindings)
 	// (DELETE /groups/{group_id})
 	DeleteGroup(w http.ResponseWriter, r *http.Request, groupId GroupId, params DeleteGroupParams)
-	// GetGroup Chi tiết nhóm
+	// GetGroup Get a group
 	// (GET /groups/{group_id})
 	GetGroup(w http.ResponseWriter, r *http.Request, groupId GroupId, params GetGroupParams)
-	// UpdateGroup Cập nhật nhóm
+	// UpdateGroup Update a group
 	// (PATCH /groups/{group_id})
 	UpdateGroup(w http.ResponseWriter, r *http.Request, groupId GroupId, params UpdateGroupParams)
 	// ListGroupHistory Change history (audit) of a group
 	// (GET /groups/{group_id}/history)
 	ListGroupHistory(w http.ResponseWriter, r *http.Request, groupId GroupId, params ListGroupHistoryParams)
-	// ListGroupMembers Danh sách thành viên nhóm
+	// ListGroupMembers List group members
 	// (GET /groups/{group_id}/members)
 	ListGroupMembers(w http.ResponseWriter, r *http.Request, groupId GroupId, params ListGroupMembersParams)
-	// AddGroupMember Thêm thành viên vào nhóm
+	// AddGroupMember Add a member to a group
 	// (POST /groups/{group_id}/members)
 	AddGroupMember(w http.ResponseWriter, r *http.Request, groupId GroupId, params AddGroupMemberParams)
-	// RemoveGroupMember Bỏ thành viên khỏi nhóm
+	// RemoveGroupMember Remove a member from a group
 	// (DELETE /groups/{group_id}/members/{user_id})
 	RemoveGroupMember(w http.ResponseWriter, r *http.Request, groupId GroupId, userId UserId, params RemoveGroupMemberParams)
-	// UpdateGroupMember Cập nhật thời hạn thành viên nhóm
+	// UpdateGroupMember Update a group membership's expiry
 	// (PATCH /groups/{group_id}/members/{user_id})
 	UpdateGroupMember(w http.ResponseWriter, r *http.Request, groupId GroupId, userId UserId, params UpdateGroupMemberParams)
 	// BatchAddGroupMembers Add members to a group in bulk
@@ -7238,46 +7238,46 @@ type ServerInterface interface {
 	// BatchRemoveGroupMembers Remove members from a group in bulk
 	// (POST /groups/{group_id}/members:batchRemove)
 	BatchRemoveGroupMembers(w http.ResponseWriter, r *http.Request, groupId GroupId, params BatchRemoveGroupMembersParams)
-	// GetHealthz Liveness probe (ngoài /api/v1, chỉ trong cluster)
+	// GetHealthz Liveness probe (outside /api/v1, in-cluster only)
 	// (GET /healthz)
 	GetHealthz(w http.ResponseWriter, r *http.Request)
-	// DownloadImportTemplate Tải file CSV mẫu có dòng tiêu đề chuẩn
+	// DownloadImportTemplate Download the CSV template with the standard header row
 	// (GET /import-kinds/{kind}/template)
 	DownloadImportTemplate(w http.ResponseWriter, r *http.Request, kind string)
-	// ListImports Danh sách phiên nhập dữ liệu
+	// ListImports List import sessions
 	// (GET /imports)
 	ListImports(w http.ResponseWriter, r *http.Request, params ListImportsParams)
-	// CreateImport Tải lên file CSV để kiểm tra (chưa ghi dữ liệu)
+	// CreateImport Upload a CSV file for validation (no data is written yet)
 	// (POST /imports)
 	CreateImport(w http.ResponseWriter, r *http.Request, params CreateImportParams)
-	// GetImport Trạng thái và tổng kết phiên nhập
+	// GetImport Get an import session's status and summary
 	// (GET /imports/{import_id})
 	GetImport(w http.ResponseWriter, r *http.Request, importId ImportId, params GetImportParams)
-	// ListImportRows Danh sách từng dòng trong phiên nhập
+	// ListImportRows List the rows of an import session
 	// (GET /imports/{import_id}/rows)
 	ListImportRows(w http.ResponseWriter, r *http.Request, importId ImportId, params ListImportRowsParams)
-	// CancelImport Huỷ phiên nhập khi chưa commit
+	// CancelImport Cancel an import session that is not committed
 	// (POST /imports/{import_id}:cancel)
 	CancelImport(w http.ResponseWriter, r *http.Request, importId ImportId, params CancelImportParams)
-	// CommitImport Thực thi ghi dữ liệu phiên nhập trong một transaction
+	// CommitImport Write an import session's data in one transaction
 	// (POST /imports/{import_id}:commit)
 	CommitImport(w http.ResponseWriter, r *http.Request, importId ImportId, params CommitImportParams)
-	// ListIntegrationPolicies Danh sách chính sách tích hợp (cấu hình hiện tại, đã duyệt, hiệu lực, thay đổi chờ duyệt)
+	// ListIntegrationPolicies List integration policies (current configuration, approved, effective, pending changes)
 	// (GET /integration-policies)
 	ListIntegrationPolicies(w http.ResponseWriter, r *http.Request, params ListIntegrationPoliciesParams)
-	// ApproveIntegrationPolicy Duyệt chính sách hiện tại của một integration (cần phiên nâng cấp)
+	// ApproveIntegrationPolicy Approve an integration's current policy (requires an elevated session)
 	// (POST /integration-policies/{integration_id}:approve)
 	ApproveIntegrationPolicy(w http.ResponseWriter, r *http.Request, integrationId IntegrationId)
-	// ListJobs Danh sách hàng đợi job nền
+	// ListJobs List background job queues
 	// (GET /jobs)
 	ListJobs(w http.ResponseWriter, r *http.Request, params ListJobsParams)
-	// GetJob Trạng thái một job nền
+	// GetJob Get a background job's status
 	// (GET /jobs/{job_id})
 	GetJob(w http.ResponseWriter, r *http.Request, jobId JobId, params GetJobParams)
-	// CancelJob Huỷ job chưa hoàn tất
+	// CancelJob Cancel an unfinished job
 	// (POST /jobs/{job_id}:cancel)
 	CancelJob(w http.ResponseWriter, r *http.Request, jobId JobId, params CancelJobParams)
-	// RetryJob Chạy lại job thất bại
+	// RetryJob Retry a failed job
 	// (POST /jobs/{job_id}:retry)
 	RetryJob(w http.ResponseWriter, r *http.Request, jobId JobId, params RetryJobParams)
 	// BatchCancelJobs Cancel jobs in bulk
@@ -7379,127 +7379,127 @@ type ServerInterface interface {
 	// RevokeOtherMySessions Revoke all sessions on other devices
 	// (POST /me/sessions:revokeOthers)
 	RevokeOtherMySessions(w http.ResponseWriter, r *http.Request)
-	// GetMeta Siêu dữ liệu ứng dụng (phiên bản, tính năng, ngôn ngữ, loại nhập/xuất)
+	// GetMeta Application metadata (version, features, languages, import/export kinds)
 	// (GET /meta)
 	GetMeta(w http.ResponseWriter, r *http.Request)
-	// GetMetrics Metric Prometheus (chỉ trong cluster)
+	// GetMetrics Prometheus metrics (in-cluster only)
 	// (GET /metrics)
 	GetMetrics(w http.ResponseWriter, r *http.Request)
-	// ListPermissions Danh mục quyền của lõi và mọi module
+	// ListPermissions Permission catalog of the core and all modules
 	// (GET /permissions)
 	ListPermissions(w http.ResponseWriter, r *http.Request, params ListPermissionsParams)
-	// ListPlugins Danh sách plugin (manifest, trạng thái, phụ thuộc, năng lực, quyền, route, job, schema cài đặt)
+	// ListPlugins List plugins (manifest, state, dependencies, capabilities, permissions, routes, jobs, settings schema)
 	// (GET /plugins)
 	ListPlugins(w http.ResponseWriter, r *http.Request, params ListPluginsParams)
-	// GetPlugin Chi tiết một plugin
+	// GetPlugin Get a plugin
 	// (GET /plugins/{plugin_id})
 	GetPlugin(w http.ResponseWriter, r *http.Request, pluginId PluginId)
-	// GetPluginSettings Giá trị cài đặt hiệu lực của plugin (không gồm trường bí mật)
+	// GetPluginSettings A plugin's effective setting values (secret fields excluded)
 	// (GET /plugins/{plugin_id}/settings)
 	GetPluginSettings(w http.ResponseWriter, r *http.Request, pluginId PluginId)
-	// UpdatePluginSettings Cập nhật cài đặt plugin bằng merge-patch (cần phiên nâng cấp)
+	// UpdatePluginSettings Update plugin settings with a merge-patch (requires an elevated session)
 	// (PATCH /plugins/{plugin_id}/settings)
 	UpdatePluginSettings(w http.ResponseWriter, r *http.Request, pluginId PluginId, params UpdatePluginSettingsParams)
-	// ApprovePluginCapabilities Duyệt bộ năng lực hiện tại của plugin (cần phiên nâng cấp)
+	// ApprovePluginCapabilities Approve a plugin's current capability set (requires an elevated session)
 	// (POST /plugins/{plugin_id}:approveCapabilities)
 	ApprovePluginCapabilities(w http.ResponseWriter, r *http.Request, pluginId PluginId, params ApprovePluginCapabilitiesParams)
-	// DisablePlugin Tắt plugin (cần phiên nâng cấp; dữ liệu và role binding giữ nguyên)
+	// DisablePlugin Disable a plugin (requires an elevated session; data and role bindings are kept)
 	// (POST /plugins/{plugin_id}:disable)
 	DisablePlugin(w http.ResponseWriter, r *http.Request, pluginId PluginId, params DisablePluginParams)
-	// EnablePlugin Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped ngay, không chờ tripped_until)
+	// EnablePlugin Enable a plugin (requires an elevated session; clears the tripped state at once, without waiting for tripped_until)
 	// (POST /plugins/{plugin_id}:enable)
 	EnablePlugin(w http.ResponseWriter, r *http.Request, pluginId PluginId, params EnablePluginParams)
-	// GetPrivacyNotice Phiên bản hiện tại của thông báo xử lý dữ liệu cá nhân
+	// GetPrivacyNotice Current version of the personal data processing notice
 	// (GET /privacy-notice)
 	GetPrivacyNotice(w http.ResponseWriter, r *http.Request)
-	// PublishPrivacyNotice Phát hành phiên bản mới của thông báo xử lý dữ liệu cá nhân (cần phiên nâng cấp)
+	// PublishPrivacyNotice Publish a new version of the personal data processing notice (requires an elevated session)
 	// (PUT /privacy-notice)
 	PublishPrivacyNotice(w http.ResponseWriter, r *http.Request, params PublishPrivacyNoticeParams)
-	// GetReadyz Readiness probe kiểm tra DB và migration (ngoài /api/v1)
+	// GetReadyz Readiness probe checking the database and migrations (outside /api/v1)
 	// (GET /readyz)
 	GetReadyz(w http.ResponseWriter, r *http.Request)
-	// ListReports Báo cáo của tôi, báo cáo chia sẻ và báo cáo có sẵn
+	// ListReports My reports, shared reports and built-in reports
 	// (GET /reports)
 	ListReports(w http.ResponseWriter, r *http.Request, params ListReportsParams)
-	// CreateReport Lưu báo cáo mới (mọi dataset phải là dataset người gọi được xem)
+	// CreateReport Save a new report (every dataset must be one the caller can view)
 	// (POST /reports)
 	CreateReport(w http.ResponseWriter, r *http.Request, params CreateReportParams)
-	// ListReportDatasets Dataset dùng được trong dashboard theo quyền của người gọi
+	// ListReportDatasets Datasets usable in dashboards under the caller's permissions
 	// (GET /reports/datasets)
 	ListReportDatasets(w http.ResponseWriter, r *http.Request, params ListReportDatasetsParams)
-	// DeleteReport Xoá báo cáo của tôi hoặc báo cáo dựng sẵn nếu có quyền quản lý
+	// DeleteReport Delete my report, or a built-in report with the manage permission
 	// (DELETE /reports/{report_id})
 	DeleteReport(w http.ResponseWriter, r *http.Request, reportId Id, params DeleteReportParams)
-	// GetReport Xem báo cáo (của tôi, chia sẻ hoặc có sẵn)
+	// GetReport View a report (mine, shared or built-in)
 	// (GET /reports/{report_id})
 	GetReport(w http.ResponseWriter, r *http.Request, reportId Id)
-	// UpdateReport Sửa báo cáo của tôi (JSON Merge Patch, If-Match)
+	// UpdateReport Edit my report (JSON Merge Patch, If-Match)
 	// (PATCH /reports/{report_id})
 	UpdateReport(w http.ResponseWriter, r *http.Request, reportId Id, params UpdateReportParams)
-	// GetReportResults Chạy báo cáo với quyền của người gọi (không lưu kết quả)
+	// GetReportResults Run a report with the caller's permissions (results are not stored)
 	// (GET /reports/{report_id}/results)
 	GetReportResults(w http.ResponseWriter, r *http.Request, reportId Id, params GetReportResultsParams)
-	// PreviewReport Chạy thử một định nghĩa chưa lưu (trình dựng báo cáo)
+	// PreviewReport Test run an unsaved definition (report builder)
 	// (POST /reports:preview)
 	PreviewReport(w http.ResponseWriter, r *http.Request)
-	// ListRoleBindings Danh sách phân quyền (role bindings)
+	// ListRoleBindings List role assignments (role bindings)
 	// (GET /role-bindings)
 	ListRoleBindings(w http.ResponseWriter, r *http.Request, params ListRoleBindingsParams)
-	// CreateRoleBinding Gán vai trò cho user, nhóm hoặc service account
+	// CreateRoleBinding Assign a role to a user, group or service account
 	// (POST /role-bindings)
 	CreateRoleBinding(w http.ResponseWriter, r *http.Request, params CreateRoleBindingParams)
-	// DeleteRoleBinding Gỡ vai trò
+	// DeleteRoleBinding Remove a role
 	// (DELETE /role-bindings/{role_binding_id})
 	DeleteRoleBinding(w http.ResponseWriter, r *http.Request, roleBindingId Id, params DeleteRoleBindingParams)
-	// UpdateRoleBinding Cập nhật thời hạn role binding (không áp cho super admin)
+	// UpdateRoleBinding Update a role binding's expiry (not applicable to super admin)
 	// (PATCH /role-bindings/{role_binding_id})
 	UpdateRoleBinding(w http.ResponseWriter, r *http.Request, roleBindingId Id, params UpdateRoleBindingParams)
 	// BatchDeleteRoleBindings Delete role bindings in bulk
 	// (POST /role-bindings:batchDelete)
 	BatchDeleteRoleBindings(w http.ResponseWriter, r *http.Request, params BatchDeleteRoleBindingsParams)
-	// ListRoles Danh sách vai trò mặc định và tuỳ chỉnh
+	// ListRoles List default and custom roles
 	// (GET /roles)
 	ListRoles(w http.ResponseWriter, r *http.Request, params ListRolesParams)
-	// CreateRole Tạo vai trò tuỳ chỉnh
+	// CreateRole Create a custom role
 	// (POST /roles)
 	CreateRole(w http.ResponseWriter, r *http.Request, params CreateRoleParams)
-	// DeleteRole Xoá vai trò tuỳ chỉnh không còn binding
+	// DeleteRole Delete a custom role that has no bindings
 	// (DELETE /roles/{role_id})
 	DeleteRole(w http.ResponseWriter, r *http.Request, roleId RoleId, params DeleteRoleParams)
-	// GetRole Chi tiết vai trò
+	// GetRole Get a role
 	// (GET /roles/{role_id})
 	GetRole(w http.ResponseWriter, r *http.Request, roleId RoleId, params GetRoleParams)
-	// UpdateRole Cập nhật vai trò tuỳ chỉnh (hỗ trợ dry_run)
+	// UpdateRole Update a custom role (supports dry_run)
 	// (PATCH /roles/{role_id})
 	UpdateRole(w http.ResponseWriter, r *http.Request, roleId RoleId, params UpdateRoleParams)
 	// ListRoleHistory Change history (audit) of a role
 	// (GET /roles/{role_id}/history)
 	ListRoleHistory(w http.ResponseWriter, r *http.Request, roleId RoleId, params ListRoleHistoryParams)
-	// ListScimTokens Danh sách SCIM token
+	// ListScimTokens List SCIM tokens
 	// (GET /scim-tokens)
 	ListScimTokens(w http.ResponseWriter, r *http.Request, params ListScimTokensParams)
-	// CreateScimToken Tạo SCIM token cho IdP (hạn tối đa 365 ngày, cần phiên nâng cấp)
+	// CreateScimToken Create a SCIM token for an IdP (at most 365 days, requires an elevated session)
 	// (POST /scim-tokens)
 	CreateScimToken(w http.ResponseWriter, r *http.Request, params CreateScimTokenParams)
-	// RevokeScimToken Thu hồi SCIM token
+	// RevokeScimToken Revoke a SCIM token
 	// (DELETE /scim-tokens/{token_id})
 	RevokeScimToken(w http.ResponseWriter, r *http.Request, tokenId Id)
-	// ListScimGroups SCIM 2.0 liệt kê nhóm
+	// ListScimGroups SCIM 2.0 list groups
 	// (GET /scim/v2/Groups)
 	ListScimGroups(w http.ResponseWriter, r *http.Request, params ListScimGroupsParams)
-	// CreateScimGroup SCIM 2.0 tạo nhóm
+	// CreateScimGroup SCIM 2.0 create a group
 	// (POST /scim/v2/Groups)
 	CreateScimGroup(w http.ResponseWriter, r *http.Request)
-	// DeleteScimGroup SCIM 2.0 xoá nhóm (409 nếu nhóm đang được gán quyền; không xoá user)
+	// DeleteScimGroup SCIM 2.0 delete a group (409 if the group holds role assignments; users are not deleted)
 	// (DELETE /scim/v2/Groups/{id})
 	DeleteScimGroup(w http.ResponseWriter, r *http.Request, id string)
-	// GetScimGroup SCIM 2.0 đọc nhóm
+	// GetScimGroup SCIM 2.0 read a group
 	// (GET /scim/v2/Groups/{id})
 	GetScimGroup(w http.ResponseWriter, r *http.Request, id string)
-	// PatchScimGroup SCIM 2.0 cập nhật tên và thành viên nhóm (add/replace/remove)
+	// PatchScimGroup SCIM 2.0 update group name and members (add/replace/remove)
 	// (PATCH /scim/v2/Groups/{id})
 	PatchScimGroup(w http.ResponseWriter, r *http.Request, id string)
-	// ReplaceScimGroup SCIM 2.0 thay thế nhóm (displayName và thành viên nguồn scim)
+	// ReplaceScimGroup SCIM 2.0 replace a group (displayName and members of source scim)
 	// (PUT /scim/v2/Groups/{id})
 	ReplaceScimGroup(w http.ResponseWriter, r *http.Request, id string)
 	// ListScimResourceTypes SCIM 2.0 ResourceTypes
@@ -7511,79 +7511,79 @@ type ServerInterface interface {
 	// GetScimServiceProviderConfig SCIM 2.0 ServiceProviderConfig
 	// (GET /scim/v2/ServiceProviderConfig)
 	GetScimServiceProviderConfig(w http.ResponseWriter, r *http.Request)
-	// ListScimUsers SCIM 2.0 liệt kê người dùng
+	// ListScimUsers SCIM 2.0 list users
 	// (GET /scim/v2/Users)
 	ListScimUsers(w http.ResponseWriter, r *http.Request, params ListScimUsersParams)
-	// CreateScimUser SCIM 2.0 cấp tài khoản người dùng
+	// CreateScimUser SCIM 2.0 provision a user account
 	// (POST /scim/v2/Users)
 	CreateScimUser(w http.ResponseWriter, r *http.Request)
-	// DeleteScimUser SCIM 2.0 xoá người dùng = vô hiệu hoá (active false, IAM-03); không xoá cứng
+	// DeleteScimUser SCIM 2.0 delete user = disable (active false, IAM-03); no hard delete
 	// (DELETE /scim/v2/Users/{id})
 	DeleteScimUser(w http.ResponseWriter, r *http.Request, id string)
-	// GetScimUser SCIM 2.0 đọc người dùng
+	// GetScimUser SCIM 2.0 read a user
 	// (GET /scim/v2/Users/{id})
 	GetScimUser(w http.ResponseWriter, r *http.Request, id string)
-	// PatchScimUser SCIM 2.0 sửa từng phần người dùng (PatchOp)
+	// PatchScimUser SCIM 2.0 partially update a user (PatchOp)
 	// (PATCH /scim/v2/Users/{id})
 	PatchScimUser(w http.ResponseWriter, r *http.Request, id string)
-	// ReplaceScimUser SCIM 2.0 cập nhật toàn bộ người dùng (active false = vô hiệu hoá)
+	// ReplaceScimUser SCIM 2.0 replace a user (active false = disable)
 	// (PUT /scim/v2/Users/{id})
 	ReplaceScimUser(w http.ResponseWriter, r *http.Request, id string)
-	// GlobalSearch Tìm kiếm toàn cục (gộp lõi và module, tối đa 20 kết quả, lọc quyền)
+	// GlobalSearch Global search (merges core and modules, at most 20 results, permission filtered)
 	// (GET /search)
 	GlobalSearch(w http.ResponseWriter, r *http.Request, params GlobalSearchParams)
-	// ListServiceAccounts Danh sách service account trong phạm vi người gọi quản lý
+	// ListServiceAccounts List service accounts the caller manages
 	// (GET /service-accounts)
 	ListServiceAccounts(w http.ResponseWriter, r *http.Request, params ListServiceAccountsParams)
-	// CreateServiceAccount Tạo service account mới
+	// CreateServiceAccount Create a service account
 	// (POST /service-accounts)
 	CreateServiceAccount(w http.ResponseWriter, r *http.Request, params CreateServiceAccountParams)
-	// GetServiceAccount Chi tiết service account
+	// GetServiceAccount Get a service account
 	// (GET /service-accounts/{service_account_id})
 	GetServiceAccount(w http.ResponseWriter, r *http.Request, serviceAccountId ServiceAccountId, params GetServiceAccountParams)
-	// UpdateServiceAccount Cập nhật service account
+	// UpdateServiceAccount Update a service account
 	// (PATCH /service-accounts/{service_account_id})
 	UpdateServiceAccount(w http.ResponseWriter, r *http.Request, serviceAccountId ServiceAccountId, params UpdateServiceAccountParams)
 	// ListServiceAccountHistory Change history (audit) of a service account
 	// (GET /service-accounts/{service_account_id}/history)
 	ListServiceAccountHistory(w http.ResponseWriter, r *http.Request, serviceAccountId ServiceAccountId, params ListServiceAccountHistoryParams)
-	// ListServiceAccountTokens Danh sách API token của service account
+	// ListServiceAccountTokens List a service account's API tokens
 	// (GET /service-accounts/{service_account_id}/tokens)
 	ListServiceAccountTokens(w http.ResponseWriter, r *http.Request, serviceAccountId ServiceAccountId, params ListServiceAccountTokensParams)
-	// CreateServiceAccountToken Tạo API token cho service account (hạn tối đa 365 ngày, cần phiên nâng cấp)
+	// CreateServiceAccountToken Create an API token for a service account (at most 365 days, requires an elevated session)
 	// (POST /service-accounts/{service_account_id}/tokens)
 	CreateServiceAccountToken(w http.ResponseWriter, r *http.Request, serviceAccountId ServiceAccountId, params CreateServiceAccountTokenParams)
-	// RevokeServiceAccountToken Thu hồi token của service account
+	// RevokeServiceAccountToken Revoke a service account token
 	// (DELETE /service-accounts/{service_account_id}/tokens/{token_id})
 	RevokeServiceAccountToken(w http.ResponseWriter, r *http.Request, serviceAccountId ServiceAccountId, tokenId Id)
-	// DisableServiceAccount Vô hiệu hoá service account và ngừng mọi token
+	// DisableServiceAccount Disable a service account and stop all of its tokens
 	// (POST /service-accounts/{service_account_id}:disable)
 	DisableServiceAccount(w http.ResponseWriter, r *http.Request, serviceAccountId ServiceAccountId, params DisableServiceAccountParams)
-	// EnableServiceAccount Kích hoạt lại service account
+	// EnableServiceAccount Re-enable a service account
 	// (POST /service-accounts/{service_account_id}:enable)
 	EnableServiceAccount(w http.ResponseWriter, r *http.Request, serviceAccountId ServiceAccountId, params EnableServiceAccountParams)
-	// GetSettings Lấy cài đặt hệ thống theo mục (không trả mật khẩu SMTP)
+	// GetSettings Get system settings by section (the SMTP password is not returned)
 	// (GET /settings)
 	GetSettings(w http.ResponseWriter, r *http.Request)
-	// UpdateSettings Cập nhật cài đặt hệ thống bằng merge-patch theo mục (cần phiên nâng cấp)
+	// UpdateSettings Update system settings with a per-section merge-patch (requires an elevated session)
 	// (PATCH /settings)
 	UpdateSettings(w http.ResponseWriter, r *http.Request, params UpdateSettingsParams)
-	// SendTestEmail Gửi email thử qua SMTP đã cấu hình
+	// SendTestEmail Send a test email through the configured SMTP server
 	// (POST /settings:testEmail)
 	SendTestEmail(w http.ResponseWriter, r *http.Request)
-	// ListSsoGroupMappings Danh sách ánh xạ nhóm IdP sang nhóm nội bộ
+	// ListSsoGroupMappings List mappings from IdP groups to internal groups
 	// (GET /sso-group-mappings)
 	ListSsoGroupMappings(w http.ResponseWriter, r *http.Request, params ListSsoGroupMappingsParams)
-	// CreateSsoGroupMapping Tạo ánh xạ nhóm IdP (cần phiên nâng cấp, từ chối nhóm super admin)
+	// CreateSsoGroupMapping Create an IdP group mapping (requires an elevated session, rejects super admin groups)
 	// (POST /sso-group-mappings)
 	CreateSsoGroupMapping(w http.ResponseWriter, r *http.Request, params CreateSsoGroupMappingParams)
-	// DeleteSsoGroupMapping Xoá ánh xạ nhóm IdP (cần phiên nâng cấp)
+	// DeleteSsoGroupMapping Delete an IdP group mapping (requires an elevated session)
 	// (DELETE /sso-group-mappings/{mapping_id})
 	DeleteSsoGroupMapping(w http.ResponseWriter, r *http.Request, mappingId Id, params DeleteSsoGroupMappingParams)
-	// ListSsoProviders Danh sách IdP đã cấu hình và trạng thái kết nối
+	// ListSsoProviders List configured IdPs and their connection status
 	// (GET /sso-providers)
 	ListSsoProviders(w http.ResponseWriter, r *http.Request, params ListSsoProvidersParams)
-	// TestSsoProvider Kiểm tra discovery, JWKS và xác thực client với IdP
+	// TestSsoProvider Check discovery, JWKS and client authentication against the IdP
 	// (POST /sso-providers/{provider_id}:test)
 	TestSsoProvider(w http.ResponseWriter, r *http.Request, providerId string)
 	// ListUnusedApiTokens API tokens (personal and service account) unused for more than policies.unused_token_days days
@@ -7672,7 +7672,7 @@ type ServerInterface interface {
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 type Unimplemented struct{}
 
-// GetApiDocs Trang tài liệu API dựng từ OpenAPI spec
+// GetApiDocs API documentation page built from the OpenAPI spec
 // (GET /api/docs)
 func (_ Unimplemented) GetApiDocs(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -7816,91 +7816,91 @@ func (_ Unimplemented) LogoutSsoRp(w http.ResponseWriter, r *http.Request, provi
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ReportClientError Tiếp nhận báo lỗi phía trình duyệt (server che dữ liệu nhạy cảm rồi ghi log)
+// ReportClientError Receive browser-side error reports (the server redacts sensitive data, then logs them)
 // (POST /client-errors)
 func (_ Unimplemented) ReportClientError(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListDatasets Danh mục dataset báo cáo người gọi được truy vấn (đủ quyền, plugin đang bật)
+// ListDatasets Catalog of report datasets the caller may query (has permission, plugin enabled)
 // (GET /datasets)
 func (_ Unimplemented) ListDatasets(w http.ResponseWriter, r *http.Request, params ListDatasetsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// QueryDataset Truy vấn một dataset (chỉ trả dữ liệu đã gộp, lọc theo quyền và phạm vi người gọi)
+// QueryDataset Query a dataset (returns aggregated data only, filtered by the caller's permissions and scopes)
 // (POST /datasets/{dataset_id}:query)
 func (_ Unimplemented) QueryDataset(w http.ResponseWriter, r *http.Request, datasetId string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListEmailTemplates Danh sách mẫu email ghi đè (theo mã và ngôn ngữ; tập nhỏ, không phân trang)
+// ListEmailTemplates List email template overrides (by code and language; small set, not paginated)
 // (GET /email-templates)
 func (_ Unimplemented) ListEmailTemplates(w http.ResponseWriter, r *http.Request, params ListEmailTemplatesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// PutEmailTemplate Ghi đè (upsert) một mẫu email cho một ngôn ngữ
+// PutEmailTemplate Override (upsert) an email template for one language
 // (PUT /email-templates/{code}/{locale})
 func (_ Unimplemented) PutEmailTemplate(w http.ResponseWriter, r *http.Request, code string, locale PutEmailTemplateParamsLocale, params PutEmailTemplateParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListExports Danh sách file xuất của bản thân
+// ListExports List your own export files
 // (GET /exports)
 func (_ Unimplemented) ListExports(w http.ResponseWriter, r *http.Request, params ListExportsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateExport Tạo tác vụ xuất dữ liệu nền (CSV hoặc JSON)
+// CreateExport Create a background data export job (CSV or JSON)
 // (POST /exports)
 func (_ Unimplemented) CreateExport(w http.ResponseWriter, r *http.Request, params CreateExportParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetExport Trạng thái và số dòng của tác vụ xuất
+// GetExport Get an export job's status and row count
 // (GET /exports/{export_id})
 func (_ Unimplemented) GetExport(w http.ResponseWriter, r *http.Request, exportId ExportId, params GetExportParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// DownloadExportFile Tải file đã xuất (lưu giữ 24 giờ)
+// DownloadExportFile Download an exported file (kept for 24 hours)
 // (GET /exports/{export_id}/file)
 func (_ Unimplemented) DownloadExportFile(w http.ResponseWriter, r *http.Request, exportId ExportId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// DownloadStoredFile Tải file lưu trữ qua URL ký sẵn (Deps.Storage.PresignGet)
+// DownloadStoredFile Download a stored file through a signed URL (Deps.Storage.PresignGet)
 // (GET /files/{token})
 func (_ Unimplemented) DownloadStoredFile(w http.ResponseWriter, r *http.Request, token string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListGroups Danh sách nhóm
+// ListGroups List groups
 // (GET /groups)
 func (_ Unimplemented) ListGroups(w http.ResponseWriter, r *http.Request, params ListGroupsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateGroup Tạo nhóm mới
+// CreateGroup Create a group
 // (POST /groups)
 func (_ Unimplemented) CreateGroup(w http.ResponseWriter, r *http.Request, params CreateGroupParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// DeleteGroup Xoá nhóm (chỉ khi không còn role binding)
+// DeleteGroup Delete a group (only when it has no role bindings)
 // (DELETE /groups/{group_id})
 func (_ Unimplemented) DeleteGroup(w http.ResponseWriter, r *http.Request, groupId GroupId, params DeleteGroupParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetGroup Chi tiết nhóm
+// GetGroup Get a group
 // (GET /groups/{group_id})
 func (_ Unimplemented) GetGroup(w http.ResponseWriter, r *http.Request, groupId GroupId, params GetGroupParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateGroup Cập nhật nhóm
+// UpdateGroup Update a group
 // (PATCH /groups/{group_id})
 func (_ Unimplemented) UpdateGroup(w http.ResponseWriter, r *http.Request, groupId GroupId, params UpdateGroupParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -7912,25 +7912,25 @@ func (_ Unimplemented) ListGroupHistory(w http.ResponseWriter, r *http.Request, 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListGroupMembers Danh sách thành viên nhóm
+// ListGroupMembers List group members
 // (GET /groups/{group_id}/members)
 func (_ Unimplemented) ListGroupMembers(w http.ResponseWriter, r *http.Request, groupId GroupId, params ListGroupMembersParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// AddGroupMember Thêm thành viên vào nhóm
+// AddGroupMember Add a member to a group
 // (POST /groups/{group_id}/members)
 func (_ Unimplemented) AddGroupMember(w http.ResponseWriter, r *http.Request, groupId GroupId, params AddGroupMemberParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// RemoveGroupMember Bỏ thành viên khỏi nhóm
+// RemoveGroupMember Remove a member from a group
 // (DELETE /groups/{group_id}/members/{user_id})
 func (_ Unimplemented) RemoveGroupMember(w http.ResponseWriter, r *http.Request, groupId GroupId, userId UserId, params RemoveGroupMemberParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateGroupMember Cập nhật thời hạn thành viên nhóm
+// UpdateGroupMember Update a group membership's expiry
 // (PATCH /groups/{group_id}/members/{user_id})
 func (_ Unimplemented) UpdateGroupMember(w http.ResponseWriter, r *http.Request, groupId GroupId, userId UserId, params UpdateGroupMemberParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -7948,85 +7948,85 @@ func (_ Unimplemented) BatchRemoveGroupMembers(w http.ResponseWriter, r *http.Re
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetHealthz Liveness probe (ngoài /api/v1, chỉ trong cluster)
+// GetHealthz Liveness probe (outside /api/v1, in-cluster only)
 // (GET /healthz)
 func (_ Unimplemented) GetHealthz(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// DownloadImportTemplate Tải file CSV mẫu có dòng tiêu đề chuẩn
+// DownloadImportTemplate Download the CSV template with the standard header row
 // (GET /import-kinds/{kind}/template)
 func (_ Unimplemented) DownloadImportTemplate(w http.ResponseWriter, r *http.Request, kind string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListImports Danh sách phiên nhập dữ liệu
+// ListImports List import sessions
 // (GET /imports)
 func (_ Unimplemented) ListImports(w http.ResponseWriter, r *http.Request, params ListImportsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateImport Tải lên file CSV để kiểm tra (chưa ghi dữ liệu)
+// CreateImport Upload a CSV file for validation (no data is written yet)
 // (POST /imports)
 func (_ Unimplemented) CreateImport(w http.ResponseWriter, r *http.Request, params CreateImportParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetImport Trạng thái và tổng kết phiên nhập
+// GetImport Get an import session's status and summary
 // (GET /imports/{import_id})
 func (_ Unimplemented) GetImport(w http.ResponseWriter, r *http.Request, importId ImportId, params GetImportParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListImportRows Danh sách từng dòng trong phiên nhập
+// ListImportRows List the rows of an import session
 // (GET /imports/{import_id}/rows)
 func (_ Unimplemented) ListImportRows(w http.ResponseWriter, r *http.Request, importId ImportId, params ListImportRowsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CancelImport Huỷ phiên nhập khi chưa commit
+// CancelImport Cancel an import session that is not committed
 // (POST /imports/{import_id}:cancel)
 func (_ Unimplemented) CancelImport(w http.ResponseWriter, r *http.Request, importId ImportId, params CancelImportParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CommitImport Thực thi ghi dữ liệu phiên nhập trong một transaction
+// CommitImport Write an import session's data in one transaction
 // (POST /imports/{import_id}:commit)
 func (_ Unimplemented) CommitImport(w http.ResponseWriter, r *http.Request, importId ImportId, params CommitImportParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListIntegrationPolicies Danh sách chính sách tích hợp (cấu hình hiện tại, đã duyệt, hiệu lực, thay đổi chờ duyệt)
+// ListIntegrationPolicies List integration policies (current configuration, approved, effective, pending changes)
 // (GET /integration-policies)
 func (_ Unimplemented) ListIntegrationPolicies(w http.ResponseWriter, r *http.Request, params ListIntegrationPoliciesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ApproveIntegrationPolicy Duyệt chính sách hiện tại của một integration (cần phiên nâng cấp)
+// ApproveIntegrationPolicy Approve an integration's current policy (requires an elevated session)
 // (POST /integration-policies/{integration_id}:approve)
 func (_ Unimplemented) ApproveIntegrationPolicy(w http.ResponseWriter, r *http.Request, integrationId IntegrationId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListJobs Danh sách hàng đợi job nền
+// ListJobs List background job queues
 // (GET /jobs)
 func (_ Unimplemented) ListJobs(w http.ResponseWriter, r *http.Request, params ListJobsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetJob Trạng thái một job nền
+// GetJob Get a background job's status
 // (GET /jobs/{job_id})
 func (_ Unimplemented) GetJob(w http.ResponseWriter, r *http.Request, jobId JobId, params GetJobParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CancelJob Huỷ job chưa hoàn tất
+// CancelJob Cancel an unfinished job
 // (POST /jobs/{job_id}:cancel)
 func (_ Unimplemented) CancelJob(w http.ResponseWriter, r *http.Request, jobId JobId, params CancelJobParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// RetryJob Chạy lại job thất bại
+// RetryJob Retry a failed job
 // (POST /jobs/{job_id}:retry)
 func (_ Unimplemented) RetryJob(w http.ResponseWriter, r *http.Request, jobId JobId, params RetryJobParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -8230,151 +8230,151 @@ func (_ Unimplemented) RevokeOtherMySessions(w http.ResponseWriter, r *http.Requ
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetMeta Siêu dữ liệu ứng dụng (phiên bản, tính năng, ngôn ngữ, loại nhập/xuất)
+// GetMeta Application metadata (version, features, languages, import/export kinds)
 // (GET /meta)
 func (_ Unimplemented) GetMeta(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetMetrics Metric Prometheus (chỉ trong cluster)
+// GetMetrics Prometheus metrics (in-cluster only)
 // (GET /metrics)
 func (_ Unimplemented) GetMetrics(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListPermissions Danh mục quyền của lõi và mọi module
+// ListPermissions Permission catalog of the core and all modules
 // (GET /permissions)
 func (_ Unimplemented) ListPermissions(w http.ResponseWriter, r *http.Request, params ListPermissionsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListPlugins Danh sách plugin (manifest, trạng thái, phụ thuộc, năng lực, quyền, route, job, schema cài đặt)
+// ListPlugins List plugins (manifest, state, dependencies, capabilities, permissions, routes, jobs, settings schema)
 // (GET /plugins)
 func (_ Unimplemented) ListPlugins(w http.ResponseWriter, r *http.Request, params ListPluginsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetPlugin Chi tiết một plugin
+// GetPlugin Get a plugin
 // (GET /plugins/{plugin_id})
 func (_ Unimplemented) GetPlugin(w http.ResponseWriter, r *http.Request, pluginId PluginId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetPluginSettings Giá trị cài đặt hiệu lực của plugin (không gồm trường bí mật)
+// GetPluginSettings A plugin's effective setting values (secret fields excluded)
 // (GET /plugins/{plugin_id}/settings)
 func (_ Unimplemented) GetPluginSettings(w http.ResponseWriter, r *http.Request, pluginId PluginId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdatePluginSettings Cập nhật cài đặt plugin bằng merge-patch (cần phiên nâng cấp)
+// UpdatePluginSettings Update plugin settings with a merge-patch (requires an elevated session)
 // (PATCH /plugins/{plugin_id}/settings)
 func (_ Unimplemented) UpdatePluginSettings(w http.ResponseWriter, r *http.Request, pluginId PluginId, params UpdatePluginSettingsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ApprovePluginCapabilities Duyệt bộ năng lực hiện tại của plugin (cần phiên nâng cấp)
+// ApprovePluginCapabilities Approve a plugin's current capability set (requires an elevated session)
 // (POST /plugins/{plugin_id}:approveCapabilities)
 func (_ Unimplemented) ApprovePluginCapabilities(w http.ResponseWriter, r *http.Request, pluginId PluginId, params ApprovePluginCapabilitiesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// DisablePlugin Tắt plugin (cần phiên nâng cấp; dữ liệu và role binding giữ nguyên)
+// DisablePlugin Disable a plugin (requires an elevated session; data and role bindings are kept)
 // (POST /plugins/{plugin_id}:disable)
 func (_ Unimplemented) DisablePlugin(w http.ResponseWriter, r *http.Request, pluginId PluginId, params DisablePluginParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// EnablePlugin Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped ngay, không chờ tripped_until)
+// EnablePlugin Enable a plugin (requires an elevated session; clears the tripped state at once, without waiting for tripped_until)
 // (POST /plugins/{plugin_id}:enable)
 func (_ Unimplemented) EnablePlugin(w http.ResponseWriter, r *http.Request, pluginId PluginId, params EnablePluginParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetPrivacyNotice Phiên bản hiện tại của thông báo xử lý dữ liệu cá nhân
+// GetPrivacyNotice Current version of the personal data processing notice
 // (GET /privacy-notice)
 func (_ Unimplemented) GetPrivacyNotice(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// PublishPrivacyNotice Phát hành phiên bản mới của thông báo xử lý dữ liệu cá nhân (cần phiên nâng cấp)
+// PublishPrivacyNotice Publish a new version of the personal data processing notice (requires an elevated session)
 // (PUT /privacy-notice)
 func (_ Unimplemented) PublishPrivacyNotice(w http.ResponseWriter, r *http.Request, params PublishPrivacyNoticeParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetReadyz Readiness probe kiểm tra DB và migration (ngoài /api/v1)
+// GetReadyz Readiness probe checking the database and migrations (outside /api/v1)
 // (GET /readyz)
 func (_ Unimplemented) GetReadyz(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListReports Báo cáo của tôi, báo cáo chia sẻ và báo cáo có sẵn
+// ListReports My reports, shared reports and built-in reports
 // (GET /reports)
 func (_ Unimplemented) ListReports(w http.ResponseWriter, r *http.Request, params ListReportsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateReport Lưu báo cáo mới (mọi dataset phải là dataset người gọi được xem)
+// CreateReport Save a new report (every dataset must be one the caller can view)
 // (POST /reports)
 func (_ Unimplemented) CreateReport(w http.ResponseWriter, r *http.Request, params CreateReportParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListReportDatasets Dataset dùng được trong dashboard theo quyền của người gọi
+// ListReportDatasets Datasets usable in dashboards under the caller's permissions
 // (GET /reports/datasets)
 func (_ Unimplemented) ListReportDatasets(w http.ResponseWriter, r *http.Request, params ListReportDatasetsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// DeleteReport Xoá báo cáo của tôi hoặc báo cáo dựng sẵn nếu có quyền quản lý
+// DeleteReport Delete my report, or a built-in report with the manage permission
 // (DELETE /reports/{report_id})
 func (_ Unimplemented) DeleteReport(w http.ResponseWriter, r *http.Request, reportId Id, params DeleteReportParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetReport Xem báo cáo (của tôi, chia sẻ hoặc có sẵn)
+// GetReport View a report (mine, shared or built-in)
 // (GET /reports/{report_id})
 func (_ Unimplemented) GetReport(w http.ResponseWriter, r *http.Request, reportId Id) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateReport Sửa báo cáo của tôi (JSON Merge Patch, If-Match)
+// UpdateReport Edit my report (JSON Merge Patch, If-Match)
 // (PATCH /reports/{report_id})
 func (_ Unimplemented) UpdateReport(w http.ResponseWriter, r *http.Request, reportId Id, params UpdateReportParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetReportResults Chạy báo cáo với quyền của người gọi (không lưu kết quả)
+// GetReportResults Run a report with the caller's permissions (results are not stored)
 // (GET /reports/{report_id}/results)
 func (_ Unimplemented) GetReportResults(w http.ResponseWriter, r *http.Request, reportId Id, params GetReportResultsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// PreviewReport Chạy thử một định nghĩa chưa lưu (trình dựng báo cáo)
+// PreviewReport Test run an unsaved definition (report builder)
 // (POST /reports:preview)
 func (_ Unimplemented) PreviewReport(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListRoleBindings Danh sách phân quyền (role bindings)
+// ListRoleBindings List role assignments (role bindings)
 // (GET /role-bindings)
 func (_ Unimplemented) ListRoleBindings(w http.ResponseWriter, r *http.Request, params ListRoleBindingsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateRoleBinding Gán vai trò cho user, nhóm hoặc service account
+// CreateRoleBinding Assign a role to a user, group or service account
 // (POST /role-bindings)
 func (_ Unimplemented) CreateRoleBinding(w http.ResponseWriter, r *http.Request, params CreateRoleBindingParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// DeleteRoleBinding Gỡ vai trò
+// DeleteRoleBinding Remove a role
 // (DELETE /role-bindings/{role_binding_id})
 func (_ Unimplemented) DeleteRoleBinding(w http.ResponseWriter, r *http.Request, roleBindingId Id, params DeleteRoleBindingParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateRoleBinding Cập nhật thời hạn role binding (không áp cho super admin)
+// UpdateRoleBinding Update a role binding's expiry (not applicable to super admin)
 // (PATCH /role-bindings/{role_binding_id})
 func (_ Unimplemented) UpdateRoleBinding(w http.ResponseWriter, r *http.Request, roleBindingId Id, params UpdateRoleBindingParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -8386,31 +8386,31 @@ func (_ Unimplemented) BatchDeleteRoleBindings(w http.ResponseWriter, r *http.Re
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListRoles Danh sách vai trò mặc định và tuỳ chỉnh
+// ListRoles List default and custom roles
 // (GET /roles)
 func (_ Unimplemented) ListRoles(w http.ResponseWriter, r *http.Request, params ListRolesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateRole Tạo vai trò tuỳ chỉnh
+// CreateRole Create a custom role
 // (POST /roles)
 func (_ Unimplemented) CreateRole(w http.ResponseWriter, r *http.Request, params CreateRoleParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// DeleteRole Xoá vai trò tuỳ chỉnh không còn binding
+// DeleteRole Delete a custom role that has no bindings
 // (DELETE /roles/{role_id})
 func (_ Unimplemented) DeleteRole(w http.ResponseWriter, r *http.Request, roleId RoleId, params DeleteRoleParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetRole Chi tiết vai trò
+// GetRole Get a role
 // (GET /roles/{role_id})
 func (_ Unimplemented) GetRole(w http.ResponseWriter, r *http.Request, roleId RoleId, params GetRoleParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateRole Cập nhật vai trò tuỳ chỉnh (hỗ trợ dry_run)
+// UpdateRole Update a custom role (supports dry_run)
 // (PATCH /roles/{role_id})
 func (_ Unimplemented) UpdateRole(w http.ResponseWriter, r *http.Request, roleId RoleId, params UpdateRoleParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -8422,55 +8422,55 @@ func (_ Unimplemented) ListRoleHistory(w http.ResponseWriter, r *http.Request, r
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListScimTokens Danh sách SCIM token
+// ListScimTokens List SCIM tokens
 // (GET /scim-tokens)
 func (_ Unimplemented) ListScimTokens(w http.ResponseWriter, r *http.Request, params ListScimTokensParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateScimToken Tạo SCIM token cho IdP (hạn tối đa 365 ngày, cần phiên nâng cấp)
+// CreateScimToken Create a SCIM token for an IdP (at most 365 days, requires an elevated session)
 // (POST /scim-tokens)
 func (_ Unimplemented) CreateScimToken(w http.ResponseWriter, r *http.Request, params CreateScimTokenParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// RevokeScimToken Thu hồi SCIM token
+// RevokeScimToken Revoke a SCIM token
 // (DELETE /scim-tokens/{token_id})
 func (_ Unimplemented) RevokeScimToken(w http.ResponseWriter, r *http.Request, tokenId Id) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListScimGroups SCIM 2.0 liệt kê nhóm
+// ListScimGroups SCIM 2.0 list groups
 // (GET /scim/v2/Groups)
 func (_ Unimplemented) ListScimGroups(w http.ResponseWriter, r *http.Request, params ListScimGroupsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateScimGroup SCIM 2.0 tạo nhóm
+// CreateScimGroup SCIM 2.0 create a group
 // (POST /scim/v2/Groups)
 func (_ Unimplemented) CreateScimGroup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// DeleteScimGroup SCIM 2.0 xoá nhóm (409 nếu nhóm đang được gán quyền; không xoá user)
+// DeleteScimGroup SCIM 2.0 delete a group (409 if the group holds role assignments; users are not deleted)
 // (DELETE /scim/v2/Groups/{id})
 func (_ Unimplemented) DeleteScimGroup(w http.ResponseWriter, r *http.Request, id string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetScimGroup SCIM 2.0 đọc nhóm
+// GetScimGroup SCIM 2.0 read a group
 // (GET /scim/v2/Groups/{id})
 func (_ Unimplemented) GetScimGroup(w http.ResponseWriter, r *http.Request, id string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// PatchScimGroup SCIM 2.0 cập nhật tên và thành viên nhóm (add/replace/remove)
+// PatchScimGroup SCIM 2.0 update group name and members (add/replace/remove)
 // (PATCH /scim/v2/Groups/{id})
 func (_ Unimplemented) PatchScimGroup(w http.ResponseWriter, r *http.Request, id string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ReplaceScimGroup SCIM 2.0 thay thế nhóm (displayName và thành viên nguồn scim)
+// ReplaceScimGroup SCIM 2.0 replace a group (displayName and members of source scim)
 // (PUT /scim/v2/Groups/{id})
 func (_ Unimplemented) ReplaceScimGroup(w http.ResponseWriter, r *http.Request, id string) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -8494,67 +8494,67 @@ func (_ Unimplemented) GetScimServiceProviderConfig(w http.ResponseWriter, r *ht
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListScimUsers SCIM 2.0 liệt kê người dùng
+// ListScimUsers SCIM 2.0 list users
 // (GET /scim/v2/Users)
 func (_ Unimplemented) ListScimUsers(w http.ResponseWriter, r *http.Request, params ListScimUsersParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateScimUser SCIM 2.0 cấp tài khoản người dùng
+// CreateScimUser SCIM 2.0 provision a user account
 // (POST /scim/v2/Users)
 func (_ Unimplemented) CreateScimUser(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// DeleteScimUser SCIM 2.0 xoá người dùng = vô hiệu hoá (active false, IAM-03); không xoá cứng
+// DeleteScimUser SCIM 2.0 delete user = disable (active false, IAM-03); no hard delete
 // (DELETE /scim/v2/Users/{id})
 func (_ Unimplemented) DeleteScimUser(w http.ResponseWriter, r *http.Request, id string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetScimUser SCIM 2.0 đọc người dùng
+// GetScimUser SCIM 2.0 read a user
 // (GET /scim/v2/Users/{id})
 func (_ Unimplemented) GetScimUser(w http.ResponseWriter, r *http.Request, id string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// PatchScimUser SCIM 2.0 sửa từng phần người dùng (PatchOp)
+// PatchScimUser SCIM 2.0 partially update a user (PatchOp)
 // (PATCH /scim/v2/Users/{id})
 func (_ Unimplemented) PatchScimUser(w http.ResponseWriter, r *http.Request, id string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ReplaceScimUser SCIM 2.0 cập nhật toàn bộ người dùng (active false = vô hiệu hoá)
+// ReplaceScimUser SCIM 2.0 replace a user (active false = disable)
 // (PUT /scim/v2/Users/{id})
 func (_ Unimplemented) ReplaceScimUser(w http.ResponseWriter, r *http.Request, id string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GlobalSearch Tìm kiếm toàn cục (gộp lõi và module, tối đa 20 kết quả, lọc quyền)
+// GlobalSearch Global search (merges core and modules, at most 20 results, permission filtered)
 // (GET /search)
 func (_ Unimplemented) GlobalSearch(w http.ResponseWriter, r *http.Request, params GlobalSearchParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListServiceAccounts Danh sách service account trong phạm vi người gọi quản lý
+// ListServiceAccounts List service accounts the caller manages
 // (GET /service-accounts)
 func (_ Unimplemented) ListServiceAccounts(w http.ResponseWriter, r *http.Request, params ListServiceAccountsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateServiceAccount Tạo service account mới
+// CreateServiceAccount Create a service account
 // (POST /service-accounts)
 func (_ Unimplemented) CreateServiceAccount(w http.ResponseWriter, r *http.Request, params CreateServiceAccountParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetServiceAccount Chi tiết service account
+// GetServiceAccount Get a service account
 // (GET /service-accounts/{service_account_id})
 func (_ Unimplemented) GetServiceAccount(w http.ResponseWriter, r *http.Request, serviceAccountId ServiceAccountId, params GetServiceAccountParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateServiceAccount Cập nhật service account
+// UpdateServiceAccount Update a service account
 // (PATCH /service-accounts/{service_account_id})
 func (_ Unimplemented) UpdateServiceAccount(w http.ResponseWriter, r *http.Request, serviceAccountId ServiceAccountId, params UpdateServiceAccountParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -8566,79 +8566,79 @@ func (_ Unimplemented) ListServiceAccountHistory(w http.ResponseWriter, r *http.
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListServiceAccountTokens Danh sách API token của service account
+// ListServiceAccountTokens List a service account's API tokens
 // (GET /service-accounts/{service_account_id}/tokens)
 func (_ Unimplemented) ListServiceAccountTokens(w http.ResponseWriter, r *http.Request, serviceAccountId ServiceAccountId, params ListServiceAccountTokensParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateServiceAccountToken Tạo API token cho service account (hạn tối đa 365 ngày, cần phiên nâng cấp)
+// CreateServiceAccountToken Create an API token for a service account (at most 365 days, requires an elevated session)
 // (POST /service-accounts/{service_account_id}/tokens)
 func (_ Unimplemented) CreateServiceAccountToken(w http.ResponseWriter, r *http.Request, serviceAccountId ServiceAccountId, params CreateServiceAccountTokenParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// RevokeServiceAccountToken Thu hồi token của service account
+// RevokeServiceAccountToken Revoke a service account token
 // (DELETE /service-accounts/{service_account_id}/tokens/{token_id})
 func (_ Unimplemented) RevokeServiceAccountToken(w http.ResponseWriter, r *http.Request, serviceAccountId ServiceAccountId, tokenId Id) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// DisableServiceAccount Vô hiệu hoá service account và ngừng mọi token
+// DisableServiceAccount Disable a service account and stop all of its tokens
 // (POST /service-accounts/{service_account_id}:disable)
 func (_ Unimplemented) DisableServiceAccount(w http.ResponseWriter, r *http.Request, serviceAccountId ServiceAccountId, params DisableServiceAccountParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// EnableServiceAccount Kích hoạt lại service account
+// EnableServiceAccount Re-enable a service account
 // (POST /service-accounts/{service_account_id}:enable)
 func (_ Unimplemented) EnableServiceAccount(w http.ResponseWriter, r *http.Request, serviceAccountId ServiceAccountId, params EnableServiceAccountParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetSettings Lấy cài đặt hệ thống theo mục (không trả mật khẩu SMTP)
+// GetSettings Get system settings by section (the SMTP password is not returned)
 // (GET /settings)
 func (_ Unimplemented) GetSettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateSettings Cập nhật cài đặt hệ thống bằng merge-patch theo mục (cần phiên nâng cấp)
+// UpdateSettings Update system settings with a per-section merge-patch (requires an elevated session)
 // (PATCH /settings)
 func (_ Unimplemented) UpdateSettings(w http.ResponseWriter, r *http.Request, params UpdateSettingsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// SendTestEmail Gửi email thử qua SMTP đã cấu hình
+// SendTestEmail Send a test email through the configured SMTP server
 // (POST /settings:testEmail)
 func (_ Unimplemented) SendTestEmail(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListSsoGroupMappings Danh sách ánh xạ nhóm IdP sang nhóm nội bộ
+// ListSsoGroupMappings List mappings from IdP groups to internal groups
 // (GET /sso-group-mappings)
 func (_ Unimplemented) ListSsoGroupMappings(w http.ResponseWriter, r *http.Request, params ListSsoGroupMappingsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateSsoGroupMapping Tạo ánh xạ nhóm IdP (cần phiên nâng cấp, từ chối nhóm super admin)
+// CreateSsoGroupMapping Create an IdP group mapping (requires an elevated session, rejects super admin groups)
 // (POST /sso-group-mappings)
 func (_ Unimplemented) CreateSsoGroupMapping(w http.ResponseWriter, r *http.Request, params CreateSsoGroupMappingParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// DeleteSsoGroupMapping Xoá ánh xạ nhóm IdP (cần phiên nâng cấp)
+// DeleteSsoGroupMapping Delete an IdP group mapping (requires an elevated session)
 // (DELETE /sso-group-mappings/{mapping_id})
 func (_ Unimplemented) DeleteSsoGroupMapping(w http.ResponseWriter, r *http.Request, mappingId Id, params DeleteSsoGroupMappingParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListSsoProviders Danh sách IdP đã cấu hình và trạng thái kết nối
+// ListSsoProviders List configured IdPs and their connection status
 // (GET /sso-providers)
 func (_ Unimplemented) ListSsoProviders(w http.ResponseWriter, r *http.Request, params ListSsoProvidersParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// TestSsoProvider Kiểm tra discovery, JWKS và xác thực client với IdP
+// TestSsoProvider Check discovery, JWKS and client authentication against the IdP
 // (POST /sso-providers/{provider_id}:test)
 func (_ Unimplemented) TestSsoProvider(w http.ResponseWriter, r *http.Request, providerId string) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -44356,7 +44356,7 @@ func (response BatchResendUserInvitations429ApplicationProblemPlusJSONResponse) 
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
-	// GetApiDocs Trang tài liệu API dựng từ OpenAPI spec
+	// GetApiDocs API documentation page built from the OpenAPI spec
 	// (GET /api/docs)
 	GetApiDocs(ctx context.Context, request GetApiDocsRequestObject) (GetApiDocsResponseObject, error)
 	// ListAuditActions Catalog of core and module audit actions
@@ -44428,64 +44428,64 @@ type StrictServerInterface interface {
 	// LogoutSsoRp RP-initiated sign-out (revokes the session, then redirects to the identity provider's end_session_endpoint when sso.rp_logout is on)
 	// (GET /auth/sso/{provider_id}/logout)
 	LogoutSsoRp(ctx context.Context, request LogoutSsoRpRequestObject) (LogoutSsoRpResponseObject, error)
-	// ReportClientError Tiếp nhận báo lỗi phía trình duyệt (server che dữ liệu nhạy cảm rồi ghi log)
+	// ReportClientError Receive browser-side error reports (the server redacts sensitive data, then logs them)
 	// (POST /client-errors)
 	ReportClientError(ctx context.Context, request ReportClientErrorRequestObject) (ReportClientErrorResponseObject, error)
-	// ListDatasets Danh mục dataset báo cáo người gọi được truy vấn (đủ quyền, plugin đang bật)
+	// ListDatasets Catalog of report datasets the caller may query (has permission, plugin enabled)
 	// (GET /datasets)
 	ListDatasets(ctx context.Context, request ListDatasetsRequestObject) (ListDatasetsResponseObject, error)
-	// QueryDataset Truy vấn một dataset (chỉ trả dữ liệu đã gộp, lọc theo quyền và phạm vi người gọi)
+	// QueryDataset Query a dataset (returns aggregated data only, filtered by the caller's permissions and scopes)
 	// (POST /datasets/{dataset_id}:query)
 	QueryDataset(ctx context.Context, request QueryDatasetRequestObject) (QueryDatasetResponseObject, error)
-	// ListEmailTemplates Danh sách mẫu email ghi đè (theo mã và ngôn ngữ; tập nhỏ, không phân trang)
+	// ListEmailTemplates List email template overrides (by code and language; small set, not paginated)
 	// (GET /email-templates)
 	ListEmailTemplates(ctx context.Context, request ListEmailTemplatesRequestObject) (ListEmailTemplatesResponseObject, error)
-	// PutEmailTemplate Ghi đè (upsert) một mẫu email cho một ngôn ngữ
+	// PutEmailTemplate Override (upsert) an email template for one language
 	// (PUT /email-templates/{code}/{locale})
 	PutEmailTemplate(ctx context.Context, request PutEmailTemplateRequestObject) (PutEmailTemplateResponseObject, error)
-	// ListExports Danh sách file xuất của bản thân
+	// ListExports List your own export files
 	// (GET /exports)
 	ListExports(ctx context.Context, request ListExportsRequestObject) (ListExportsResponseObject, error)
-	// CreateExport Tạo tác vụ xuất dữ liệu nền (CSV hoặc JSON)
+	// CreateExport Create a background data export job (CSV or JSON)
 	// (POST /exports)
 	CreateExport(ctx context.Context, request CreateExportRequestObject) (CreateExportResponseObject, error)
-	// GetExport Trạng thái và số dòng của tác vụ xuất
+	// GetExport Get an export job's status and row count
 	// (GET /exports/{export_id})
 	GetExport(ctx context.Context, request GetExportRequestObject) (GetExportResponseObject, error)
-	// DownloadExportFile Tải file đã xuất (lưu giữ 24 giờ)
+	// DownloadExportFile Download an exported file (kept for 24 hours)
 	// (GET /exports/{export_id}/file)
 	DownloadExportFile(ctx context.Context, request DownloadExportFileRequestObject) (DownloadExportFileResponseObject, error)
-	// DownloadStoredFile Tải file lưu trữ qua URL ký sẵn (Deps.Storage.PresignGet)
+	// DownloadStoredFile Download a stored file through a signed URL (Deps.Storage.PresignGet)
 	// (GET /files/{token})
 	DownloadStoredFile(ctx context.Context, request DownloadStoredFileRequestObject) (DownloadStoredFileResponseObject, error)
-	// ListGroups Danh sách nhóm
+	// ListGroups List groups
 	// (GET /groups)
 	ListGroups(ctx context.Context, request ListGroupsRequestObject) (ListGroupsResponseObject, error)
-	// CreateGroup Tạo nhóm mới
+	// CreateGroup Create a group
 	// (POST /groups)
 	CreateGroup(ctx context.Context, request CreateGroupRequestObject) (CreateGroupResponseObject, error)
-	// DeleteGroup Xoá nhóm (chỉ khi không còn role binding)
+	// DeleteGroup Delete a group (only when it has no role bindings)
 	// (DELETE /groups/{group_id})
 	DeleteGroup(ctx context.Context, request DeleteGroupRequestObject) (DeleteGroupResponseObject, error)
-	// GetGroup Chi tiết nhóm
+	// GetGroup Get a group
 	// (GET /groups/{group_id})
 	GetGroup(ctx context.Context, request GetGroupRequestObject) (GetGroupResponseObject, error)
-	// UpdateGroup Cập nhật nhóm
+	// UpdateGroup Update a group
 	// (PATCH /groups/{group_id})
 	UpdateGroup(ctx context.Context, request UpdateGroupRequestObject) (UpdateGroupResponseObject, error)
 	// ListGroupHistory Change history (audit) of a group
 	// (GET /groups/{group_id}/history)
 	ListGroupHistory(ctx context.Context, request ListGroupHistoryRequestObject) (ListGroupHistoryResponseObject, error)
-	// ListGroupMembers Danh sách thành viên nhóm
+	// ListGroupMembers List group members
 	// (GET /groups/{group_id}/members)
 	ListGroupMembers(ctx context.Context, request ListGroupMembersRequestObject) (ListGroupMembersResponseObject, error)
-	// AddGroupMember Thêm thành viên vào nhóm
+	// AddGroupMember Add a member to a group
 	// (POST /groups/{group_id}/members)
 	AddGroupMember(ctx context.Context, request AddGroupMemberRequestObject) (AddGroupMemberResponseObject, error)
-	// RemoveGroupMember Bỏ thành viên khỏi nhóm
+	// RemoveGroupMember Remove a member from a group
 	// (DELETE /groups/{group_id}/members/{user_id})
 	RemoveGroupMember(ctx context.Context, request RemoveGroupMemberRequestObject) (RemoveGroupMemberResponseObject, error)
-	// UpdateGroupMember Cập nhật thời hạn thành viên nhóm
+	// UpdateGroupMember Update a group membership's expiry
 	// (PATCH /groups/{group_id}/members/{user_id})
 	UpdateGroupMember(ctx context.Context, request UpdateGroupMemberRequestObject) (UpdateGroupMemberResponseObject, error)
 	// BatchAddGroupMembers Add members to a group in bulk
@@ -44494,46 +44494,46 @@ type StrictServerInterface interface {
 	// BatchRemoveGroupMembers Remove members from a group in bulk
 	// (POST /groups/{group_id}/members:batchRemove)
 	BatchRemoveGroupMembers(ctx context.Context, request BatchRemoveGroupMembersRequestObject) (BatchRemoveGroupMembersResponseObject, error)
-	// GetHealthz Liveness probe (ngoài /api/v1, chỉ trong cluster)
+	// GetHealthz Liveness probe (outside /api/v1, in-cluster only)
 	// (GET /healthz)
 	GetHealthz(ctx context.Context, request GetHealthzRequestObject) (GetHealthzResponseObject, error)
-	// DownloadImportTemplate Tải file CSV mẫu có dòng tiêu đề chuẩn
+	// DownloadImportTemplate Download the CSV template with the standard header row
 	// (GET /import-kinds/{kind}/template)
 	DownloadImportTemplate(ctx context.Context, request DownloadImportTemplateRequestObject) (DownloadImportTemplateResponseObject, error)
-	// ListImports Danh sách phiên nhập dữ liệu
+	// ListImports List import sessions
 	// (GET /imports)
 	ListImports(ctx context.Context, request ListImportsRequestObject) (ListImportsResponseObject, error)
-	// CreateImport Tải lên file CSV để kiểm tra (chưa ghi dữ liệu)
+	// CreateImport Upload a CSV file for validation (no data is written yet)
 	// (POST /imports)
 	CreateImport(ctx context.Context, request CreateImportRequestObject) (CreateImportResponseObject, error)
-	// GetImport Trạng thái và tổng kết phiên nhập
+	// GetImport Get an import session's status and summary
 	// (GET /imports/{import_id})
 	GetImport(ctx context.Context, request GetImportRequestObject) (GetImportResponseObject, error)
-	// ListImportRows Danh sách từng dòng trong phiên nhập
+	// ListImportRows List the rows of an import session
 	// (GET /imports/{import_id}/rows)
 	ListImportRows(ctx context.Context, request ListImportRowsRequestObject) (ListImportRowsResponseObject, error)
-	// CancelImport Huỷ phiên nhập khi chưa commit
+	// CancelImport Cancel an import session that is not committed
 	// (POST /imports/{import_id}:cancel)
 	CancelImport(ctx context.Context, request CancelImportRequestObject) (CancelImportResponseObject, error)
-	// CommitImport Thực thi ghi dữ liệu phiên nhập trong một transaction
+	// CommitImport Write an import session's data in one transaction
 	// (POST /imports/{import_id}:commit)
 	CommitImport(ctx context.Context, request CommitImportRequestObject) (CommitImportResponseObject, error)
-	// ListIntegrationPolicies Danh sách chính sách tích hợp (cấu hình hiện tại, đã duyệt, hiệu lực, thay đổi chờ duyệt)
+	// ListIntegrationPolicies List integration policies (current configuration, approved, effective, pending changes)
 	// (GET /integration-policies)
 	ListIntegrationPolicies(ctx context.Context, request ListIntegrationPoliciesRequestObject) (ListIntegrationPoliciesResponseObject, error)
-	// ApproveIntegrationPolicy Duyệt chính sách hiện tại của một integration (cần phiên nâng cấp)
+	// ApproveIntegrationPolicy Approve an integration's current policy (requires an elevated session)
 	// (POST /integration-policies/{integration_id}:approve)
 	ApproveIntegrationPolicy(ctx context.Context, request ApproveIntegrationPolicyRequestObject) (ApproveIntegrationPolicyResponseObject, error)
-	// ListJobs Danh sách hàng đợi job nền
+	// ListJobs List background job queues
 	// (GET /jobs)
 	ListJobs(ctx context.Context, request ListJobsRequestObject) (ListJobsResponseObject, error)
-	// GetJob Trạng thái một job nền
+	// GetJob Get a background job's status
 	// (GET /jobs/{job_id})
 	GetJob(ctx context.Context, request GetJobRequestObject) (GetJobResponseObject, error)
-	// CancelJob Huỷ job chưa hoàn tất
+	// CancelJob Cancel an unfinished job
 	// (POST /jobs/{job_id}:cancel)
 	CancelJob(ctx context.Context, request CancelJobRequestObject) (CancelJobResponseObject, error)
-	// RetryJob Chạy lại job thất bại
+	// RetryJob Retry a failed job
 	// (POST /jobs/{job_id}:retry)
 	RetryJob(ctx context.Context, request RetryJobRequestObject) (RetryJobResponseObject, error)
 	// BatchCancelJobs Cancel jobs in bulk
@@ -44635,127 +44635,127 @@ type StrictServerInterface interface {
 	// RevokeOtherMySessions Revoke all sessions on other devices
 	// (POST /me/sessions:revokeOthers)
 	RevokeOtherMySessions(ctx context.Context, request RevokeOtherMySessionsRequestObject) (RevokeOtherMySessionsResponseObject, error)
-	// GetMeta Siêu dữ liệu ứng dụng (phiên bản, tính năng, ngôn ngữ, loại nhập/xuất)
+	// GetMeta Application metadata (version, features, languages, import/export kinds)
 	// (GET /meta)
 	GetMeta(ctx context.Context, request GetMetaRequestObject) (GetMetaResponseObject, error)
-	// GetMetrics Metric Prometheus (chỉ trong cluster)
+	// GetMetrics Prometheus metrics (in-cluster only)
 	// (GET /metrics)
 	GetMetrics(ctx context.Context, request GetMetricsRequestObject) (GetMetricsResponseObject, error)
-	// ListPermissions Danh mục quyền của lõi và mọi module
+	// ListPermissions Permission catalog of the core and all modules
 	// (GET /permissions)
 	ListPermissions(ctx context.Context, request ListPermissionsRequestObject) (ListPermissionsResponseObject, error)
-	// ListPlugins Danh sách plugin (manifest, trạng thái, phụ thuộc, năng lực, quyền, route, job, schema cài đặt)
+	// ListPlugins List plugins (manifest, state, dependencies, capabilities, permissions, routes, jobs, settings schema)
 	// (GET /plugins)
 	ListPlugins(ctx context.Context, request ListPluginsRequestObject) (ListPluginsResponseObject, error)
-	// GetPlugin Chi tiết một plugin
+	// GetPlugin Get a plugin
 	// (GET /plugins/{plugin_id})
 	GetPlugin(ctx context.Context, request GetPluginRequestObject) (GetPluginResponseObject, error)
-	// GetPluginSettings Giá trị cài đặt hiệu lực của plugin (không gồm trường bí mật)
+	// GetPluginSettings A plugin's effective setting values (secret fields excluded)
 	// (GET /plugins/{plugin_id}/settings)
 	GetPluginSettings(ctx context.Context, request GetPluginSettingsRequestObject) (GetPluginSettingsResponseObject, error)
-	// UpdatePluginSettings Cập nhật cài đặt plugin bằng merge-patch (cần phiên nâng cấp)
+	// UpdatePluginSettings Update plugin settings with a merge-patch (requires an elevated session)
 	// (PATCH /plugins/{plugin_id}/settings)
 	UpdatePluginSettings(ctx context.Context, request UpdatePluginSettingsRequestObject) (UpdatePluginSettingsResponseObject, error)
-	// ApprovePluginCapabilities Duyệt bộ năng lực hiện tại của plugin (cần phiên nâng cấp)
+	// ApprovePluginCapabilities Approve a plugin's current capability set (requires an elevated session)
 	// (POST /plugins/{plugin_id}:approveCapabilities)
 	ApprovePluginCapabilities(ctx context.Context, request ApprovePluginCapabilitiesRequestObject) (ApprovePluginCapabilitiesResponseObject, error)
-	// DisablePlugin Tắt plugin (cần phiên nâng cấp; dữ liệu và role binding giữ nguyên)
+	// DisablePlugin Disable a plugin (requires an elevated session; data and role bindings are kept)
 	// (POST /plugins/{plugin_id}:disable)
 	DisablePlugin(ctx context.Context, request DisablePluginRequestObject) (DisablePluginResponseObject, error)
-	// EnablePlugin Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped ngay, không chờ tripped_until)
+	// EnablePlugin Enable a plugin (requires an elevated session; clears the tripped state at once, without waiting for tripped_until)
 	// (POST /plugins/{plugin_id}:enable)
 	EnablePlugin(ctx context.Context, request EnablePluginRequestObject) (EnablePluginResponseObject, error)
-	// GetPrivacyNotice Phiên bản hiện tại của thông báo xử lý dữ liệu cá nhân
+	// GetPrivacyNotice Current version of the personal data processing notice
 	// (GET /privacy-notice)
 	GetPrivacyNotice(ctx context.Context, request GetPrivacyNoticeRequestObject) (GetPrivacyNoticeResponseObject, error)
-	// PublishPrivacyNotice Phát hành phiên bản mới của thông báo xử lý dữ liệu cá nhân (cần phiên nâng cấp)
+	// PublishPrivacyNotice Publish a new version of the personal data processing notice (requires an elevated session)
 	// (PUT /privacy-notice)
 	PublishPrivacyNotice(ctx context.Context, request PublishPrivacyNoticeRequestObject) (PublishPrivacyNoticeResponseObject, error)
-	// GetReadyz Readiness probe kiểm tra DB và migration (ngoài /api/v1)
+	// GetReadyz Readiness probe checking the database and migrations (outside /api/v1)
 	// (GET /readyz)
 	GetReadyz(ctx context.Context, request GetReadyzRequestObject) (GetReadyzResponseObject, error)
-	// ListReports Báo cáo của tôi, báo cáo chia sẻ và báo cáo có sẵn
+	// ListReports My reports, shared reports and built-in reports
 	// (GET /reports)
 	ListReports(ctx context.Context, request ListReportsRequestObject) (ListReportsResponseObject, error)
-	// CreateReport Lưu báo cáo mới (mọi dataset phải là dataset người gọi được xem)
+	// CreateReport Save a new report (every dataset must be one the caller can view)
 	// (POST /reports)
 	CreateReport(ctx context.Context, request CreateReportRequestObject) (CreateReportResponseObject, error)
-	// ListReportDatasets Dataset dùng được trong dashboard theo quyền của người gọi
+	// ListReportDatasets Datasets usable in dashboards under the caller's permissions
 	// (GET /reports/datasets)
 	ListReportDatasets(ctx context.Context, request ListReportDatasetsRequestObject) (ListReportDatasetsResponseObject, error)
-	// DeleteReport Xoá báo cáo của tôi hoặc báo cáo dựng sẵn nếu có quyền quản lý
+	// DeleteReport Delete my report, or a built-in report with the manage permission
 	// (DELETE /reports/{report_id})
 	DeleteReport(ctx context.Context, request DeleteReportRequestObject) (DeleteReportResponseObject, error)
-	// GetReport Xem báo cáo (của tôi, chia sẻ hoặc có sẵn)
+	// GetReport View a report (mine, shared or built-in)
 	// (GET /reports/{report_id})
 	GetReport(ctx context.Context, request GetReportRequestObject) (GetReportResponseObject, error)
-	// UpdateReport Sửa báo cáo của tôi (JSON Merge Patch, If-Match)
+	// UpdateReport Edit my report (JSON Merge Patch, If-Match)
 	// (PATCH /reports/{report_id})
 	UpdateReport(ctx context.Context, request UpdateReportRequestObject) (UpdateReportResponseObject, error)
-	// GetReportResults Chạy báo cáo với quyền của người gọi (không lưu kết quả)
+	// GetReportResults Run a report with the caller's permissions (results are not stored)
 	// (GET /reports/{report_id}/results)
 	GetReportResults(ctx context.Context, request GetReportResultsRequestObject) (GetReportResultsResponseObject, error)
-	// PreviewReport Chạy thử một định nghĩa chưa lưu (trình dựng báo cáo)
+	// PreviewReport Test run an unsaved definition (report builder)
 	// (POST /reports:preview)
 	PreviewReport(ctx context.Context, request PreviewReportRequestObject) (PreviewReportResponseObject, error)
-	// ListRoleBindings Danh sách phân quyền (role bindings)
+	// ListRoleBindings List role assignments (role bindings)
 	// (GET /role-bindings)
 	ListRoleBindings(ctx context.Context, request ListRoleBindingsRequestObject) (ListRoleBindingsResponseObject, error)
-	// CreateRoleBinding Gán vai trò cho user, nhóm hoặc service account
+	// CreateRoleBinding Assign a role to a user, group or service account
 	// (POST /role-bindings)
 	CreateRoleBinding(ctx context.Context, request CreateRoleBindingRequestObject) (CreateRoleBindingResponseObject, error)
-	// DeleteRoleBinding Gỡ vai trò
+	// DeleteRoleBinding Remove a role
 	// (DELETE /role-bindings/{role_binding_id})
 	DeleteRoleBinding(ctx context.Context, request DeleteRoleBindingRequestObject) (DeleteRoleBindingResponseObject, error)
-	// UpdateRoleBinding Cập nhật thời hạn role binding (không áp cho super admin)
+	// UpdateRoleBinding Update a role binding's expiry (not applicable to super admin)
 	// (PATCH /role-bindings/{role_binding_id})
 	UpdateRoleBinding(ctx context.Context, request UpdateRoleBindingRequestObject) (UpdateRoleBindingResponseObject, error)
 	// BatchDeleteRoleBindings Delete role bindings in bulk
 	// (POST /role-bindings:batchDelete)
 	BatchDeleteRoleBindings(ctx context.Context, request BatchDeleteRoleBindingsRequestObject) (BatchDeleteRoleBindingsResponseObject, error)
-	// ListRoles Danh sách vai trò mặc định và tuỳ chỉnh
+	// ListRoles List default and custom roles
 	// (GET /roles)
 	ListRoles(ctx context.Context, request ListRolesRequestObject) (ListRolesResponseObject, error)
-	// CreateRole Tạo vai trò tuỳ chỉnh
+	// CreateRole Create a custom role
 	// (POST /roles)
 	CreateRole(ctx context.Context, request CreateRoleRequestObject) (CreateRoleResponseObject, error)
-	// DeleteRole Xoá vai trò tuỳ chỉnh không còn binding
+	// DeleteRole Delete a custom role that has no bindings
 	// (DELETE /roles/{role_id})
 	DeleteRole(ctx context.Context, request DeleteRoleRequestObject) (DeleteRoleResponseObject, error)
-	// GetRole Chi tiết vai trò
+	// GetRole Get a role
 	// (GET /roles/{role_id})
 	GetRole(ctx context.Context, request GetRoleRequestObject) (GetRoleResponseObject, error)
-	// UpdateRole Cập nhật vai trò tuỳ chỉnh (hỗ trợ dry_run)
+	// UpdateRole Update a custom role (supports dry_run)
 	// (PATCH /roles/{role_id})
 	UpdateRole(ctx context.Context, request UpdateRoleRequestObject) (UpdateRoleResponseObject, error)
 	// ListRoleHistory Change history (audit) of a role
 	// (GET /roles/{role_id}/history)
 	ListRoleHistory(ctx context.Context, request ListRoleHistoryRequestObject) (ListRoleHistoryResponseObject, error)
-	// ListScimTokens Danh sách SCIM token
+	// ListScimTokens List SCIM tokens
 	// (GET /scim-tokens)
 	ListScimTokens(ctx context.Context, request ListScimTokensRequestObject) (ListScimTokensResponseObject, error)
-	// CreateScimToken Tạo SCIM token cho IdP (hạn tối đa 365 ngày, cần phiên nâng cấp)
+	// CreateScimToken Create a SCIM token for an IdP (at most 365 days, requires an elevated session)
 	// (POST /scim-tokens)
 	CreateScimToken(ctx context.Context, request CreateScimTokenRequestObject) (CreateScimTokenResponseObject, error)
-	// RevokeScimToken Thu hồi SCIM token
+	// RevokeScimToken Revoke a SCIM token
 	// (DELETE /scim-tokens/{token_id})
 	RevokeScimToken(ctx context.Context, request RevokeScimTokenRequestObject) (RevokeScimTokenResponseObject, error)
-	// ListScimGroups SCIM 2.0 liệt kê nhóm
+	// ListScimGroups SCIM 2.0 list groups
 	// (GET /scim/v2/Groups)
 	ListScimGroups(ctx context.Context, request ListScimGroupsRequestObject) (ListScimGroupsResponseObject, error)
-	// CreateScimGroup SCIM 2.0 tạo nhóm
+	// CreateScimGroup SCIM 2.0 create a group
 	// (POST /scim/v2/Groups)
 	CreateScimGroup(ctx context.Context, request CreateScimGroupRequestObject) (CreateScimGroupResponseObject, error)
-	// DeleteScimGroup SCIM 2.0 xoá nhóm (409 nếu nhóm đang được gán quyền; không xoá user)
+	// DeleteScimGroup SCIM 2.0 delete a group (409 if the group holds role assignments; users are not deleted)
 	// (DELETE /scim/v2/Groups/{id})
 	DeleteScimGroup(ctx context.Context, request DeleteScimGroupRequestObject) (DeleteScimGroupResponseObject, error)
-	// GetScimGroup SCIM 2.0 đọc nhóm
+	// GetScimGroup SCIM 2.0 read a group
 	// (GET /scim/v2/Groups/{id})
 	GetScimGroup(ctx context.Context, request GetScimGroupRequestObject) (GetScimGroupResponseObject, error)
-	// PatchScimGroup SCIM 2.0 cập nhật tên và thành viên nhóm (add/replace/remove)
+	// PatchScimGroup SCIM 2.0 update group name and members (add/replace/remove)
 	// (PATCH /scim/v2/Groups/{id})
 	PatchScimGroup(ctx context.Context, request PatchScimGroupRequestObject) (PatchScimGroupResponseObject, error)
-	// ReplaceScimGroup SCIM 2.0 thay thế nhóm (displayName và thành viên nguồn scim)
+	// ReplaceScimGroup SCIM 2.0 replace a group (displayName and members of source scim)
 	// (PUT /scim/v2/Groups/{id})
 	ReplaceScimGroup(ctx context.Context, request ReplaceScimGroupRequestObject) (ReplaceScimGroupResponseObject, error)
 	// ListScimResourceTypes SCIM 2.0 ResourceTypes
@@ -44767,79 +44767,79 @@ type StrictServerInterface interface {
 	// GetScimServiceProviderConfig SCIM 2.0 ServiceProviderConfig
 	// (GET /scim/v2/ServiceProviderConfig)
 	GetScimServiceProviderConfig(ctx context.Context, request GetScimServiceProviderConfigRequestObject) (GetScimServiceProviderConfigResponseObject, error)
-	// ListScimUsers SCIM 2.0 liệt kê người dùng
+	// ListScimUsers SCIM 2.0 list users
 	// (GET /scim/v2/Users)
 	ListScimUsers(ctx context.Context, request ListScimUsersRequestObject) (ListScimUsersResponseObject, error)
-	// CreateScimUser SCIM 2.0 cấp tài khoản người dùng
+	// CreateScimUser SCIM 2.0 provision a user account
 	// (POST /scim/v2/Users)
 	CreateScimUser(ctx context.Context, request CreateScimUserRequestObject) (CreateScimUserResponseObject, error)
-	// DeleteScimUser SCIM 2.0 xoá người dùng = vô hiệu hoá (active false, IAM-03); không xoá cứng
+	// DeleteScimUser SCIM 2.0 delete user = disable (active false, IAM-03); no hard delete
 	// (DELETE /scim/v2/Users/{id})
 	DeleteScimUser(ctx context.Context, request DeleteScimUserRequestObject) (DeleteScimUserResponseObject, error)
-	// GetScimUser SCIM 2.0 đọc người dùng
+	// GetScimUser SCIM 2.0 read a user
 	// (GET /scim/v2/Users/{id})
 	GetScimUser(ctx context.Context, request GetScimUserRequestObject) (GetScimUserResponseObject, error)
-	// PatchScimUser SCIM 2.0 sửa từng phần người dùng (PatchOp)
+	// PatchScimUser SCIM 2.0 partially update a user (PatchOp)
 	// (PATCH /scim/v2/Users/{id})
 	PatchScimUser(ctx context.Context, request PatchScimUserRequestObject) (PatchScimUserResponseObject, error)
-	// ReplaceScimUser SCIM 2.0 cập nhật toàn bộ người dùng (active false = vô hiệu hoá)
+	// ReplaceScimUser SCIM 2.0 replace a user (active false = disable)
 	// (PUT /scim/v2/Users/{id})
 	ReplaceScimUser(ctx context.Context, request ReplaceScimUserRequestObject) (ReplaceScimUserResponseObject, error)
-	// GlobalSearch Tìm kiếm toàn cục (gộp lõi và module, tối đa 20 kết quả, lọc quyền)
+	// GlobalSearch Global search (merges core and modules, at most 20 results, permission filtered)
 	// (GET /search)
 	GlobalSearch(ctx context.Context, request GlobalSearchRequestObject) (GlobalSearchResponseObject, error)
-	// ListServiceAccounts Danh sách service account trong phạm vi người gọi quản lý
+	// ListServiceAccounts List service accounts the caller manages
 	// (GET /service-accounts)
 	ListServiceAccounts(ctx context.Context, request ListServiceAccountsRequestObject) (ListServiceAccountsResponseObject, error)
-	// CreateServiceAccount Tạo service account mới
+	// CreateServiceAccount Create a service account
 	// (POST /service-accounts)
 	CreateServiceAccount(ctx context.Context, request CreateServiceAccountRequestObject) (CreateServiceAccountResponseObject, error)
-	// GetServiceAccount Chi tiết service account
+	// GetServiceAccount Get a service account
 	// (GET /service-accounts/{service_account_id})
 	GetServiceAccount(ctx context.Context, request GetServiceAccountRequestObject) (GetServiceAccountResponseObject, error)
-	// UpdateServiceAccount Cập nhật service account
+	// UpdateServiceAccount Update a service account
 	// (PATCH /service-accounts/{service_account_id})
 	UpdateServiceAccount(ctx context.Context, request UpdateServiceAccountRequestObject) (UpdateServiceAccountResponseObject, error)
 	// ListServiceAccountHistory Change history (audit) of a service account
 	// (GET /service-accounts/{service_account_id}/history)
 	ListServiceAccountHistory(ctx context.Context, request ListServiceAccountHistoryRequestObject) (ListServiceAccountHistoryResponseObject, error)
-	// ListServiceAccountTokens Danh sách API token của service account
+	// ListServiceAccountTokens List a service account's API tokens
 	// (GET /service-accounts/{service_account_id}/tokens)
 	ListServiceAccountTokens(ctx context.Context, request ListServiceAccountTokensRequestObject) (ListServiceAccountTokensResponseObject, error)
-	// CreateServiceAccountToken Tạo API token cho service account (hạn tối đa 365 ngày, cần phiên nâng cấp)
+	// CreateServiceAccountToken Create an API token for a service account (at most 365 days, requires an elevated session)
 	// (POST /service-accounts/{service_account_id}/tokens)
 	CreateServiceAccountToken(ctx context.Context, request CreateServiceAccountTokenRequestObject) (CreateServiceAccountTokenResponseObject, error)
-	// RevokeServiceAccountToken Thu hồi token của service account
+	// RevokeServiceAccountToken Revoke a service account token
 	// (DELETE /service-accounts/{service_account_id}/tokens/{token_id})
 	RevokeServiceAccountToken(ctx context.Context, request RevokeServiceAccountTokenRequestObject) (RevokeServiceAccountTokenResponseObject, error)
-	// DisableServiceAccount Vô hiệu hoá service account và ngừng mọi token
+	// DisableServiceAccount Disable a service account and stop all of its tokens
 	// (POST /service-accounts/{service_account_id}:disable)
 	DisableServiceAccount(ctx context.Context, request DisableServiceAccountRequestObject) (DisableServiceAccountResponseObject, error)
-	// EnableServiceAccount Kích hoạt lại service account
+	// EnableServiceAccount Re-enable a service account
 	// (POST /service-accounts/{service_account_id}:enable)
 	EnableServiceAccount(ctx context.Context, request EnableServiceAccountRequestObject) (EnableServiceAccountResponseObject, error)
-	// GetSettings Lấy cài đặt hệ thống theo mục (không trả mật khẩu SMTP)
+	// GetSettings Get system settings by section (the SMTP password is not returned)
 	// (GET /settings)
 	GetSettings(ctx context.Context, request GetSettingsRequestObject) (GetSettingsResponseObject, error)
-	// UpdateSettings Cập nhật cài đặt hệ thống bằng merge-patch theo mục (cần phiên nâng cấp)
+	// UpdateSettings Update system settings with a per-section merge-patch (requires an elevated session)
 	// (PATCH /settings)
 	UpdateSettings(ctx context.Context, request UpdateSettingsRequestObject) (UpdateSettingsResponseObject, error)
-	// SendTestEmail Gửi email thử qua SMTP đã cấu hình
+	// SendTestEmail Send a test email through the configured SMTP server
 	// (POST /settings:testEmail)
 	SendTestEmail(ctx context.Context, request SendTestEmailRequestObject) (SendTestEmailResponseObject, error)
-	// ListSsoGroupMappings Danh sách ánh xạ nhóm IdP sang nhóm nội bộ
+	// ListSsoGroupMappings List mappings from IdP groups to internal groups
 	// (GET /sso-group-mappings)
 	ListSsoGroupMappings(ctx context.Context, request ListSsoGroupMappingsRequestObject) (ListSsoGroupMappingsResponseObject, error)
-	// CreateSsoGroupMapping Tạo ánh xạ nhóm IdP (cần phiên nâng cấp, từ chối nhóm super admin)
+	// CreateSsoGroupMapping Create an IdP group mapping (requires an elevated session, rejects super admin groups)
 	// (POST /sso-group-mappings)
 	CreateSsoGroupMapping(ctx context.Context, request CreateSsoGroupMappingRequestObject) (CreateSsoGroupMappingResponseObject, error)
-	// DeleteSsoGroupMapping Xoá ánh xạ nhóm IdP (cần phiên nâng cấp)
+	// DeleteSsoGroupMapping Delete an IdP group mapping (requires an elevated session)
 	// (DELETE /sso-group-mappings/{mapping_id})
 	DeleteSsoGroupMapping(ctx context.Context, request DeleteSsoGroupMappingRequestObject) (DeleteSsoGroupMappingResponseObject, error)
-	// ListSsoProviders Danh sách IdP đã cấu hình và trạng thái kết nối
+	// ListSsoProviders List configured IdPs and their connection status
 	// (GET /sso-providers)
 	ListSsoProviders(ctx context.Context, request ListSsoProvidersRequestObject) (ListSsoProvidersResponseObject, error)
-	// TestSsoProvider Kiểm tra discovery, JWKS và xác thực client với IdP
+	// TestSsoProvider Check discovery, JWKS and client authentication against the IdP
 	// (POST /sso-providers/{provider_id}:test)
 	TestSsoProvider(ctx context.Context, request TestSsoProviderRequestObject) (TestSsoProviderResponseObject, error)
 	// ListUnusedApiTokens API tokens (personal and service account) unused for more than policies.unused_token_days days
