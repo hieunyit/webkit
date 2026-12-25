@@ -4,7 +4,7 @@ Repo phát hành theo giấy phép [MIT](LICENSE); đóng góp của bạn đư�
 
 ## Chuẩn bị
 
-Bạn cần Docker, Node.js ≥ 20 (CI dùng 24) và `make`. Các lệnh Go chạy trong image `golang:1.26`, nên không cần cài Go.
+Bạn cần Docker, Node.js ^22.22.2, ^24.15.0 hoặc ≥ 26 (CI dùng 24) và `make`. Các lệnh Go chạy trong image `golang:1.26`, nên không cần cài Go.
 Phiên bản đầy đủ: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Dựng môi trường dev: [README](README.md#bắt-đầu-nhanh).
 
 Đọc [luật cứng hay vấp](docs/ai/RULES.md#luật-cứng-hay-vấp) trước khi sửa (áp dụng cho cả người và coding agent).
