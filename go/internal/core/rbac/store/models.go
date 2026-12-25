@@ -334,6 +334,21 @@ type CoreGroupNameWord struct {
 	Key     string
 }
 
+type CoreHumanTxProof struct {
+	ID              uuid.UUID
+	PluginID        string
+	TransactionID   int64
+	UserID          uuid.UUID
+	SessionIDHash   []byte
+	Permission      string
+	ScopeModule     *string
+	ScopeKind       *string
+	ScopeID         *uuid.UUID
+	RequireElevated bool
+	ExpiresAt       time.Time
+	IdleSeconds     *int32
+}
+
 type CoreIdempotencyKey struct {
 	CallerKey       string
 	Key             string
@@ -466,6 +481,40 @@ type CoreLoginEvent struct {
 	Method    string
 }
 
+type CoreMachineCredential struct {
+	PluginID         string
+	RunnerID         uuid.UUID
+	ServiceAccountID uuid.UUID
+	OwnerUserID      uuid.UUID
+	ScopeKind        string
+	ScopeID          uuid.UUID
+	Env              string
+	Protocol         string
+	Generation       int64
+	TokenHash        []byte
+	CertificateHash  []byte
+	ExpiresAt        time.Time
+	RevokedAt        *time.Time
+}
+
+type CoreMachineTxProof struct {
+	ID               uuid.UUID
+	PluginID         string
+	TransactionID    int64
+	Action           string
+	RunnerID         uuid.UUID
+	ServiceAccountID uuid.UUID
+	ScopeKind        string
+	ScopeID          uuid.UUID
+	Env              string
+	Protocol         string
+	Generation       int64
+	HumanProof       *uuid.UUID
+	TokenHash        []byte
+	CredentialExpiry *time.Time
+	ExpiresAt        time.Time
+}
+
 type CoreMfaFactor struct {
 	ID           uuid.UUID
 	UserID       uuid.UUID
@@ -543,6 +592,9 @@ type CorePlugin struct {
 	UpdatedBy                *uuid.UUID
 	UpdatedAt                time.Time
 	Version                  int64
+	TrippedUntil             *time.Time
+	TripStreak               int32
+	RecoveredAt              *time.Time
 }
 
 type CorePluginGrant struct {
@@ -558,6 +610,8 @@ type CorePluginGrant struct {
 	NotifyPerMinute int32
 	UpdatedAt       time.Time
 	AuditMaxPending int32
+	HumanTx         bool
+	MachineTx       bool
 }
 
 type CorePluginIntegration struct {
@@ -732,6 +786,7 @@ type CoreStorageNamespace struct {
 	Objects         int64
 	ReservedBytes   int64
 	ReservedObjects int64
+	Sealed          int64
 }
 
 type CoreStorageObject struct {

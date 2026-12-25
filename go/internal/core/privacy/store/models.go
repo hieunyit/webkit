@@ -592,6 +592,9 @@ type CorePlugin struct {
 	UpdatedBy                *uuid.UUID
 	UpdatedAt                time.Time
 	Version                  int64
+	TrippedUntil             *time.Time
+	TripStreak               int32
+	RecoveredAt              *time.Time
 }
 
 type CorePluginGrant struct {

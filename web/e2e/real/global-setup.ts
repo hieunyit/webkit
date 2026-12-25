@@ -7,7 +7,7 @@ export const STATE_FILE = new URL('./.state.json', import.meta.url).pathname;
 export interface RealState { email: string; password: string; totpSecret: string }
 
 export default async function globalSetup(): Promise<void> {
-  const origin = process.env.E2E_ORIGIN ?? 'https://localhost:4174'; // giá trị header Origin (khớp app.base_url)
+  const origin = process.env.E2E_ORIGIN ?? `https://localhost:${process.env.E2E_PORT ?? 4174}`; // giá trị header Origin (khớp app.base_url)
   const api = process.env.E2E_API ?? 'http://127.0.0.1:28380'; // gọi thẳng binary Go, tránh TLS tự ký của máy chủ E2E
   const email = process.env.E2E_ADMIN_EMAIL ?? 'e2e-admin@example.test';
   const password = process.env.E2E_ADMIN_PASSWORD ?? 'E2e-Passw0rd-12345';

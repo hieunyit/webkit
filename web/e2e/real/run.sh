@@ -61,11 +61,12 @@ curl -fs "http://localhost:$API_PORT/healthz" >/dev/null || { echo "server did n
 
 cd "$ROOT/web"
 export E2E_INVITE_URL="$INVITE" E2E_PORT="$PORT" E2E_API="http://127.0.0.1:$API_PORT"
+export E2E_ORIGIN=${E2E_ORIGIN:-$WEBKIT_APP_BASE_URL} # header Origin của test phải khớp app.base_url (CSRF)
 if [ "${E2E_DOCKER:-}" = 1 ]; then
   # Image tag follows the installed @playwright/test version (browser builds must match).
   PWV=$(node -p "require('./node_modules/@playwright/test/package.json').version")
   docker run --rm --network host --user "$(id -u):$(id -g)" -v "$ROOT/web":/web -w /web \
-    -e E2E_INVITE_URL -e E2E_PORT -e E2E_API -e HOME=/tmp \
+    -e E2E_INVITE_URL -e E2E_PORT -e E2E_API -e E2E_ORIGIN -e HOME=/tmp \
     mcr.microsoft.com/playwright:v$PWV-noble npx playwright test -c e2e/playwright.real.config.ts "$@"
 else
   npx playwright test -c e2e/playwright.real.config.ts "$@"

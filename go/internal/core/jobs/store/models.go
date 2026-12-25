@@ -327,6 +327,28 @@ type CoreGroupMember struct {
 	AddedAt   time.Time
 }
 
+type CoreGroupNameWord struct {
+	GroupID uuid.UUID
+	Pos     int32
+	Suffix  string
+	Key     string
+}
+
+type CoreHumanTxProof struct {
+	ID              uuid.UUID
+	PluginID        string
+	TransactionID   int64
+	UserID          uuid.UUID
+	SessionIDHash   []byte
+	Permission      string
+	ScopeModule     *string
+	ScopeKind       *string
+	ScopeID         *uuid.UUID
+	RequireElevated bool
+	ExpiresAt       time.Time
+	IdleSeconds     *int32
+}
+
 type CoreIdempotencyKey struct {
 	CallerKey       string
 	Key             string
@@ -459,6 +481,40 @@ type CoreLoginEvent struct {
 	Method    string
 }
 
+type CoreMachineCredential struct {
+	PluginID         string
+	RunnerID         uuid.UUID
+	ServiceAccountID uuid.UUID
+	OwnerUserID      uuid.UUID
+	ScopeKind        string
+	ScopeID          uuid.UUID
+	Env              string
+	Protocol         string
+	Generation       int64
+	TokenHash        []byte
+	CertificateHash  []byte
+	ExpiresAt        time.Time
+	RevokedAt        *time.Time
+}
+
+type CoreMachineTxProof struct {
+	ID               uuid.UUID
+	PluginID         string
+	TransactionID    int64
+	Action           string
+	RunnerID         uuid.UUID
+	ServiceAccountID uuid.UUID
+	ScopeKind        string
+	ScopeID          uuid.UUID
+	Env              string
+	Protocol         string
+	Generation       int64
+	HumanProof       *uuid.UUID
+	TokenHash        []byte
+	CredentialExpiry *time.Time
+	ExpiresAt        time.Time
+}
+
 type CoreMfaFactor struct {
 	ID           uuid.UUID
 	UserID       uuid.UUID
@@ -536,6 +592,9 @@ type CorePlugin struct {
 	UpdatedBy                *uuid.UUID
 	UpdatedAt                time.Time
 	Version                  int64
+	TrippedUntil             *time.Time
+	TripStreak               int32
+	RecoveredAt              *time.Time
 }
 
 type CorePluginGrant struct {
@@ -551,6 +610,17 @@ type CorePluginGrant struct {
 	NotifyPerMinute int32
 	UpdatedAt       time.Time
 	AuditMaxPending int32
+	HumanTx         bool
+	MachineTx       bool
+}
+
+type CorePluginIntegration struct {
+	ID                 string
+	ApprovedPolicyHash string
+	ApprovedPolicy     []byte
+	ApprovedBy         *uuid.UUID
+	ApprovedAt         time.Time
+	Version            int64
 }
 
 type CorePluginMigrating struct {
@@ -599,6 +669,18 @@ type CoreRecoveryCode struct {
 	UserID   uuid.UUID
 	CodeHash []byte
 	UsedAt   *time.Time
+}
+
+type CoreReport struct {
+	ID          uuid.UUID
+	Name        string
+	Description string
+	OwnerUserID *uuid.UUID
+	IsShared    bool
+	Definition  []byte
+	Version     int64
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 type CoreRole struct {
@@ -667,6 +749,13 @@ type CoreServiceAccount struct {
 	UpdatedAt     time.Time
 }
 
+type CoreServiceAccountController struct {
+	ServiceAccountID uuid.UUID
+	UserID           uuid.UUID
+	Relation         string
+	CreatedAt        time.Time
+}
+
 type CoreSession struct {
 	IDHash        []byte
 	UserID        uuid.UUID
@@ -697,6 +786,7 @@ type CoreStorageNamespace struct {
 	Objects         int64
 	ReservedBytes   int64
 	ReservedObjects int64
+	Sealed          int64
 }
 
 type CoreStorageObject struct {
@@ -748,6 +838,13 @@ type CoreUser struct {
 	InactiveWarnedAt *time.Time
 	AnonymizedAt     *time.Time
 	ReactivatedAt    *time.Time
+}
+
+type CoreUserNameWord struct {
+	UserID uuid.UUID
+	Pos    int32
+	Suffix string
+	Key    string
 }
 
 type CoreUserPreference struct {
