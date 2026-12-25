@@ -115,6 +115,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Changed
 
+- Docs: `Machines.RequireInTx` (experimental) must be called on the transaction `Deps.Tx.WithTx` passed in, not inside a savepoint that may be rolled back; rolling back that savepoint undoes the check and releases the credential lock before the commit. The architecture document no longer says the lock is held through commit in every case.
 - Go test files are now named by the behavior they cover instead of audit or wave codes. Test functions and contents are unchanged; use `git log --follow` for a file's history.
 - The remaining Vietnamese descriptions, summaries and changelog entries of the core OpenAPI spec are now in English, including the comments of the generated Go and TypeScript clients. No paths, schemas or values changed.
 - The cron loop ticks just after each minute boundary (plus 250 ms) instead of every 15 s from process start: a scheduled slot is queued about 0.25 s after it is due instead of 0–15 s, and each replica runs one schedule query per minute instead of four. A failed tick is retried after 5 s; the first tick runs at start.

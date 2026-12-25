@@ -50,6 +50,10 @@ type EnrollmentRef struct {
 
 // Machines provides transaction-bound checks for isolated plugins. Call the
 // relevant method as the final gate in Deps.Tx.WithTx and propagate any error.
+// Call it on the transaction Deps.Tx.WithTx passed in, not inside a savepoint
+// (tx.Begin or SQL SAVEPOINT) that may be rolled back: rolling back that
+// savepoint undoes the check, including the locks it took, so the rest of the
+// transaction is no longer ordered against a revocation.
 //
 // Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
 type Machines interface {

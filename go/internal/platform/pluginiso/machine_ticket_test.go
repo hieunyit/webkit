@@ -178,6 +178,74 @@ func TestMachineTicketDroppedWhenTransactionDoesNotCommit(t *testing.T) {
 	}
 }
 
+// RequireInTx is a gate for the rest of the transaction only when it runs on the transaction itself. Called inside a
+// savepoint that the plugin then rolls back (ROLLBACK TO SAVEPOINT), what core_api.machine_require did is undone: the
+// credential row is no longer locked for the rest of the transaction, and the ticket it consumed is back. That ticket
+// is not usable by anyone (its id never leaves the host, which marks it used) and expires after 15 seconds; the proof
+// cleanup removes it. The contract (module.Machines, docs/architecture/human-transaction-authorization.md) says not to
+// call RequireInTx inside a savepoint that may be rolled back.
+func TestMachineRequireInsideRolledBackSavepoint(t *testing.T) {
+	m := newMachineHarness(t)
+	g := m.g
+	cred := m.exchange(t, false)
+	// locked reports whether a writer of the credential row would wait (NOWAIT: 55P03 instead of waiting).
+	locked := func(ctx context.Context) bool {
+		_, err := g.core.Exec(ctx, `SELECT 1 FROM core.machine_credentials WHERE runner_id = $1 FOR UPDATE NOWAIT`, g.intent.RunnerID)
+		var pe *pgconn.PgError
+		if errors.As(err, &pe) && pe.Code == "55P03" {
+			return true
+		}
+		if err != nil {
+			t.Errorf("lock probe: %v", err)
+		}
+		return false
+	}
+	t.Run("on the transaction", func(t *testing.T) {
+		var held bool
+		m.post = func(ctx context.Context, tx pgx.Tx) error { held = locked(ctx); return nil }
+		defer func() { m.post = nil }()
+		if code := m.status(t, runRoute, cred.token, &cred.cert, nil); code != 200 {
+			t.Fatalf("request: %d", code)
+		}
+		if !held {
+			t.Fatal("the credential row was not locked after RequireInTx")
+		}
+		if n := len(g.tickets(t)); n != 0 {
+			t.Fatalf("%d tickets left after a committed request", n)
+		}
+	})
+	t.Run("inside a rolled-back savepoint", func(t *testing.T) {
+		ticket := m.captureTicket(t)
+		var held bool
+		m.inTx = func(ctx context.Context, tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `SAVEPOINT plugin_sp`)
+			return err
+		}
+		m.post = func(ctx context.Context, tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `ROLLBACK TO SAVEPOINT plugin_sp`); err != nil {
+				return err
+			}
+			held = locked(ctx)
+			return nil
+		}
+		defer func() { m.inTx, m.post, m.between = nil, nil, nil }()
+		if code := m.status(t, runRoute, cred.token, &cred.cert, nil); code != 200 {
+			t.Fatalf("request: %d", code)
+		}
+		if held {
+			t.Fatal("the credential row stayed locked after ROLLBACK TO SAVEPOINT; update the contract")
+		}
+		left := g.tickets(t)
+		if len(left) != 1 || left[0] != *ticket {
+			t.Fatalf("tickets left: %v, want the consumed ticket %v back", left, *ticket)
+		}
+		g.exec(t, `DELETE FROM core.machine_tx_proofs WHERE id = $1`, *ticket)
+	})
+	if code := m.status(t, runRoute, cred.token, &cred.cert, nil); code != 200 {
+		t.Fatalf("credential unusable afterwards: %d", code)
+	}
+}
+
 type denyAuthz struct{}
 
 func (denyAuthz) Check(_ context.Context, perm string, _ *module.ScopeRef) error {

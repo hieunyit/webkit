@@ -954,8 +954,11 @@ Thông lượng ở đây bị giới hạn bởi pool plugin 4 kết nối và 
 
 - Vé là bearer cho role plugin trong tối đa 15 s nếu id lộ (xem trên); id không bao giờ ra khỏi host trừ dạng tham số bind
   (câu `machine_require` luôn dùng `QueryExecModeExec`, kể cả khi `db.query_exec_mode` là `simple_protocol`).
-- Rollback một savepoint bao quanh `RequireInTx` có thể nhả khoá credential sớm, trên cả hai đường (vé và proof gắn
-  transaction id); theo dõi riêng.
+- Rollback một savepoint bao quanh `RequireInTx` nhả khoá credential trước commit, trên cả hai đường (vé và proof gắn
+  transaction id), và trả lại vé đã tiêu thụ. Hợp đồng (`module.Machines`, docs/architecture/human-transaction-authorization.md)
+  yêu cầu gọi `RequireInTx` trên chính transaction, không trong savepoint có thể rollback. Vé trả lại không ai dùng được
+  (host đã đánh dấu đã dùng, id không ra khỏi host), hết hạn sau 15 s và job dọn xoá. Không xoá vé đó ngay sau commit:
+  mọi request máy sẽ tốn thêm một câu trên pool lõi. Test `TestMachineRequireInsideRolledBackSavepoint`.
 - Vé ghi cho mọi request máy đã xác thực, kể cả request không tới `RequireInTx`; middleware xoá vé đó lúc request kết thúc
   (một câu, chỉ ở đường lỗi), phần còn sót (process chết) hết hạn sau 15 s và job dọn mỗi 15 phút.
 - Drain của request máy không còn read-your-writes: dòng audit của runner vào `core.audit_events` sau commit, khi vòng
