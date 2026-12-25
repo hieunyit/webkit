@@ -80,7 +80,7 @@ boundary for untrusted code is **out of process** (a separate process or contain
 to the core over an authenticated API); that mode is approved and planned (DECISIONS 2026-12-12). Until then, do not install a plugin you would not merge into the core.
 
 What the layers do guarantee to a plugin that stays within `check` (tested by the anti-exploit suite and the
-`go/internal/platform/pluginiso/p7_test.go`, on a real database):
+`go/internal/platform/pluginiso/plugin_escape_test.go`, on a real database):
 - `Deps` holds only closures: no field reaches a core service, the core pool, a key or the configuration;
 - migrations run logged in as the plugin's own role; `DO`, `EXECUTE`, dollar quoting, `SECURITY DEFINER`,
   `GRANT`/`REVOKE`, role switching are refused by `check` and by the migrate job;

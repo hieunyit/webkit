@@ -170,7 +170,7 @@ Hai chế độ **không nhất quán** ở hai dòng in đậm. [ĐÃ XÁC NH�
 | 11 | Hợp đồng | "`CoreViews` is the single list" (không đúng) | `docs/plans/plugin-contract.md:501` |
 
 Test liên quan: chỉ có một test DB đếm "5 view stats đều có `plugin_may_read`" (`go/internal/core/reporting/core_datasets_db_test.go:222-229`) và test
-drift của chế độ external (`pluginiso/r1_external_test.go:134`). Không có test nào so khớp danh sách DB với `CoreViews`, `coreAPIFuncs`,
+drift của chế độ external (`pluginiso/external_provisioning_test.go:134`). Không có test nào so khớp danh sách DB với `CoreViews`, `coreAPIFuncs`,
 danh sách nghĩa vụ hay tài liệu. **[ĐÃ XÁC NHẬN]** (grep `CoreViews|coreAPIFuncs` trong `*_test.go` không có kết quả).
 
 ## 5. Approval hash
@@ -184,7 +184,7 @@ danh sách nghĩa vụ hay tài liệu. **[ĐÃ XÁC NHẬN]** (grep `CoreViews|
 - `Canonical()` không sắp xếp `MCPTools` (`plugin.go:462-474` không nhắc `MCPTools`), trong khi CLI sort mọi mảng của capabilities
   (`tools/webkit-plugin/lib/gen.mjs:132-134`). [ĐÃ XÁC NHẬN từ mã; hậu quả: **GIẢ THUYẾT** chưa có plugin nào khai `mcp_tools` để tái hiện]
 - CLI: `capabilitiesJson` ghi snapshot với các trường trong `APPROVAL_FIELDS` (`gen.mjs:122-144`); Go dựng lại manifest từ snapshot
-  (`approval.go:24-45`). Không có test chéo bảo đảm `APPROVAL_FIELDS` luôn khớp `approvalDoc` (chỉ có `go/internal/plugins/r1_test.go:89`).
+  (`approval.go:24-45`). Không có test chéo bảo đảm `APPROVAL_FIELDS` luôn khớp `approvalDoc` (chỉ có `go/internal/plugins/tier_limits_approval_test.go:89`).
   CI chặn snapshot cũ qua `webkit-plugin check` (`.github/workflows/ci.yml:228-279`).
 - Cột `core.plugins.approved_capabilities` chỉ lưu `Capabilities.Canonical()` (`plugins.go:508`, `approval.go:70`, `api.go:524`), không lưu các trường ngoài
   capabilities. Hệ quả: đổi `limits` làm plugin sang `pending_approval`, nhưng phía SQL danh sách đã duyệt vẫn bằng danh sách khai báo (không có gì để thu hẹp).

@@ -108,7 +108,7 @@ Quy tắc: mỗi PR sửa N-ID phải có ít nhất một test **đỏ trên ma
 - **CI**: service container Postgres 16 và Redis 7.2 (đã ghim digest ở `ci.yml`), chạy `-p 1`; `WEBKIT_TEST_ALLOW_DROP=1`, `WEBKIT_TEST_REQUIRE_DB=1` (sau TST-06). DB mỗi job là mới tinh.
 - **Cục bộ**: `make test-db` (compose, DB `webkit_test`), `make test-integration`. Guard của `testdb.ResetCore` chỉ cho phép reset khi tên DB khớp `test` hoặc có cờ `ALLOW_DROP`. Không trỏ vào DB dev có dữ liệu.
 - **Mỗi test** tự tạo dữ liệu qua helper/API, không dựa dữ liệu của test khác, không dựa "seed user"; chạy tuần tự giữa các package (`-p 1`) vì dùng chung schema `core`. Nếu thời gian `test-go` vượt ngưỡng chấp nhận (cần số đo từ TST-03), cân nhắc template database hoặc schema theo package (L, không làm trước khi có số đo).
-- Plugin test dùng schema riêng theo `id` (ví dụ `pluginiso/p7_test.go`); phần DROP của chúng đã cô lập theo tên.
+- Plugin test dùng schema riêng theo `id` (ví dụ `pluginiso/plugin_escape_test.go`); phần DROP của chúng đã cô lập theo tên.
 
 ## E. Xác minh rollback
 
@@ -153,7 +153,7 @@ Bảng dưới đây tóm tắt; bản đầy đủ ở TASKS.md Phần B. Cơ c
 | COR-03 | P1 | S2 | unit cho `Maintenance` (bảng cases đường dẫn x actor), integration (WEBKIT_TEST_DB) cho CLI + settings; e2e Playwright tuỳ chọn: đăng nhập khi maintenance bật (thuộc Testing, tham chiếu). | revert PR; cấu hình khẩn cấp: sửa trực tiếp `core.settings` hoặc `WEBKIT_` env nếu có. Không dữ liệu bị đổi. |
 | COR-04 | P1 | S2 | integration (WEBKIT_TEST_DB) dùng `s.now` giả để tiến thời gian; unit cho Notify lỗi; mở rộng test IAM hiện có. | revert PR (query + logic). Dữ liệu: `inactive_warned_at` chỉ thêm thông tin, an toàn. Feature flag không cần. |
 | COR-05 | P1 | S3 | unit (không cần DB) config tests; unit storage sign/verify. Không cần WEBKIT_TEST_DB. | revert PR; hoặc đặt cờ cấu hình `keys.page_token_min_len=0` (opt-out tạm; giá trị mặc định 32) - thêm nếu owner cần. |
-| COR-06 | P1 | S4 | unit (không DB) `module` + `pluginiso` secrets; thêm cặp `inv`/`inv_x` vào `go/internal/platform/pluginiso/` test adversarial (cạnh `machine_review_test.go`); test quét `plugins/*/plugin.yaml`. CI: go-test, plugin catalog contract (`catalog_contract_test.go`). Không cần WEBKIT_TEST_DB trừ test provision. | revert PR; hoặc cờ `plugins.strict_env_namespace=false` (mặc định true sau giai đoạn quan sát) để hạ thành cảnh báo. Không dữ liệu. |
+| COR-06 | P1 | S4 | unit (không DB) `module` + `pluginiso` secrets; thêm cặp `inv`/`inv_x` vào `go/internal/platform/pluginiso/` test adversarial (cạnh `machine_enrollment_test.go`); test quét `plugins/*/plugin.yaml`. CI: go-test, plugin catalog contract (`catalog_contract_test.go`). Không cần WEBKIT_TEST_DB trừ test provision. | revert PR; hoặc cờ `plugins.strict_env_namespace=false` (mặc định true sau giai đoạn quan sát) để hạ thành cảnh báo. Không dữ liệu. |
 | COR-07 | P1 | S3 | unit (không DB); test "registry khớp mã"; helm/yaml fixture. CI go-test. | revert PR; không có dữ liệu. Warnings ồn -> cờ `config.warn_unknown=false` (env `WEBKIT_CONFIG_WARN_UNKNOWN`) để tắt. |
 | COR-08 | P1 | S4 | unit; một job e2e hiện có khởi động app với strict (đề xuất cho Testing, TST-xx). | đặt `strict=false` hoặc revert; không dữ liệu. |
 | COR-09 | P1 | S1 | integration (WEBKIT_TEST_DB) trong `go/webkit/` (seed hàng với key lạ); unit cho `HasFailures`. | revert PR hoặc dùng `--allow-failures`. |

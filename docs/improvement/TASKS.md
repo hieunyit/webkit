@@ -531,7 +531,7 @@ Phụ thuộc và xung đột file: [DEPENDENCIES.md](DEPENDENCIES.md). Lịch: 
 - Nguồn: N-09 / SEC-03, SEC-04 · CONFIRMED Medium
 - Mục tiêu: `keys.page_token` phải >= 32 byte (hoặc base64/hex giải mã >= 32 byte) ở production, cảnh báo ở non-prod khi đặt giá trị yếu; `downloadKey()` dùng cùng giá trị đã validate; rotation: bàn giao dữ kiện cho Documentation.
 - Priority: P1 · Effort: S · Sprint: S2
-- File: go/platform/config/config.go (:146, :345, :546-548 trong Validate), go/webkit/storage.go (:52-60 downloadKey; nên nhận key từ config thay vì `os.Getenv`), go/platform/pagination/offset.go (:27-33, kiểm xem có dùng `WEBKIT_KEYS_PAGE_TOKEN`), test: go/platform/config/config_test.go (hoặc file `p1_test.go` hiện có), go/webkit/storage test.
+- File: go/platform/config/config.go (:146, :345, :546-548 trong Validate), go/webkit/storage.go (:52-60 downloadKey; nên nhận key từ config thay vì `os.Getenv`), go/platform/pagination/offset.go (:27-33, kiểm xem có dùng `WEBKIT_KEYS_PAGE_TOKEN`), test: go/platform/config/config_test.go (hoặc file `pool_keys_test.go` hiện có), go/webkit/storage test.
 - Phụ thuộc: COR-07 (cùng config.go, xếp COR-05 trước hoặc gộp commit cẩn thận). Cross-team: Documentation (runbook rotation).
 - Song song: song song được với COR-01..04, 06, 09. Không song song với COR-07, COR-08, COR-14 (cùng config.go).
 - Breaking: Có thể (deployment dùng token ngắn sẽ thất bại khởi động ở production). Đường additive: giai đoạn 1 (release này) chỉ `Warn` khi < 32 byte, kể cả production; giai đoạn 2 (release sau, hoặc khi `config.strict=true`, COR-08) mới lỗi. Production hiện tại của owner là nội bộ: xác nhận độ dài thật (Q4).
@@ -557,7 +557,7 @@ Phụ thuộc và xung đột file: [DEPENDENCIES.md](DEPENDENCIES.md). Lịch: 
 - Breaking: Có thể với plugin tự khai secret chéo (không có trong repo: `plugins/*` kiểm bằng test quét). Public API ảnh hưởng: `module.ValidateManifest`-tương đương (nếu export) và `module.SecretReader` hành vi lỗi; ghi vào apisurface golden nếu thêm hàm export. Không đổi regex id (tránh phá plugin đã đặt tên).
 - Migration DB: none.
 - Acceptance: plugin `inv` khai `WEBKIT_PLUGIN_INV_X_TOKEN` khi `inv_x` đã đăng ký -> từ chối manifest/khởi động (hoặc secret bị chặn) kèm thông điệp nêu cả hai id; cặp không lồng nhau không đổi hành vi; `_evil` plugin trong test vẫn bị chặn như cũ; `plugins/*/plugin.yaml` hiện có pass.
-- Kiểm thử: unit (không DB) `module` + `pluginiso` secrets; thêm cặp `inv`/`inv_x` vào `go/internal/platform/pluginiso/` test adversarial (cạnh `machine_review_test.go`); test quét `plugins/*/plugin.yaml`. CI: go-test, plugin catalog contract (`catalog_contract_test.go`). Không cần WEBKIT_TEST_DB trừ test provision.
+- Kiểm thử: unit (không DB) `module` + `pluginiso` secrets; thêm cặp `inv`/`inv_x` vào `go/internal/platform/pluginiso/` test adversarial (cạnh `machine_enrollment_test.go`); test quét `plugins/*/plugin.yaml`. CI: go-test, plugin catalog contract (`catalog_contract_test.go`). Không cần WEBKIT_TEST_DB trừ test provision.
 - Rollback: revert PR; hoặc cờ `plugins.strict_env_namespace=false` (mặc định true sau giai đoạn quan sát) để hạ thành cảnh báo. Không dữ liệu.
 - Rủi ro: plugin bên thứ ba đã cài có id lồng nhau sẽ không khởi động -> giai đoạn 1 chỉ cảnh báo và chặn đọc chéo, không từ chối khởi động; kế hoạch chuyển trong CHANGELOG. Plugin feature đang on hold nên rủi ro thấp.
 
@@ -1044,7 +1044,7 @@ Quy ước đo (áp dụng cho mọi task có ngưỡng, xem PRF-07): ngưỡng 
 
 #### PRF-09 Benchmark đường ghi (write path) với testkit
 - Nguồn: PERF-05 · Confirmed
-- Mục tiêu: bench/regression cho một ghi có audit qua toàn stack (`go/testkit` full server): `POST` tạo group/resource, gồm hash_chain bật và tắt, đo ns/op, allocs/op, SQL/request (đã có `testkit/querycount.go`, `sqlbudget_h5_test.go`). Dùng DB thử qua `WEBKIT_TEST_DB` trên DB tạm của job. Đo song song `b.RunParallel` (1, 4, 10 goroutine) để thấy trần hash_chain 200-245 ghi/s (PERF-07: số tái đo ghi vào sizing; không đổi chain).
+- Mục tiêu: bench/regression cho một ghi có audit qua toàn stack (`go/testkit` full server): `POST` tạo group/resource, gồm hash_chain bật và tắt, đo ns/op, allocs/op, SQL/request (đã có `testkit/querycount.go`, `sqlbudget_test.go`). Dùng DB thử qua `WEBKIT_TEST_DB` trên DB tạm của job. Đo song song `b.RunParallel` (1, 4, 10 goroutine) để thấy trần hash_chain 200-245 ghi/s (PERF-07: số tái đo ghi vào sizing; không đổi chain).
 - Priority: P2 · Effort: M · Sprint đề xuất: S3-S4
 - File/khu vực sẽ sửa: `go/testkit/bench_write_test.go` (mới) hoặc `go/internal/core/<pkg>/bench_test.go`; `.github/workflows/perf-bench.yml` (job có service Postgres, chạy trong workflow riêng của PRF-08); `docs/PERF.md`
 - Phụ thuộc: PRF-08 (workflow khung), PRF-07 (baseline), Testing team: cách ly DB test (N-14, TEST-02: một biến env `WEBKIT_TEST_DB` có guard DROP) - bench phải dùng schema/DB tạo riêng và không DROP bất kỳ DB nào ngoài tên bench; nếu Testing chưa xong thì PRF-09 tự tạo DB `webkit_bench_<rand>` và tự xoá.
@@ -1327,7 +1327,7 @@ Quy ước đo (áp dụng cho mọi task có ngưỡng, xem PRF-07): ngưỡng 
 #### TST-12 Giảm sleep mù và đo flake (test Go)
 - Nguồn: TEST-06 · LIKELY
 - Priority: P3 (P2 nếu số đo cho thấy flake) · Effort: S-M · Sprint đề xuất: S5-S6
-- File/khu vực sẽ sửa: `go/internal/core/jobs/panic_heartbeat_test.go:90`, `go/internal/platform/pluginiso/q2_guards_test.go:106`, `pluginiso/p7b_test.go:195`, `core/jobs/worker_fencing_shutdown_test.go:352`, `core/auth/login_races_test.go:437-440` (vòng poll không deadline), `go/platform/rediskit/rediskit_test.go:125`.
+- File/khu vực sẽ sửa: `go/internal/core/jobs/panic_heartbeat_test.go:90`, `go/internal/platform/pluginiso/role_guards_test.go:106`, `pluginiso/audit_queue_watchdog_test.go:195`, `core/jobs/worker_fencing_shutdown_test.go:352`, `core/auth/login_races_test.go:437-440` (vòng poll không deadline), `go/platform/rediskit/rediskit_test.go:125`.
 - Bước 1 (đo trước khi sửa): lane nightly `go test -race -count=20` các package auth/jobs/pluginiso với DB thật, ghi tỉ lệ fail; thống kê pass-on-rerun hàng tuần từ `gh run list` (TEST-09).
 - Phụ thuộc: TST-02 (DB isolation) và chia sẻ file với Core team (auth, jobs). **Không song song với** Core PR cùng file.
 - Breaking change: No · Public API ảnh hưởng: none
