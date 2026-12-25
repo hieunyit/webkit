@@ -152,7 +152,7 @@ func (m *InventoryModule) handleBatchUpdate(w http.ResponseWriter, r *http.Reque
    `plugins/inventory/api/inventory.openapi.yaml`.
 7. Test: lô trộn id được phép và bị cấm, kiểm 422 `batch_failed` và không có gì thay đổi. Thêm cap 201 mục,
    `ids` → 428, một version cũ → `etag_mismatch` và rollback, replay `Idempotency-Key`, `batch_id` trong audit.
-   Xem `plugins/inventory/backend/j1_test.go`, `plugins/inventory/backend/m4_batch_ifmatch_test.go`.
+   Xem `plugins/inventory/backend/batch_test.go`, `plugins/inventory/backend/batch_versions_test.go`.
 
 ## Bố cục bảng lưu trên server
 
