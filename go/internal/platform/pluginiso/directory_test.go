@@ -18,7 +18,7 @@ import (
 )
 
 // PR-07 / PR-08 (plan v2 §4.2, §12 Agent 05 acceptance): behaviour of the core_api directory functions of
-// 202612271000_core_api_directory.sql. Privileges and lifecycle are in the PR-05 matrix (pr05_matrix_test.go); here
+// 202612271000_core_api_directory.sql. Privileges and lifecycle are in the lifecycle matrix (lifecycle_matrix_test.go); here
 // the core role calls them (core.plugin_may_read is true for it) inside a transaction that is rolled back. Every name
 // carries a random token so other rows of the test database never match.
 
