@@ -644,10 +644,6 @@ components:
 }
 `,
 
-    'seed/roles.yaml': `# Seed vai trò dự án (chạy idempotent, không ghi đè vai trò quản trị viên đã sửa)
-roles: []
-`,
-
     'webkit.yaml': `app:
   name: ${opts.appName}
   base_url: ${opts.baseUrl}
@@ -684,8 +680,6 @@ limits:
   api_per_minute: 600
 privacy:
   notice: true
-seed:
-  roles: seed/roles.yaml
 `,
 
     'deploy/values.yaml': `# Values for the base webkit Helm chart (oci://ghcr.io/hieunyit/charts/webkit)

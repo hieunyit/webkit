@@ -197,7 +197,7 @@ var keyRows = []struct{ key, kind, def, desc string }{
 	{"plugins.workspace.cleanup_interval", KindDuration, "10m", "cleanup interval"},
 
 	{"config.warn_unknown", KindBool, "true", "warn about unknown keys and WEBKIT_* variables"},
-	{"config.strict", KindBool, "false", "fail the start on every configuration warning"},
+	{"config.strict", KindBool, "true", "fail the start on every configuration warning; false only logs them (transition opt-out)"},
 }
 
 // deadKeys are accepted and do nothing. An empty, false or zero value asks for nothing and is not reported.
@@ -237,7 +237,8 @@ var (
 	// WEBKIT_* variables that are not configuration keys: read elsewhere by the framework, by its tooling and
 	// docker-compose files, or named by an operator or plugin.
 	knownEnv = []string{"WEBKIT_CONFIG", "WEBKIT_WEB_DIR", "WEBKIT_AUDIT_FORWARD_AUTH", "WEBKIT_PASSWORD_LIST",
-		"WEBKIT_ROOT", "WEBKIT_IMAGE", "WEBKIT_GO_IMAGE", "WEBKIT_VERSION", "WEBKIT_COMMIT", "WEBKIT_BUILT_AT"}
+		"WEBKIT_ROOT", "WEBKIT_IMAGE", "WEBKIT_GO_IMAGE", "WEBKIT_VERSION", "WEBKIT_COMMIT", "WEBKIT_BUILT_AT",
+		"WEBKIT_API"} // WEBKIT_API: dev proxy target of a scaffolded app (vite.config)
 	knownEnvPrefixes = []string{"WEBKIT_PLUGIN_", "WEBKIT_MODULES_", "WEBKIT_INTEGRATION_", "WEBKIT_FEATURES_",
 		"WEBKIT_SSO_PROVIDERS_", "WEBKIT_TEST_", "WEBKIT_CORE_"}
 	ssoClientKeyEnv = regexp.MustCompile(`^WEBKIT_SSO_.+_CLIENT_KEY$`)

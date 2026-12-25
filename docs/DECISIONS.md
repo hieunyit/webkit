@@ -772,3 +772,9 @@ Chi tiết: plugin-contract.md mục R.
 - **Quyết định owner (api-break-approved):** field `config.Config.Observability` đổi từ struct ẩn danh sang kiểu có tên `config.ObservabilityConfig` (cùng field `Tracing`, `OTLPEndpoint`, `LogLevel`, `Pprof`), trước tag đầu tiên.
 - **Tương thích mã nguồn:** hai kiểu gán qua lại được cho nhau (cùng kiểu nền, một phía không có tên); composite literal và truy cập field (`cfg.Observability.Tracing`) giữ nguyên.
 - **Chỉ khác ở:** reflection `Type().Name()` (giờ là `ObservabilityConfig`), type assertion hoặc type switch sang struct ẩn danh cũ, và suy luận kiểu của generic (suy ra `ObservabilityConfig`). Gate ARC-03 báo là thay đổi không tương thích, nên cần nhãn.
+
+## 2026-12-25 (COR-14, owner): `config.strict` mặc định `true` trước tag đầu tiên
+- **Quyết định owner:** đổi mặc định `config.strict` thành `true` ngay trong bản này (trước tag `v1.0.0`), thay cho kế hoạch "bản major sau". Mọi cảnh báo cấu hình, kể cả `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte, là lỗi khởi động ở mọi môi trường.
+- **Đường lùi:** `config.strict: false` (env `WEBKIT_CONFIG_STRICT=false`) giữ hành vi chỉ ghi cảnh báo, dùng tạm trong giai đoạn chuyển. Bản sau có thể bỏ đường lùi này; khi đó ghi lại ở đây và trong CHANGELOG.
+- **Dev:** cấu hình đi kèm repo (`docker-compose.yml`, `webkit.yaml`, Helm `values.yaml`) và template của `create-webkit-app` phải qua strict nguyên trạng; test `TestCOR14_*` và `TestCOR07_ShippedConfigsAreQuiet` giữ điều này. Không nới kiểm tra strict để dev chạy được.
+- **Deprecated:** `Config.HTTP.MaxBodyBytes` và `Config.Seed.Roles` (key `http.max_body_bytes`, `seed.roles` không có tác dụng) được đánh dấu `// Deprecated:`. Chưa xoá: xoá field của struct ẩn danh là thay đổi không additive, cần nhãn `api-break-approved` và quyết định riêng của owner.

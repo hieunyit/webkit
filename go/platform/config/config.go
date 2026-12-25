@@ -55,7 +55,9 @@ type Config struct {
 		ReadTimeout       time.Duration
 		WriteTimeout      time.Duration
 		ReadHeaderTimeout time.Duration
-		MaxBodyBytes      int64
+		// Deprecated: http.max_body_bytes has no effect (the JSON body limit is fixed at 1 MiB); setting it is a
+		// configuration warning, a start error under config.strict. The field will be removed in a later major release.
+		MaxBodyBytes int64
 	}
 	// `serve` requires the URL (docs/adr/ADR-redis.md); the other commands run without it.
 	Redis struct {
@@ -121,6 +123,8 @@ type Config struct {
 	}
 	Observability ObservabilityConfig
 	Seed          struct {
+		// Deprecated: seed.roles has no effect (roles are not seeded from the configuration); setting it is a
+		// configuration warning, a start error under config.strict. The field will be removed in a later major release.
 		Roles string
 	}
 	SSO struct {
@@ -158,8 +162,9 @@ type Config struct {
 		KeyFile string
 	}
 	Features map[string]bool
-	// Strict (config.strict, env WEBKIT_CONFIG_STRICT; default false) makes Validate fail on every Warning instead of
-	// logging it (COR-08), the short WEBKIT_KEYS_PAGE_TOKEN of COR-05 included.
+	// Strict (config.strict, env WEBKIT_CONFIG_STRICT; default true since COR-14) makes Validate fail on every Warning
+	// instead of logging it (COR-08), the short WEBKIT_KEYS_PAGE_TOKEN of COR-05 included. config.strict=false is the
+	// transition opt-out that only logs the warnings, as before.
 	Strict bool
 	// Plugins holds the structured part of plugins.* (the scalar keys are read with Int/Duration/String).
 	Plugins struct {
@@ -254,7 +259,7 @@ func (c *Config) populate() {
 		c.App.TokenPrefix = strings.ToLower(c.App.Name[:3])
 	}
 
-	c.Strict = c.Bool("config.strict", false)
+	c.Strict = c.Bool("config.strict", true)
 
 	c.Brand.Logo = c.String("brand.logo", "")
 	c.Brand.Primary = c.String("brand.primary", "")
@@ -590,20 +595,29 @@ func (c *Config) Validate() error {
 		}
 	}
 	// COR-07: what is ignored is only reported, in every environment, so a running deployment keeps starting.
-	// COR-08: config.strict=true turns the whole list, the short page token key of COR-05 included, into errors. The
-	// message of a Warning already names its place (webkit.yaml line or env), so it is not passed through addErr.
+	// COR-08/COR-14: config.strict (the default) turns the whole list, the short page token key of COR-05 included,
+	// into errors; config.strict=false only logs it. The message of a Warning already names its place (webkit.yaml
+	// line or env), so it is not passed through addErr.
+	strictErrs := 0
 	for _, w := range c.Warnings() {
 		if c.Strict {
 			errs = append(errs, w.Key+": "+w.Message+" (config.strict)")
+			strictErrs++
 			continue
 		}
 		slog.Warn("config "+w.Key+": "+w.Message, "key", w.Key)
+	}
+	if strictErrs > 0 {
+		errs = append(errs, strictHint)
 	}
 	if len(errs) > 0 {
 		return &ValidationError{Problems: errs}
 	}
 	return nil
 }
+
+// strictHint closes the list once when config.strict turned warnings into errors.
+const strictHint = "config.strict: the problems marked (config.strict) refuse the start; fix them, or set WEBKIT_CONFIG_STRICT=false to only log them during the transition"
 
 // devHint ends the messages of checks that only production enforces.
 const devHint = "; for local development set WEBKIT_APP_DEPLOY_ENV=dev"
@@ -626,7 +640,7 @@ func (c *Config) weakPageToken() string {
 	if n == 0 || n >= minPageTokenBytes {
 		return ""
 	}
-	return fmt.Sprintf("WEBKIT_KEYS_PAGE_TOKEN is %d bytes, use at least %d (openssl rand -base64 32); config.strict=true refuses to start, as a later release will", n, minPageTokenBytes)
+	return fmt.Sprintf("WEBKIT_KEYS_PAGE_TOKEN is %d bytes, use at least %d random bytes, e.g. $(openssl rand -base64 32)", n, minPageTokenBytes)
 }
 
 // DeployEnv is the normalized app.deploy_env (B1). Load trims and lower-cases the value, maps the alias "prod" and an

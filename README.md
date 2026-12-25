@@ -80,6 +80,7 @@ dùng `host.docker.internal` thay cho `localhost`.
 ### 3. Chạy server demo (lõi + plugin `plugins/inventory`)
 
 Cấu hình đọc từ `webkit.yaml` (đổi bằng `WEBKIT_CONFIG`), env `WEBKIT_<KHOÁ>` ghi đè. Bí mật chỉ đặt qua env.
+Key lạ, giá trị sai kiểu hoặc khoá quá ngắn làm app từ chối khởi động (`config.strict` mặc định `true`, [runbook](docs/runbook.md#20c-cảnh-báo-cấu-hình-lúc-khởi-động)).
 Khoá có dạng `<phiên bản>:<base64 32 byte>`:
 
 ```sh
@@ -206,7 +207,8 @@ kubeconform, actionlint, gitleaks, govulncheck, gosec, OSV-Scanner, npm audit, g
 - Kết quả review bảo mật và trạng thái từng phát hiện: [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md).
 - Các quyết định thiết kế và đánh đổi (kể cả thay đổi phá vỡ API): [docs/DECISIONS.md](docs/DECISIONS.md).
 - Production (`app.deploy_env=production`, mặc định) bắt buộc `sslmode=verify-full`, SMTP STARTTLS và `WEBKIT_KEYS_PAGE_TOKEN`;
-  khoá bí mật trong `webkit.yaml` làm app từ chối khởi động.
+  khoá bí mật trong `webkit.yaml` làm app từ chối khởi động. Ở mọi môi trường, `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte
+  cũng làm app từ chối khởi động (`config.strict`).
 - Báo lỗ hổng trong framework: theo [SECURITY.md](SECURITY.md) (báo cáo riêng tư trên GitHub, không mở issue công khai).
   `/.well-known/security.txt` do server phục vụ là đầu mối của đơn vị vận hành một bản triển khai.
 

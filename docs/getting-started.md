@@ -31,7 +31,7 @@ export WEBKIT_KEYS_PAGE_TOKEN="$(k)" WEBKIT_KEYS_TOTP="$(k)" WEBKIT_KEYS_CSRF="$
 export WEBKIT_APP_BASE_URL='https://localhost:4174'   # địa chỉ trình duyệt sẽ mở ở bước 5
 ```
 
-Giữ nguyên các khoá này giữa các lần chạy: đổi khoá thì phiên và dữ liệu đã mã hoá (ví dụ secret MFA) không đọc được. Cấu hình còn lại đọc từ `webkit.yaml` ([tham chiếu](reference/config.md)).
+Giữ nguyên các khoá này giữa các lần chạy: đổi khoá thì phiên và dữ liệu đã mã hoá (ví dụ secret MFA) không đọc được. Cấu hình còn lại đọc từ `webkit.yaml` ([tham chiếu](reference/config.md)). App kiểm cấu hình chặt (`config.strict` mặc định `true`): biến `WEBKIT_*` gõ sai hoặc khoá ngắn hơn 32 byte làm `serve` dừng với `invalid config: ...` nêu tên key.
 
 ## 4. Database, tài khoản quản trị, server
 

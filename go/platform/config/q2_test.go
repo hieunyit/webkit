@@ -50,7 +50,7 @@ func writeFile(t *testing.T, yml string) string {
 func TestProductionPrivacyDSNRequiresVerifiedTLS(t *testing.T) {
 	t.Setenv("WEBKIT_APP_DEPLOY_ENV", "production")
 	t.Setenv("WEBKIT_DB_URL", "postgres://u:p@db/webkit?sslmode=verify-full")
-	t.Setenv("WEBKIT_KEYS_PAGE_TOKEN", "key")
+	t.Setenv("WEBKIT_KEYS_PAGE_TOKEN", strings.Repeat("k", 32))
 	t.Setenv("WEBKIT_DB_PRIVACY_URL", "postgres://webkit_privacy:privacy-test-secret@db/webkit?sslmode=require")
 	if err := writeCfg(t, "app: {name: D, base_url: \"https://x.example.com\"}\n").Validate(); err == nil || !strings.Contains(err.Error(), "WEBKIT_DB_PRIVACY_URL") || strings.Contains(err.Error(), "privacy-test-secret") {
 		t.Fatalf("expected privacy TLS error without credentials, got %v", err)

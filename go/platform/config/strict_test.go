@@ -21,6 +21,7 @@ func warningsByKey(c *Config) map[string]Warning {
 }
 
 func TestCOR07_UnknownDeadAndUnparsableValues(t *testing.T) {
+	t.Setenv("WEBKIT_CONFIG_STRICT", "false") // COR-14: the logged-only behaviour is the opt-out
 	t.Setenv("WEBKIT_DB_URL", "postgres://u:p@db/webkit?sslmode=disable")
 	t.Setenv("WEBKIT_POLICIES_SESSION_IDLE", "half an hour")
 	t.Setenv("WEBKIT_APP_BASEURL", "hunter2-not-to-be-logged")

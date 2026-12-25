@@ -47,7 +47,7 @@ seed:
 				"policies.session_idle: not a valid duration", "(env WEBKIT_POLICIES_SESSION_IDLE)",
 				"seed.roles: ignored, it has no effect",
 				"keys.page_token: WEBKIT_KEYS_PAGE_TOKEN is 8 bytes",
-				"(config.strict)",
+				"(config.strict)", "WEBKIT_CONFIG_STRICT=false",
 			} {
 				if !strings.Contains(msg, want) {
 					t.Errorf("error lacks %q: %s", want, msg)
@@ -63,19 +63,53 @@ seed:
 	}
 }
 
-// COR-08: a clean configuration starts under strict, and strict is off unless asked for.
+// COR-08/COR-14: a clean configuration starts under strict, strict is on unless turned off, and webkit.yaml can turn
+// it off.
 func TestCOR08_StrictCleanConfigAndDefault(t *testing.T) {
 	t.Setenv("WEBKIT_DB_URL", "postgres://u:p@db/webkit?sslmode=disable")
 	t.Setenv("WEBKIT_KEYS_PAGE_TOKEN", strings.Repeat("k", 32))
 	c := writeCfg(t, "app: {name: Demo, base_url: \"http://localhost:8080\", deploy_env: dev}\n")
-	if c.Strict {
-		t.Fatal("config.strict must default to false")
-	}
-	c = writeCfg(t, "config: {strict: true}\napp: {name: Demo, base_url: \"http://localhost:8080\", deploy_env: dev}\n")
 	if !c.Strict {
-		t.Fatal("config.strict from webkit.yaml not applied")
+		t.Fatal("config.strict must default to true (COR-14)")
 	}
 	if err := c.Validate(); err != nil {
 		t.Fatalf("clean config must pass under strict: %v", err)
+	}
+	c = writeCfg(t, "config: {strict: false}\napp: {name: Demo, base_url: \"http://localhost:8080\", deploy_env: dev}\n")
+	if c.Strict {
+		t.Fatal("config.strict=false from webkit.yaml not applied")
+	}
+}
+
+// COR-14: with nothing set, a warning is a start error; an explicit config.strict=false (env or webkit.yaml) keeps
+// it a logged warning, the transition opt-out.
+func TestCOR14_StrictByDefault(t *testing.T) {
+	t.Setenv("WEBKIT_DB_URL", "postgres://u:p@db/webkit?sslmode=disable")
+	t.Setenv("WEBKIT_KEYS_PAGE_TOKEN", strings.Repeat("k", 32))
+	const app = "app: {name: Demo, base_url: \"http://localhost:8080\", deploy_env: dev}\nhttp:\n  max_body_byte: 10\n"
+
+	out := captureDefaultLog(t)
+	err := writeCfg(t, app).Validate()
+	if err == nil || !strings.Contains(err.Error(), "http.max_body_byte: unknown key") || !strings.Contains(err.Error(), "WEBKIT_CONFIG_STRICT=false") {
+		t.Fatalf("default must refuse the start and name the opt-out: %v", err)
+	}
+	if strings.Contains(out.String(), "level=WARN") {
+		t.Errorf("a strict error must not also be logged: %q", out.String())
+	}
+
+	for name, setup := range map[string]func() string{
+		"env":  func() string { t.Setenv("WEBKIT_CONFIG_STRICT", "false"); return app },
+		"yaml": func() string { return "config: {strict: false}\n" + app },
+	} {
+		t.Run("opt-out "+name, func(t *testing.T) {
+			yml := setup()
+			out := captureDefaultLog(t)
+			if err := writeCfg(t, yml).Validate(); err != nil {
+				t.Fatalf("config.strict=false must only warn: %v", err)
+			}
+			if !strings.Contains(out.String(), "level=WARN") || !strings.Contains(out.String(), "http.max_body_byte") {
+				t.Fatalf("warning not logged: %q", out.String())
+			}
+		})
 	}
 }

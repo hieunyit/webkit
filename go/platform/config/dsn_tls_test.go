@@ -9,7 +9,7 @@ import (
 // reads the first sslmode let a production DSN connect without TLS or without certificate verification.
 func TestProductionMainDSNsUseEffectiveTLS(t *testing.T) {
 	t.Setenv("WEBKIT_APP_DEPLOY_ENV", "production")
-	t.Setenv("WEBKIT_KEYS_PAGE_TOKEN", "key")
+	t.Setenv("WEBKIT_KEYS_PAGE_TOKEN", strings.Repeat("k", 32))
 	const ok = "postgres://u:p@db/webkit?sslmode=verify-full"
 	bad := []string{
 		"postgres://u:p@db/webkit?sslmode=verify-full&sslmode=disable",
