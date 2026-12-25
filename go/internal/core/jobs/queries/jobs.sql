@@ -27,6 +27,8 @@ WHERE id = @id AND (@worker_id::text = '' OR (status = 'running' AND worker_id =
 -- name: ReclaimExpiredLeases :many
 -- A running job past its lease lost its worker (crash, OOM kill, SIGKILL). The attempt it used counts: queued again
 -- while attempts remain, failed otherwise, so a job that kills its process stops after max_attempts processes.
+-- Leases are written and judged with the database clock: pods whose clocks differ must agree on when one ends.
+-- statement_timestamp(), not clock_timestamp(): it is stable within the statement, so jobs_lease can serve the range.
 UPDATE core.jobs
 SET status = CASE WHEN attempt >= max_attempts THEN 'failed' ELSE 'queued' END,
     finished_at = CASE WHEN attempt >= max_attempts THEN @now::timestamptz ELSE NULL END,
@@ -34,7 +36,7 @@ SET status = CASE WHEN attempt >= max_attempts THEN 'failed' ELSE 'queued' END,
     worker_id = '', lease_until = NULL,
     redis_published_at = CASE WHEN attempt >= max_attempts THEN redis_published_at ELSE NULL END,
     updated_at = @now::timestamptz
-WHERE status = 'running' AND lease_until IS NOT NULL AND lease_until < @now::timestamptz
+WHERE status = 'running' AND lease_until IS NOT NULL AND lease_until < statement_timestamp()
 RETURNING id, name, status, attempt, created_by;
 
 -- name: ClaimDueJob :one
@@ -98,11 +100,11 @@ WHERE id = @id AND status = 'queued' AND redis_published_at = @attempt_at::times
 -- name: StartJob :exec
 UPDATE core.jobs
 SET status = 'running', attempt = @attempt, started_at = COALESCE(started_at, @now::timestamptz), worker_id = @worker_id,
-    lease_until = @lease_until::timestamptz, updated_at = @now::timestamptz
+    lease_until = statement_timestamp() + make_interval(secs => @lease_seconds::float8), updated_at = @now::timestamptz
 WHERE id = @id;
 
 -- name: ExtendJobLease :execrows
-UPDATE core.jobs SET lease_until = @lease_until::timestamptz
+UPDATE core.jobs SET lease_until = statement_timestamp() + make_interval(secs => @lease_seconds::float8)
 WHERE id = @id AND status = 'running' AND worker_id = @worker_id AND attempt = @attempt;
 
 -- name: MarkJobSucceeded :execrows

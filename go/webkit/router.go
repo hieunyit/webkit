@@ -9,6 +9,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -140,9 +141,26 @@ func (c *collector) handle(method, path string, h http.Handler, batch bool, opts
 			h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				next.ServeHTTP(w, r.WithContext(actorctx.WithNoReplayStore(r.Context())))
 			})
+		} else if looksSecretRoute(method, full) {
+			t.app.log.Warn("the response of this route is stored for Idempotency-Key replay; declare module.NoReplayStore() if it returns a secret",
+				"method", method, "route", full, "module", c.module)
 		}
 	}
 	t.routes = append(t.routes, route{info: info, h: logModule(info.Module, t.app.deadline(spec, t.guard(spec, info, h))), val: val})
+}
+
+// secretPathSuffixes are the path endings of routes that usually return a one-time secret. They only drive the warning
+// at registration: module.NoReplayStore alone decides what is stored.
+var secretPathSuffixes = []string{"/api-tokens", "/scim-tokens", "/tokens", "/mfa-factors", "/recovery-codes:regenerate"}
+
+// looksSecretRoute reports whether a route without NoReplayStore deserves that warning. /auth/ responses are never
+// stored.
+func looksSecretRoute(method, path string) bool {
+	if method != http.MethodPost || strings.Contains(path, "/auth/") {
+		return false
+	}
+	p := strings.TrimRight(path, "/")
+	return slices.ContainsFunc(secretPathSuffixes, func(suf string) bool { return strings.HasSuffix(p, suf) })
 }
 
 // idempotent applies the Idempotency-Key middleware of Serve to a route, resolved at the first request (the database pool

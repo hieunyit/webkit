@@ -21,12 +21,15 @@ const (
 	OpImportRowDecode   = "dataio.import_row_decode"
 	OpStoredDecode      = "stored.decode"
 	OpHousekeeping      = "housekeeping"
+	OpIdempotencyDone   = "idempotency.complete"
+	OpIdempotencyAbort  = "idempotency.abort"
 	BestEffortOther     = "other"
 )
 
 var BestEffortOps = []string{OpNotifySend, OpInviteMail, OpMFAResetMail, OpPasswordResetMail, OpEmailChangeNotice,
 	OpDeniedAudit, OpCSVExportAudit, OpBulkReadAudit, OpAuditPublish, OpOutcomeAudit, OpLogoutAudit, OpSSOAudit,
-	OpImportRowDecode, OpStoredDecode, OpHousekeeping, BestEffortOther}
+	OpImportRowDecode, OpStoredDecode, OpHousekeeping,
+	OpIdempotencyDone, OpIdempotencyAbort, BestEffortOther}
 
 // BestEffortFailures counts steps that failed after their main side effect was already committed and were logged
 // instead of returned (docs/DECISIONS.md, "Chính sách lỗi sau side-effect").

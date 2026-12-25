@@ -55,7 +55,7 @@ Các key mà framework đọc từ ` + "`webkit.yaml`" + ` và từ biến môi 
 - Key ghi "env only" là bí mật: đặt nó trong ` + "`webkit.yaml`" + ` làm app từ chối khởi động.
 - Kiểu ` + "`list`" + ` là danh sách YAML, hoặc chuỗi phân cách bằng dấu phẩy trong env. Kiểu ` + "`duration`" + ` viết như ` + "`30s`, `5m`, `12h`" + `.
 - Cột "Bắt buộc" để trống nghĩa là key có thể bỏ qua.
-- Key lạ, key chết, giá trị sai kiểu và ` + "`WEBKIT_KEYS_PAGE_TOKEN`" + ` ngắn làm app từ chối khởi động vì ` + "`config.strict`" + ` mặc định ` + "`true`" + `. ` + "`config.strict: false`" + ` chỉ ghi cảnh báo, dùng tạm trong giai đoạn chuyển ([runbook](../runbook.md)).
+- Key lạ, key chết, giá trị sai kiểu và ` + "`WEBKIT_KEYS_PAGE_TOKEN`" + ` ngắn làm app từ chối khởi động vì ` + "`config.strict`" + ` mặc định ` + "`true`" + `. ` + "`config.strict: false`" + ` chỉ ghi cảnh báo, dùng tạm trong giai đoạn chuyển ([runbook](../runbook.md)); riêng ở production, khoá page token ngắn vẫn làm app từ chối khởi động.
 
 ## Key
 `

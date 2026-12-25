@@ -301,25 +301,6 @@ func (m *MemoryStore) Cleanup(_ context.Context, now time.Time) (int64, error) {
 	return n, nil
 }
 
-// secretPathSuffixes are the routes whose 2xx responses contain one-time secrets (SECREV-M1). The core routes also set
-// module.NoReplayStore (COR-12), which takes precedence; the list stays as defence in depth for routes without it.
-var secretPathSuffixes = []string{"/api-tokens", "/scim-tokens", "/tokens", "/mfa-factors", "/recovery-codes:regenerate"}
-
-// carriesSecret reports whether the response must not be stored: only the known secret-issuing routes (W4: a bare
-// Cache-Control no-store is the API default and must not disable idempotency for /imports, /exports, /settings...).
-func carriesSecret(r *http.Request, _ http.Header) bool {
-	if r.Method != http.MethodPost {
-		return false
-	}
-	p := strings.TrimRight(r.URL.Path, "/")
-	for _, suf := range secretPathSuffixes {
-		if strings.HasSuffix(p, suf) {
-			return true
-		}
-	}
-	return false
-}
-
 type Options struct {
 	TTL     time.Duration
 	MaxBody int64 // JSON bodies are buffered up to this size (default 1 MB)
@@ -478,7 +459,7 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 				if !completed {
 					abortCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 					defer cancel()
-					_ = abort(abortCtx, caller, key)
+					besteffort.Do(abortCtx, besteffort.OpIdempotencyAbort, abort(abortCtx, caller, key))
 				}
 			}()
 
@@ -492,7 +473,8 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 			// Do not cache 5xx responses so transient server failures remain safely retryable. Nor 401/403/429 (P5):
 			// they are a decision about the caller at that moment, not the outcome of the operation. The client retries
 			// a 403 reauth_required with the same key right after re-authenticating; replaying the stored 403 would
-			// make every elevated write fail once.
+			// make every elevated write fail once. Nor 412/428: the request was refused because of its If-Match, which is
+			// not part of the fingerprint, so a retry with the current ETag must run.
 			finCtx, finCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 			defer finCancel()
 			completed = true
@@ -502,23 +484,24 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 			rec.header.Del(headerNotStored)
 			switch {
 			case status >= 500 || status == http.StatusUnauthorized || status == http.StatusForbidden ||
-				status == http.StatusTooManyRequests:
-				_ = abort(finCtx, caller, key)
+				status == http.StatusTooManyRequests ||
+				status == http.StatusPreconditionFailed || status == http.StatusPreconditionRequired:
+				besteffort.Do(finCtx, besteffort.OpIdempotencyAbort, abort(finCtx, caller, key))
 			case noStore && status >= 200 && status < 300:
 				// COR-12: a module.NoReplayStore route records only that the key completed and its status, never the
 				// response headers or body, so a retry with this key answers 422 instead of replaying a secret or
 				// minting another one.
-				_ = complete(finCtx, caller, key, status, http.Header{headerNotStored: {"1"}}, nil, now.Add(cfg.TTL))
-			case noStore || carriesSecret(r, rec.header):
+				besteffort.Do(finCtx, besteffort.OpIdempotencyDone,
+					complete(finCtx, caller, key, status, http.Header{headerNotStored: {"1"}}, nil, now.Add(cfg.TTL)))
+			case noStore:
 				// A failed NoReplayStore request ran nothing worth guarding: drop the key so a retry runs again.
-				// SECREV-M1 (defence in depth for routes without the option): never persist responses that carry
-				// one-time secrets (API tokens, TOTP secrets, recovery codes). The in-progress marker is dropped, so a
-				// retry re-executes instead of replaying a stored secret.
-				_ = abort(finCtx, caller, key)
+				besteffort.Do(finCtx, besteffort.OpIdempotencyAbort, abort(finCtx, caller, key))
 			case rec.streamed:
-				_ = complete(finCtx, caller, key, status, http.Header{headerBodyOmitted: {"1"}}, nil, now.Add(cfg.TTL))
+				besteffort.Do(finCtx, besteffort.OpIdempotencyDone,
+					complete(finCtx, caller, key, status, http.Header{headerBodyOmitted: {"1"}}, nil, now.Add(cfg.TTL)))
 			default:
-				_ = complete(finCtx, caller, key, status, rec.header, rec.buf.Bytes(), now.Add(cfg.TTL))
+				besteffort.Do(finCtx, besteffort.OpIdempotencyDone,
+					complete(finCtx, caller, key, status, rec.header, rec.buf.Bytes(), now.Add(cfg.TTL)))
 			}
 			rec.flush(status)
 		})

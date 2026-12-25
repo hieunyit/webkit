@@ -195,8 +195,15 @@ Thông báo trước đây hẹn thay đổi này cho bản major sau; nó có h
 - **Trước:** cảnh báo cấu hình chỉ được ghi log (`config <key>: ...`), app vẫn khởi động.
 - **Sau:** mỗi cảnh báo là lỗi khởi động `invalid config: ...` liệt kê đủ các key: key lạ trong `webkit.yaml`, biến `WEBKIT_*` lạ, giá trị sai kiểu, key không còn tác dụng (`http.max_body_bytes`, `seed.roles`, `observability.tracing.enabled`, `observability.tracing.endpoint`) và `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte, ở mọi môi trường kể cả `dev`. Thông điệp nêu key và dòng `webkit.yaml` hoặc tên env, không in giá trị.
 - **Việc cần làm:** trước khi nâng cấp, chạy bản đang dùng với `WEBKIT_CONFIG_STRICT=true` (hoặc đọc các dòng `WARN config ...` trong log), rồi sửa từng key. Key của riêng dự án đặt dưới `modules.<name>`. Đổi `WEBKIT_KEYS_PAGE_TOKEN` ngắn bằng giá trị `openssl rand -base64 32`, theo hệ quả ở [runbook mục 2.2](../runbook.md#22-xoay-khoá). Dự án sinh bằng `create-webkit-app` trước bản này: xoá khối `seed: {roles: ...}` khỏi `webkit.yaml` (key không có tác dụng).
-- **Đường lùi tạm thời:** `config.strict: false` (env `WEBKIT_CONFIG_STRICT=false`) trở lại hành vi cũ, chỉ ghi cảnh báo. Đây là lối thoát cho giai đoạn chuyển, không phải cấu hình lâu dài.
-- **Rollback:** đặt `WEBKIT_CONFIG_STRICT=false`, hoặc quay về binary cũ. Không có dữ liệu bị ảnh hưởng.
+- **Đường lùi tạm thời:** `config.strict: false` (env `WEBKIT_CONFIG_STRICT=false`) trở lại hành vi cũ, chỉ ghi cảnh báo. Đây là lối thoát cho giai đoạn chuyển, không phải cấu hình lâu dài. Ngoại lệ: ở `deploy_env=production`, `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte vẫn làm app từ chối khởi động dù `config.strict` là `false`; thay khoá trước khi nâng cấp.
+- **Rollback:** đặt `WEBKIT_CONFIG_STRICT=false` (không áp dụng cho khoá page token ngắn ở production), hoặc quay về binary cũ. Không có dữ liệu bị ảnh hưởng.
+
+### 14. `Idempotency-Key` không còn đoán route cấp secret theo path
+
+- **Trước:** POST có path kết thúc bằng `/tokens`, `/api-tokens`, `/scim-tokens`, `/mfa-factors` hoặc `/recovery-codes:regenerate` không bao giờ được lưu; gửi lại cùng key thì handler chạy lại.
+- **Sau:** chỉ `module.NoReplayStore()` quyết định. Route khác với path như trên nay được lưu và phát lại như mọi route. Các route lõi cấp secret đã bật tuỳ chọn.
+- **Việc cần làm:** trước khi nâng cấp, rà các route POST của module và plugin có path như trên. Route nào trả secret dùng một lần thì thêm `module.NoReplayStore()`. Nếu tự bọc handler bằng `idempotency.Middleware`, đừng bọc route cấp secret.
+- **Rollback:** quay về binary cũ.
 
 ### 14. Gỡ API xoay khoá và `pagination.Codec`
 
@@ -242,4 +249,17 @@ Các thay đổi này không nằm trong `### Breaking` nhưng có thể ảnh h
 
 ## Cấu hình khoá và page token
 
+Bản hiện tại không đổi định dạng khoá. Production bắt buộc `WEBKIT_KEYS_PAGE_TOKEN`; ở mọi môi trường, giá trị ngắn hơn 32 byte làm app từ chối khởi động ([mục 13](#13-configstrict-mặc-định-true)); ở production điều này không phụ thuộc `config.strict`. Khoá này không theo keyring: đổi nó làm cursor phân trang và link tải đã ký hết hiệu lực. Cách xoay: [runbook mục 2.2](../runbook.md#22-xoay-khoá).
+
+## Đang mở PR
+
+Các thay đổi sau **chưa merge** khi viết mục này (2026-12-23). Kiểm trạng thái PR trước khi dựa vào chúng.
+
+| PR | Thay đổi dự kiến | Chuẩn bị |
+|---|---|---|
+| [#121](https://github.com/hieunyit/webkit/pull/121) | Cảnh báo lúc khởi động khi `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte. Từ bản này, khi `config.strict` mặc định `true`, khoá ngắn làm app từ chối khởi động ([mục 13](#13-configstrict-mặc-định-true)). | Dùng `openssl rand -base64 32`. |
+| [#122](https://github.com/hieunyit/webkit/pull/122) | Cảnh báo `config <key>: ...` cho key lạ, biến `WEBKIT_*` lạ, giá trị sai kiểu và key không có tác dụng. Tắt cảnh báo key lạ bằng `config.warn_unknown: false`. | Đọc log sau khi nâng cấp và dọn cấu hình. |
+| [#126](https://github.com/hieunyit/webkit/pull/126) | `Build` dừng khi `Deps.Audit` bị bọc bởi lớp không chuyển tiếp đủ method. | Wrapper audit phải chuyển tiếp `RecordOutcome` và `RecordDenied`. |
+| [#127](https://github.com/hieunyit/webkit/pull/127) | `GET /me/personal-data` và bật MFA thất bại khi không ghi được audit. | Giám sát đường ghi audit. |
+| [#136](https://github.com/hieunyit/webkit/pull/136) | Super admin đăng nhập được khi đang bảo trì; thêm `webkit maintenance on\|off\|status`. | Không cần. |
 Bản hiện tại không đổi định dạng khoá. Production bắt buộc `WEBKIT_KEYS_PAGE_TOKEN`; ở mọi môi trường, giá trị ngắn hơn 32 byte làm app từ chối khởi động ([mục 13](#13-configstrict-mặc-định-true)). Khoá này không theo keyring: đổi nó làm cursor phân trang và link tải đã ký hết hiệu lực. Cách xoay: [runbook mục 2.2](../runbook.md#22-xoay-khoá).
