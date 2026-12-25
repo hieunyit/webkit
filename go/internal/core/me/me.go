@@ -538,7 +538,7 @@ func (m *Module) factors(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	noStore(w)
-	pagination.WriteSlice(w, r, "me", fs)
+	pagination.WriteSlice(w, r, "me", fs, "factors")
 }
 
 func (m *Module) addFactor(w http.ResponseWriter, r *http.Request) {
@@ -710,7 +710,7 @@ func (m *Module) tokens(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	noStore(w)
-	pagination.WriteSlice(w, r, "me", ts)
+	pagination.WriteSlice(w, r, "me", ts, "tokens")
 }
 
 func (m *Module) createToken(w http.ResponseWriter, r *http.Request) {
@@ -810,5 +810,5 @@ func (m *Module) identities(w http.ResponseWriter, r *http.Request) {
 		out = append(out, map[string]any{"id": x.ID, "provider_id": x.ProviderID, "issuer": x.Issuer, "email": x.EmailAtLink, "linked_at": x.LinkedAt, "last_login_at": x.LastLoginAt})
 	}
 	noStore(w)
-	pagination.WriteSlice(w, r, "me", out)
+	pagination.WriteSlice(w, r, "me", out, "identities")
 }

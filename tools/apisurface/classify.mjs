@@ -73,18 +73,26 @@ export function classify(baseText, headText) {
     if (owner && !owner.exp && owner.impl !== 'framework') {
       breaking.push({ line: body, reason: 'method added to an interface that downstream code implements' });
     }
-    // A new required member (or prop) of an existing TypeScript object type breaks whoever builds that object.
+    // A new required member (or prop) of an existing TypeScript object type breaks whoever builds that object. As with
+    // interface methods, only the owner being experimental exempts it: marking the member experimental does not help.
     const required = requiredMemberOf(body);
     const object = required && objects.get(required.owner);
-    if (object && !object.exp && !head.get(body).exp) {
+    if (object && !object.exp) {
       breaking.push({ line: body, reason: 'required member added to an existing type' });
     }
   }
   return breaking;
 }
 
-export function isApproved(labels, decisionsDiff) {
-  return labels.includes(APPROVAL_LABEL) && /^\+## /m.test(decisionsDiff);
+const headings = (text) => new Set([...text.matchAll(/^## +(.*)$/gm)].map((m) => m[1].trim().replace(/\s+/g, ' ')));
+
+/** A new section is a "## " heading the base file does not have, beyond those that merely replace a removed one. */
+export function isApproved(labels, baseDecisions, headDecisions) {
+  const before = headings(baseDecisions);
+  const after = headings(headDecisions);
+  const added = [...after].filter((h) => !before.has(h)).length;
+  const removed = [...before].filter((h) => !after.has(h)).length;
+  return labels.includes(APPROVAL_LABEL) && added > removed;
 }
 
 function main() {
@@ -101,8 +109,12 @@ function main() {
   }
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const base = git('merge-base', values.base, 'HEAD').trim();
-  const approved = () =>
-    isApproved(JSON.parse(process.env.PR_LABELS || '[]') ?? [], git('diff', base, '--', 'docs/DECISIONS.md'));
+  const approved = () => {
+    const file = 'docs/DECISIONS.md';
+    const before = git('ls-tree', '--name-only', base, '--', file).trim() ? git('show', `${base}:${file}`) : '';
+    const after = existsSync(file) ? readFileSync(file, 'utf8') : '';
+    return isApproved(JSON.parse(process.env.PR_LABELS || '[]') ?? [], before, after);
+  };
   if (values.approval) {
     console.log(`approved=${approved()}`);
     return;

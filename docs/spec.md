@@ -1489,6 +1489,7 @@ Cùng khoá, khác body
 Request trước chưa xong
 409 idempotency_key_in_progress
 Áp cho: POST tạo mới, POST /imports, :commit, và custom method có tác dụng phụ không idempotent tự nhiên (gửi email, tạo token).
+Việc ghi nhận hoàn tất chỉ là best-effort: nếu ghi vào kho lỗi sau khi handler đã commit, lần gửi lại cùng khoá sau khi hết lease có thể chạy lại, nên route không bao giờ được phép chạy lặp phải dùng module.TransactionalReplay.
 5.3 Thao tác dài
 Thao tác có thể chạy quá khoảng 2 giây PHẢI chạy nền:
 Trả 202 Accepted kèm Location tới tài nguyên theo dõi: tài nguyên có trạng thái riêng (/imports/{id}, /exports/{id}) hoặc job chung /jobs/{job_id}.

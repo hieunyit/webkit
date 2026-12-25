@@ -193,6 +193,10 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Fixed
 
+- Idempotency: a `415 Unsupported Media Type` refusal is no longer stored, so a retry with the same `Idempotency-Key` and the corrected `Content-Type` runs. `MemoryStore` can no longer overwrite the record of a request that took over an expired key.
+- Pagination: list `page_token`s are bound to their collection and filters (search, saved filters, per-user and per-account lists, and other lists that shared a signing namespace); a token used with another query or list is `400 invalid_request`. Tokens issued before the upgrade for these lists are rejected once: restart from the first page.
+- Pagination: a request without `page_size` now respects `limits.page_size_max` when it is below 50.
+- CI: the public API gate reports a new required member on a stable TypeScript type even when the member is marked experimental, and no longer counts a renamed `docs/DECISIONS.md` heading as the new section an approval needs.
 - Plugin audit backpressure: a runner request that finds the drain loop more than 200 entries behind now waits for the drain pass in flight on its pod, and retries for up to one second while another pod's drain holds the oldest entries. Before, its own drain skipped the rows that drain held and returned at once, so the request was not slowed down.
 - Plugin audit read-your-writes: the audit entries of an isolated plugin's batch (`platform/batch`, e.g. `resources:batchUpdate`), and entries a plugin writes on a savepoint of the host transaction, are again chained into `core.audit_events` before the response, instead of up to a second later by the drain loop.
 - Plugin audit backpressure: the host's estimate of the plugin audit backlog now counts queued entries instead of transactions, so runner requests that write two or more audit entries per transaction wait for a drain once 200 entries are behind, as documented.

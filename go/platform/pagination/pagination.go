@@ -30,6 +30,9 @@ func SetMaxPageSize(n int) {
 // EffectiveMaxPageSize is the page_size ceiling in force (limits.page_size_max, default MaxPageSize).
 func EffectiveMaxPageSize() int { return int(pageSizeMax.Load()) }
 
+// defaultPageSize is the page size of a request without page_size: the ceiling applies to it too.
+func defaultPageSize() int { return min(DefaultPageSize, EffectiveMaxPageSize()) }
+
 type Request struct {
 	PageSize     int
 	PageToken    string
@@ -72,7 +75,7 @@ func ParseRequest(r *http.Request, maxSize int) (Request, error) {
 	}
 	q := r.URL.Query()
 	req := Request{
-		PageSize:  DefaultPageSize,
+		PageSize:  min(DefaultPageSize, maxSize),
 		PageToken: strings.TrimSpace(q.Get("page_token")),
 		OrderBy:   strings.TrimSpace(q.Get("order_by")),
 	}
