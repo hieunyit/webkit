@@ -310,8 +310,8 @@ type Manager struct {
 	auditWake  chan struct{}
 	// auditLoopOn: the drain loop runs (RunAuditLoop), so a machine request may wake it instead of draining itself.
 	auditLoopOn atomic.Bool
-	// auditBehind estimates the entries left to the drain loop: measured after a loop pass that left it positive (auditPending), plus one
-	// per machine commit with queued entries, minus the entries each drain chained.
+	// auditBehind estimates the entries left to the drain loop: measured after a loop pass that left it positive (auditPending), plus the
+	// entries each machine commit queued, minus the entries each drain chained.
 	auditPending func(context.Context) (int, error)
 	auditBehind  atomic.Int64
 	auditFlight  chan struct{} // the drain in flight of drainBehind (guarded by auditMu)

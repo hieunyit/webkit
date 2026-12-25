@@ -234,3 +234,34 @@ func TestDrainBehindSharesOneDrain(t *testing.T) {
 		t.Fatalf("%d drains after the flight ended, want a new one", n)
 	}
 }
+
+// P4-01: the backlog estimate counts queued entries, not transactions. A machine request that queues several entries
+// per transaction must make later machine requests drain on the request path once machineDrainLag entries (not
+// transactions) were left to the drain loop; the drain lowers the estimate by the entries it chained, so both sides use
+// the same unit.
+func TestDrainingTxBacklogCountsEntries(t *testing.T) {
+	const perTx = 5
+	m := New(Config{}, nil)
+	drains := 0
+	m.SetAuditDrain(func(context.Context) (int, error) { drains++; return 0, nil })
+	m.auditLoopOn.Store(true)
+	defer m.auditLoopOn.Store(false)
+	queue := func(tx pgx.Tx) error {
+		for range perTx {
+			auditport.NoteQueued(tx)
+		}
+		return nil
+	}
+	machine := actorctx.WithMachineRequest(t.Context())
+	for i := range machineDrainLag / perTx {
+		if err := m.DrainingTx(txOnce{tx: &drainTx{}}).WithTx(machine, queue); err != nil || drains != 0 {
+			t.Fatalf("machine request %d: err=%v drains=%d, want none on the request path", i, err, drains)
+		}
+	}
+	if got := m.auditBehind.Load(); got != machineDrainLag {
+		t.Fatalf("estimate = %d after %d entries, want %d", got, machineDrainLag, machineDrainLag)
+	}
+	if err := m.DrainingTx(txOnce{tx: &drainTx{}}).WithTx(machine, queue); err != nil || drains == 0 {
+		t.Fatalf("machine request past the lag: err=%v drains=%d, want a drain on the request path", err, drains)
+	}
+}

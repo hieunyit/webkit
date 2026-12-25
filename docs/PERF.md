@@ -847,7 +847,7 @@ Load test CronHub đo 7,4 commit mỗi request; phần còn lại là đọc c�
    request; request khác giữ read-your-writes. Khi không có vòng drain (harness không chạy `Run`) vẫn drain ngay như cũ.
    Vòng drain đo hàng đợi sau lượt còn để ước lượng dương (`audit.Service.PluginPending`, một `count(*)` trên core) và chạy tiếp ngay khi
    còn dòng chờ (một lượt `DrainPlugin` chỉ nối tối đa 200 dòng mỗi plugin). Khi ước lượng vượt `machineDrainLag` (200
-   dòng), request máy chờ một lượt drain thay vì đánh thức (`drainBehind`): một request chạy drain, các request khác chờ
+   dòng; ước lượng cộng số dòng audit mỗi transaction đã xếp, cùng đơn vị với số dòng một lượt drain trừ đi), request máy chờ một lượt drain thay vì đánh thức (`drainBehind`): một request chạy drain, các request khác chờ
    nó xong thay vì xếp hàng trên khoá đầu chuỗi, mỗi cái một lô riêng (bản đầu không có bước này: hàng đợi tăng đều ~100
    dòng/giây ở tải bão hoà, rồi p99 3 s khi mọi request cùng drain).
 

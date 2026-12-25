@@ -158,7 +158,7 @@ func (m *Manager) Seal(life context.Context, id string, d module.Deps, wg *sync.
 func (m *Manager) DrainingTx(inner module.TxRunner) module.TxRunner {
 	with := inner.WithTx
 	return txFunc(func(ctx context.Context, fn func(tx pgx.Tx) error) error {
-		queued, committed := false, false
+		queued, committed := 0, false
 		var onAbort []func()
 		defer func() {
 			if !committed {
@@ -176,13 +176,14 @@ func (m *Manager) DrainingTx(inner module.TxRunner) module.TxRunner {
 			return err
 		}
 		committed = true
-		if queued {
+		if queued > 0 {
 			// A machine request leaves its entries to the drain loop, unless the loop is behind (machineDrainLag): then it
-			// waits for a drain (drainBehind), so requests slow down instead of the queue filling up.
+			// waits for a drain (drainBehind), so requests slow down instead of the queue filling up. The estimate is in
+			// entries, like the count a drain subtracts from it (P4-01).
 			switch {
 			case !actorctx.MachineRequest(ctx) || !m.auditLoopOn.Load():
 				m.drainAudit(ctx)
-			case m.auditBehind.Add(1) <= machineDrainLag:
+			case m.auditBehind.Add(int64(queued)) <= machineDrainLag:
 				m.wakeAudit()
 			default:
 				m.drainBehind(ctx)
