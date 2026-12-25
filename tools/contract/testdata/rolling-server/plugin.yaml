@@ -1,0 +1,19 @@
+# Fixture plugin of the rolling-upgrade test server (main.go).
+id: rollfix
+name:
+  vi: Rolling upgrade fixture
+  en: Rolling upgrade fixture
+description:
+  vi: Chỉ dùng cho test rolling upgrade
+  en: Only for the rolling-upgrade test
+version: 0.1.0
+webkit_compat: ">=0.0.0"
+default_enabled: true
+backend:
+  package: github.com/hieunyit/webkit/tools/contract/testdata/rolling-server
+  constructor: New
+capabilities:
+  routes: [/rollfix]
+  permissions: ["rollfix:*"]
+  jobs: [rollfix.hold]
+  machine_tx: true

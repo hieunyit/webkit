@@ -550,6 +550,13 @@ func (c *Config) Validate() error {
 	if c.IsProduction() && strings.TrimSpace(c.Keys.PageToken) == "" {
 		addErr("keys.page_token", "requires env WEBKIT_KEYS_PAGE_TOKEN when app.deploy_env=production: set it to 32 random bytes, e.g. $(openssl rand -base64 32)"+devHint)
 	}
+	// SEC4-05: a short key is as unacceptable in production as a missing one, so config.strict=false does not apply.
+	weakPageTokenErr := ""
+	if c.IsProduction() {
+		if weakPageTokenErr = c.weakPageToken(); weakPageTokenErr != "" {
+			addErr("keys.page_token", weakPageTokenErr+" (required when app.deploy_env=production, whatever config.strict says)")
+		}
+	}
 	// SEC-18: Postgres must be verified TLS in production; SMTP must use STARTTLS/TLS (tls=none only in dev).
 	if c.IsProduction() {
 		if c.DB.PrivacyURL != "" && RequireVerifiedPostgresTLS(c.DB.PrivacyURL) != nil {
@@ -589,6 +596,9 @@ func (c *Config) Validate() error {
 	// line or env), so it is not passed through addErr.
 	strictErrs := 0
 	for _, w := range c.Warnings() {
+		if weakPageTokenErr != "" && w.Message == weakPageTokenErr {
+			continue // already a hard error above
+		}
 		if c.Strict {
 			errs = append(errs, w.Key+": "+w.Message+" (config.strict)")
 			strictErrs++

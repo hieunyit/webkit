@@ -7,7 +7,7 @@
 //   node check-release-state.mjs --tag vX.Y.Z  push of a tag, before the image is published: the tree is that release
 //   [--root <dir>]                             repository root (default: this checkout)
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -21,6 +21,17 @@ export const datedVersions = (changelog) =>
   [...changelog.matchAll(/^##[ \t]+\[?v?(\d+\.\d+\.\d+[\w.+-]*)\]?[^\n]*?\b\d{4}-\d{2}-\d{2}\b/gm)].map((m) => m[1]);
 
 const chartValue = (chart, key) => new RegExp(`^${key}:[ \\t]*["']?([^"'\\s#]+)`, 'm').exec(chart)?.[1];
+
+/** Changesets whose frontmatter names a package: the next "changeset version" would move the packages. */
+export function bumpingChangesets(root) {
+  const dir = join(root, 'web/.changeset');
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((file) => file.endsWith('.md') && file !== 'README.md')
+    .sort()
+    .filter((file) => /^---[ \t]*\r?\n(?!---)/.test(readFileSync(join(dir, file), 'utf8')))
+    .map((file) => `web/.changeset/${file}`);
+}
 
 /** Every place that carries the target version, as [where, version]. */
 async function versions(root) {
@@ -70,6 +81,9 @@ export async function check(root, { tag, tags = [] } = {}) {
     if (tag !== `v${target}`) problems.push(`tag ${tag} does not match the version of the tree, ${target}`);
     if (!datedVersions(changelog).includes(target)) {
       problems.push(`CHANGELOG.md has no dated "## [${target}] - YYYY-MM-DD" section`);
+    }
+    for (const file of bumpingChangesets(root)) {
+      problems.push(`${file} still bumps a version: run "changeset version" (not for 1.0.0, docs/RELEASING.md §4)`);
     }
     return problems;
   }

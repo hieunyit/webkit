@@ -81,8 +81,8 @@ func TestT_2_PoisonJobStopsAtMaxAttempts(t *testing.T) {
 	deaths := 0
 	for range maxAttempts + 2 {
 		// A worker claims the job and its process dies: what is left is a running row with an old lease.
-		tag, err := svc.DB.Exec(ctx, `UPDATE core.jobs SET status='running', attempt=attempt+1, max_attempts=$2, worker_id='dead-pod', lease_until=$3
-			WHERE id=$1 AND status='queued'`, id, maxAttempts, now.Add(time.Minute))
+		tag, err := svc.DB.Exec(ctx, `UPDATE core.jobs SET status='running', attempt=attempt+1, max_attempts=$2, worker_id='dead-pod', lease_until=clock_timestamp() - interval '1 second'
+			WHERE id=$1 AND status='queued'`, id, maxAttempts)
 		if err != nil {
 			t.Fatal(err)
 		}

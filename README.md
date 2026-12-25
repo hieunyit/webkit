@@ -125,7 +125,7 @@ node tools/create-webkit-app/index.mjs my-app --module orders [--dir ../my-app] 
 ```
 
 Sinh repo theo spec mục 2: `cmd/`, `modules/orders`, `web/`, `deploy/`, `api/`, `webkit.yaml`, `README.md`.
-`go.mod` require `github.com/hieunyit/webkit v1.0.0`, nhưng tag `v1.0.0` **chưa tồn tại**: hiện phải dùng `--webkit-path` trỏ tới checkout này
+`go.mod` require `github.com/hieunyit/webkit v1.0.0`, nhưng tag `v1.0.0` và gói npm `@hieunyit/webkit-*` **chưa có** (npm đang tạm dừng): hiện phải dùng `--webkit-path` trỏ tới checkout này
 (sinh `replace` cho Go và dependency `file:` cho npm; chạy `npm run build:libs` trong `web/` của checkout trước).
 Chạy lần đầu: làm theo mục "Chạy lần đầu" trong `README.md` của dự án sinh ra (`make env db migrate`, `make admin`, `make dev-server`, `make dev-web`).
 
@@ -208,7 +208,7 @@ kubeconform, actionlint, gitleaks, govulncheck, gosec, OSV-Scanner, npm audit, g
 - Các quyết định thiết kế và đánh đổi (kể cả thay đổi phá vỡ API): [docs/DECISIONS.md](docs/DECISIONS.md).
 - Production (`app.deploy_env=production`, mặc định) bắt buộc `sslmode=verify-full`, SMTP STARTTLS và `WEBKIT_KEYS_PAGE_TOKEN`;
   khoá bí mật trong `webkit.yaml` làm app từ chối khởi động. Ở mọi môi trường, `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte
-  cũng làm app từ chối khởi động (`config.strict`).
+  cũng làm app từ chối khởi động (`config.strict`; ở production thì kể cả khi tắt `config.strict`).
 - Báo lỗ hổng trong framework: theo [SECURITY.md](SECURITY.md) (báo cáo riêng tư trên GitHub, không mở issue công khai).
   `/.well-known/security.txt` do server phục vụ là đầu mối của đơn vị vận hành một bản triển khai.
 

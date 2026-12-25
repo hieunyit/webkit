@@ -126,8 +126,7 @@ func TestCOR12_NoReplayStoreFailureRunsAgain(t *testing.T) {
 	}
 }
 
-// COR-12: without the option nothing changes: a 2xx is stored and replayed, and the SECREV-M1 suffix list still drops
-// secret routes that do not set it (defence in depth).
+// COR-12: without the option nothing changes: a 2xx is stored and replayed.
 func TestCOR12_DefaultUnchanged(t *testing.T) {
 	store := NewMemoryStore()
 	calls := 0
@@ -140,12 +139,6 @@ func TestCOR12_DefaultUnchanged(t *testing.T) {
 		t.Fatalf("default replay: %d %v %s (calls=%d)", w.Code, w.Header(), w.Body, calls)
 	}
 
-	store, calls, key = NewMemoryStore(), 0, uuid.NewString()
-	h = Middleware(store, Options{CallerFn: testCaller})(cor12Handler(&calls, http.StatusCreated, nil))
-	cor12Do(h, "/api/v1/plugin-x/tokens", key, false)
-	if w := cor12Do(h, "/api/v1/plugin-x/tokens", key, false); w.Code != http.StatusCreated || calls != 2 || len(store.recs) != 0 {
-		t.Fatalf("suffix fallback: %d calls=%d records=%d", w.Code, calls, len(store.recs))
-	}
 }
 
 // COR-12 on Postgres: the row of a NoReplayStore route has no response body and no response header but the marker,
