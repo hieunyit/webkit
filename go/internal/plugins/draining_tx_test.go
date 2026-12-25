@@ -277,8 +277,9 @@ func TestDrainBehindWaitsWhileRowsAreHeld(t *testing.T) {
 		m := New(Config{}, nil)
 		var active atomic.Int32
 		first, release := make(chan struct{}), make(chan struct{})
-		var calls atomic.Int32
+		var calls, total atomic.Int32
 		m.SetAuditDrain(func(context.Context) (int, error) {
+			total.Add(1)
 			if active.Add(1) > 1 { // rows locked by the pass in flight: SKIP LOCKED skips them all
 				active.Add(-1)
 				return 0, nil
@@ -303,6 +304,10 @@ func TestDrainBehindWaitsWhileRowsAreHeld(t *testing.T) {
 		case <-done:
 			t.Fatal("drainBehind returned while the drain loop held the oldest rows")
 		case <-time.After(300 * time.Millisecond):
+		}
+		// The request joined the loop's pass: it started no drain of its own (which would skip the held rows and retry).
+		if n := total.Load(); n != 1 {
+			t.Fatalf("%d drains while the loop's pass was in flight, want the request to wait for that one", n)
 		}
 		close(release)
 		select {
