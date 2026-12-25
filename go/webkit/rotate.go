@@ -18,7 +18,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/platform/keys"
 )
 
-// RotateReport counts rows per key (label "<what>:v<version>"): Found = rows seen under that key, Rotated = rows
+// RotateReport counts the rows of a `rotate-keys` run per key (label "<what>:v<version>"): Found = rows seen under that key, Rotated = rows
 // re-encrypted under the current key (0 on --dry-run), Failed = rows no key in the keyring could open.
 type RotateReport struct {
 	Found, Rotated, Failed map[string]int
@@ -63,8 +63,8 @@ func (r *RotateReport) Print(w io.Writer, dry bool) {
 	}
 }
 
-// RotateKeysInput carries the keyrings; Legacy (optional) is the pre-G7c keyring that sealed job payloads directly.
-type RotateKeysInput struct {
+// rotateKeysInput carries the keyrings; Legacy (optional) is the pre-G7c keyring that sealed job payloads directly.
+type rotateKeysInput struct {
 	TOTP    *auth.Keyring
 	JobSeal *keys.Keyring
 	Legacy  *keys.Keyring
@@ -72,11 +72,11 @@ type RotateKeysInput struct {
 	Batch   int
 }
 
-// RotateKeys re-encrypts, in keyset batches, everything stored under an older key version: TOTP secrets
+// rotateKeys re-encrypts, in keyset batches, everything stored under an older key version: TOTP secrets
 // (core.mfa_factors.secret_enc) and sealed job payloads (core.jobs.payload.sealed). It is idempotent (rows already under
 // the current key are only counted), safe to run beside a live app (every update is conditional on the old value, and
 // the old key stays in the keyring until the operator removes it afterwards), and read-only with DryRun.
-func RotateKeys(ctx context.Context, pool *pgxpool.Pool, in RotateKeysInput) (*RotateReport, error) {
+func rotateKeys(ctx context.Context, pool *pgxpool.Pool, in rotateKeysInput) (*RotateReport, error) {
 	if in.Batch <= 0 {
 		in.Batch = 500
 	}
@@ -94,7 +94,7 @@ func RotateKeys(ctx context.Context, pool *pgxpool.Pool, in RotateKeysInput) (*R
 	return rep, nil
 }
 
-func rotateTOTP(ctx context.Context, pool *pgxpool.Pool, in RotateKeysInput, rep *RotateReport) error {
+func rotateTOTP(ctx context.Context, pool *pgxpool.Pool, in rotateKeysInput, rep *RotateReport) error {
 	last := uuid.Nil
 	for {
 		rows, err := pool.Query(ctx, `SELECT id, secret_enc, key_version FROM core.mfa_factors
@@ -152,7 +152,7 @@ func rotateTOTP(ctx context.Context, pool *pgxpool.Pool, in RotateKeysInput, rep
 	}
 }
 
-func rotateJobs(ctx context.Context, pool *pgxpool.Pool, in RotateKeysInput, rep *RotateReport) error {
+func rotateJobs(ctx context.Context, pool *pgxpool.Pool, in rotateKeysInput, rep *RotateReport) error {
 	last := uuid.Nil
 	for {
 		rows, err := pool.Query(ctx, `SELECT id, payload->>'sealed' FROM core.jobs
@@ -247,7 +247,7 @@ func (a *App) cliRotateKeys(ctx context.Context, args []string) error {
 		return err
 	}
 	defer a.Close()
-	rep, err := RotateKeys(ctx, a.Pool(), RotateKeysInput{TOTP: totp, JobSeal: jobKr, Legacy: legacy, DryRun: *dry, Batch: *batch})
+	rep, err := rotateKeys(ctx, a.Pool(), rotateKeysInput{TOTP: totp, JobSeal: jobKr, Legacy: legacy, DryRun: *dry, Batch: *batch})
 	if rep != nil {
 		rep.Print(os.Stdout, *dry)
 	}

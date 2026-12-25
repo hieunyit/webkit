@@ -119,13 +119,11 @@ type Cursor struct {
 	FilterHash string `json:"f,omitempty"`
 }
 
-// Codec signs and verifies opaque page tokens using a versioned HMAC keyring (OPS-06).
+// Codec signs and verifies opaque page tokens using a versioned HMAC keyring (OPS-06). It has no public
+// constructor and its zero value is not usable: modules sign page tokens with Deps.Pages, other code with
+// NewKeysetCodec.
 type Codec struct {
 	ring *keys.Keyring
-}
-
-func NewCodec(ring *keys.Keyring) *Codec {
-	return &Codec{ring: ring}
 }
 
 // Encode serializes and signs c as "<ver>.<b64payload>.<b64sig>".

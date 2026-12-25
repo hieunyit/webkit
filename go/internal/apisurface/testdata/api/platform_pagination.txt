@@ -45,7 +45,6 @@ func KeysetNext([]byte, string, int, [][]*string) string
 func KeysetParams(*net/http.Request, []byte, string, int) (int, []*string, bool, error)
 func KeysetWhere([]SortCol, []*string, func(any) string) string
 func ListPage[T any](*List, []T, func(T, string) any, *int64) Page[T]
-func NewCodec(*internal/platform/keys.Keyring) *Codec
 func NewKeysetCodec([]byte) *KeysetCodec
 func NewPage[T any]([]T, string, *int64) Page[T]
 func OffsetParams(*net/http.Request, []byte, string) (int, int, bool, error)

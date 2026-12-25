@@ -42,7 +42,7 @@ func FuzzPageTokenUnsigned(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	codec := NewCodec(ring)
+	codec := newCodec(ring)
 	f.Fuzz(func(t *testing.T, tok string) {
 		vals, err := DecodeKeyset(other, tok, "f", 2)
 		requireTyped(t, err)
