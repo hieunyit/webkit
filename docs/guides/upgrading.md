@@ -185,8 +185,8 @@ Thông báo trước đây hẹn thay đổi này cho bản major sau; nó có h
 - **Trước:** cảnh báo cấu hình chỉ được ghi log (`config <key>: ...`), app vẫn khởi động.
 - **Sau:** mỗi cảnh báo là lỗi khởi động `invalid config: ...` liệt kê đủ các key: key lạ trong `webkit.yaml`, biến `WEBKIT_*` lạ, giá trị sai kiểu, key không còn tác dụng (`http.max_body_bytes`, `seed.roles`, `observability.tracing.enabled`, `observability.tracing.endpoint`) và `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte, ở mọi môi trường kể cả `dev`. Thông điệp nêu key và dòng `webkit.yaml` hoặc tên env, không in giá trị.
 - **Việc cần làm:** trước khi nâng cấp, chạy bản đang dùng với `WEBKIT_CONFIG_STRICT=true` (hoặc đọc các dòng `WARN config ...` trong log), rồi sửa từng key. Key của riêng dự án đặt dưới `modules.<name>`. Đổi `WEBKIT_KEYS_PAGE_TOKEN` ngắn bằng giá trị `openssl rand -base64 32`, theo hệ quả ở [runbook mục 2.2](../runbook.md#22-xoay-khoá). Dự án sinh bằng `create-webkit-app` trước bản này: xoá khối `seed: {roles: ...}` khỏi `webkit.yaml` (key không có tác dụng).
-- **Đường lùi tạm thời:** `config.strict: false` (env `WEBKIT_CONFIG_STRICT=false`) trở lại hành vi cũ, chỉ ghi cảnh báo. Đây là lối thoát cho giai đoạn chuyển, không phải cấu hình lâu dài.
-- **Rollback:** đặt `WEBKIT_CONFIG_STRICT=false`, hoặc quay về binary cũ. Không có dữ liệu bị ảnh hưởng.
+- **Đường lùi tạm thời:** `config.strict: false` (env `WEBKIT_CONFIG_STRICT=false`) trở lại hành vi cũ, chỉ ghi cảnh báo. Đây là lối thoát cho giai đoạn chuyển, không phải cấu hình lâu dài. Ngoại lệ: ở `deploy_env=production`, `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte vẫn làm app từ chối khởi động dù `config.strict` là `false`; thay khoá trước khi nâng cấp.
+- **Rollback:** đặt `WEBKIT_CONFIG_STRICT=false` (không áp dụng cho khoá page token ngắn ở production), hoặc quay về binary cũ. Không có dữ liệu bị ảnh hưởng.
 
 ### 14. `Idempotency-Key` không còn đoán route cấp secret theo path
 
@@ -215,7 +215,7 @@ Các thay đổi này không nằm trong `### Breaking` nhưng có thể ảnh h
 
 ## Cấu hình khoá và page token
 
-Bản hiện tại không đổi định dạng khoá. Production bắt buộc `WEBKIT_KEYS_PAGE_TOKEN`; ở mọi môi trường, giá trị ngắn hơn 32 byte làm app từ chối khởi động ([mục 13](#13-configstrict-mặc-định-true)). Khoá này không theo keyring: đổi nó làm cursor phân trang và link tải đã ký hết hiệu lực. Cách xoay: [runbook mục 2.2](../runbook.md#22-xoay-khoá).
+Bản hiện tại không đổi định dạng khoá. Production bắt buộc `WEBKIT_KEYS_PAGE_TOKEN`; ở mọi môi trường, giá trị ngắn hơn 32 byte làm app từ chối khởi động ([mục 13](#13-configstrict-mặc-định-true)); ở production điều này không phụ thuộc `config.strict`. Khoá này không theo keyring: đổi nó làm cursor phân trang và link tải đã ký hết hiệu lực. Cách xoay: [runbook mục 2.2](../runbook.md#22-xoay-khoá).
 
 ## Đang mở PR
 
