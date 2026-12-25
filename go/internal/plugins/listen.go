@@ -58,29 +58,63 @@ func (m *Manager) drainAudit(ctx context.Context) (chained int) {
 	return n
 }
 
-// drainBehind runs one drain on behalf of the machine requests that found the drain loop behind, and makes the others
-// wait for it rather than start their own: concurrent drains would only queue on the chain head lock, each with its
-// own batch.
-func (m *Manager) drainBehind(ctx context.Context) {
+// drainFlight is the drain in flight on this pod (drainShared): the drain loop's pass or a drainBehind.
+type drainFlight struct {
+	done    chan struct{}
+	chained int // set before done is closed
+}
+
+// drainShared runs one drain, or waits for the one in flight on this pod and returns what that one chained. The
+// drain loop and the machine requests that found it behind (drainBehind) share it: concurrent drains on one pod would
+// only skip each other's rows (DrainPlugin claims them with SKIP LOCKED) or queue on the chain head lock. Waiting on a
+// channel, not on a database lock, cannot deadlock with the drain loop.
+func (m *Manager) drainShared(ctx context.Context) int {
 	m.auditMu.Lock()
 	if f := m.auditFlight; f != nil {
 		m.auditMu.Unlock()
 		select {
-		case <-f:
+		case <-f.done:
+			return f.chained
 		case <-ctx.Done():
+			return 0
 		}
-		return
 	}
-	f := make(chan struct{})
+	f := &drainFlight{done: make(chan struct{})}
 	m.auditFlight = f
 	m.auditMu.Unlock()
 	defer func() {
 		m.auditMu.Lock()
 		m.auditFlight = nil
 		m.auditMu.Unlock()
-		close(f)
+		close(f.done)
 	}()
-	m.drainAudit(ctx)
+	f.chained = m.drainAudit(ctx)
+	return f.chained
+}
+
+// drainBehindWait bounds how long one machine request waits in drainBehind, and drainBehindRetry the pause between
+// two tries when a drain chained nothing.
+const (
+	drainBehindWait  = time.Second
+	drainBehindRetry = 50 * time.Millisecond
+)
+
+// drainBehind holds back a machine request that found the drain loop behind (P4-02): it waits for the drain in flight
+// on this pod (usually the loop's pass) or runs one (drainShared). A drain that chained nothing while the estimate is
+// still above machineDrainLag found the oldest rows claimed by a drain on another pod (SKIP LOCKED returns at once):
+// the request pauses and tries again rather than go on as if the queue had moved. The wait is bounded by
+// drainBehindWait (about one drain loop tick), so a stale estimate costs a request at most that much; the loop
+// measures the queue and corrects the estimate.
+func (m *Manager) drainBehind(ctx context.Context) {
+	wctx, cancel := context.WithTimeout(ctx, drainBehindWait)
+	defer cancel()
+	for m.drainShared(wctx) == 0 && m.auditBehind.Load() > machineDrainLag {
+		select {
+		case <-wctx.Done():
+			return
+		case <-time.After(drainBehindRetry):
+		}
+	}
 }
 
 // machineDrainLag bounds the entries machine requests leave to the drain loop (DrainingTx, an estimate per pod) before
@@ -121,7 +155,7 @@ func (m *Manager) RunAuditLoop(ctx context.Context) {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	for {
-		n := m.drainAudit(ctx)
+		n := m.drainShared(ctx)
 		if m.auditBehind.Load() > 0 { // what this pass chained did not cover the estimate: measure the queue
 			m.measureAuditBehind(ctx)
 		}

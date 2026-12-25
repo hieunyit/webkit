@@ -848,9 +848,13 @@ Load test CronHub đo 7,4 commit mỗi request; phần còn lại là đọc c�
    request; request khác giữ read-your-writes. Khi không có vòng drain (harness không chạy `Run`) vẫn drain ngay như cũ.
    Vòng drain đo hàng đợi sau lượt còn để ước lượng dương (`audit.Service.PluginPending`, một `count(*)` trên core) và chạy tiếp ngay khi
    còn dòng chờ (một lượt `DrainPlugin` chỉ nối tối đa 200 dòng mỗi plugin). Khi ước lượng vượt `machineDrainLag` (200
-   dòng; ước lượng cộng số dòng audit mỗi transaction đã xếp, cùng đơn vị với số dòng một lượt drain trừ đi), request máy chờ một lượt drain thay vì đánh thức (`drainBehind`): một request chạy drain, các request khác chờ
-   nó xong thay vì xếp hàng trên khoá đầu chuỗi, mỗi cái một lô riêng (bản đầu không có bước này: hàng đợi tăng đều ~100
-   dòng/giây ở tải bão hoà, rồi p99 3 s khi mọi request cùng drain).
+   dòng; ước lượng cộng số dòng audit mỗi transaction đã xếp, cùng đơn vị với số dòng một lượt drain trừ đi), request
+   máy chờ một lượt drain thay vì đánh thức (`drainBehind`). Request chờ lượt drain đang chạy trên pod (của vòng drain
+   hoặc của request khác) hoặc tự chạy một lượt, không xếp hàng trên khoá đầu chuỗi, mỗi cái một lô riêng (bản đầu không
+   có bước này: hàng đợi tăng đều ~100 dòng/giây ở tải bão hoà, rồi p99 3 s khi mọi request cùng drain). Lượt drain không
+   nối được dòng nào trong khi ước lượng vẫn vượt ngưỡng (dòng cũ nhất đang bị drain của pod khác giữ, `SKIP LOCKED` trả
+   về ngay) thì request nghỉ 50 ms rồi thử lại, tổng thời gian chờ tối đa 1 s mỗi request. Chờ trên channel trong
+   process, không chờ khoá DB, nên không tạo vòng chờ với vòng drain.
 
 Thêm: vé không được transaction nào lấy thì bị xoá khi request kết thúc (middleware), vé của transaction không commit bị
 xoá ngay sau rollback (`OnAbort`). Cả hai chỉ chạy ở đường lỗi.

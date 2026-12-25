@@ -314,7 +314,7 @@ type Manager struct {
 	// entries each machine commit queued, minus the entries each drain chained.
 	auditPending func(context.Context) (int, error)
 	auditBehind  atomic.Int64
-	auditFlight  chan struct{} // the drain in flight of drainBehind (guarded by auditMu)
+	auditFlight  *drainFlight // the drain in flight on this pod, of the drain loop or drainBehind (guarded by auditMu)
 	watchdog     WatchdogConfig
 }
 

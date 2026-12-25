@@ -189,6 +189,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Fixed
 
+- Plugin audit backpressure: a runner request that finds the drain loop more than 200 entries behind now waits for the drain pass in flight on its pod, and retries for up to one second while another pod's drain holds the oldest entries. Before, its own drain skipped the rows that drain held and returned at once, so the request was not slowed down.
 - Plugin audit read-your-writes: the audit entries of an isolated plugin's batch (`platform/batch`, e.g. `resources:batchUpdate`), and entries a plugin writes on a savepoint of the host transaction, are again chained into `core.audit_events` before the response, instead of up to a second later by the drain loop.
 - Plugin audit backpressure: the host's estimate of the plugin audit backlog now counts queued entries instead of transactions, so runner requests that write two or more audit entries per transaction wait for a drain once 200 entries are behind, as documented.
 - Redis job transport: a due job could start one redispatch window late (60 s, sometimes 120 s or more). A worker that received the job's stream entry while the row was briefly locked, or while its replica could not take the job (plugin at its worker cap), acknowledged the entry and the job stayed marked as published. A worker given a job id now waits for the short row lock, and a job it cannot take can be published again after one second. A job still runs at most once.

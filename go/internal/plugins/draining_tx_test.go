@@ -176,6 +176,8 @@ func TestDrainingTxDefersDrainForMachineRequests(t *testing.T) {
 	// entries itself again; the drain loop's measure of the queue resets the estimate.
 	drains = 0
 	m.auditBehind.Store(0)
+	// The drain chains the entry: a drain that chains nothing while the estimate stays behind is retried (P4-02).
+	m.SetAuditDrain(func(context.Context) (int, error) { drains++; return 1, nil })
 	for i := range machineDrainLag {
 		if err := m.DrainingTx(txOnce{tx: &drainTx{}}).WithTx(machine, queue); err != nil || drains != 0 {
 			t.Fatalf("machine request %d: err=%v drains=%d, want none on the request path", i, err, drains)
@@ -264,4 +266,76 @@ func TestDrainingTxBacklogCountsEntries(t *testing.T) {
 	if err := m.DrainingTx(txOnce{tx: &drainTx{}}).WithTx(machine, queue); err != nil || drains == 0 {
 		t.Fatalf("machine request past the lag: err=%v drains=%d, want a drain on the request path", err, drains)
 	}
+}
+
+// P4-02: DrainPlugin claims rows with SKIP LOCKED, so a drain that runs while another one holds the oldest rows
+// returns 0 at once. drainBehind must still hold a machine request back while the queue is behind: it joins the
+// drain loop's pass in flight on this pod, and when its drain chained nothing while the estimate stays above
+// machineDrainLag (another pod's drain holds the rows), it waits and tries again, up to drainBehindWait.
+func TestDrainBehindWaitsWhileRowsAreHeld(t *testing.T) {
+	t.Run("the drain loop's pass in flight", func(t *testing.T) {
+		m := New(Config{}, nil)
+		var active atomic.Int32
+		first, release := make(chan struct{}), make(chan struct{})
+		var calls atomic.Int32
+		m.SetAuditDrain(func(context.Context) (int, error) {
+			if active.Add(1) > 1 { // rows locked by the pass in flight: SKIP LOCKED skips them all
+				active.Add(-1)
+				return 0, nil
+			}
+			defer active.Add(-1)
+			if calls.Add(1) == 1 {
+				close(first)
+				<-release
+				return machineDrainLag, nil
+			}
+			return 0, nil
+		})
+		m.auditBehind.Store(machineDrainLag + 50)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		loop := make(chan struct{})
+		go func() { defer close(loop); m.RunAuditLoop(ctx) }()
+		<-first
+		done := make(chan struct{})
+		go func() { defer close(done); m.drainBehind(t.Context()) }()
+		select {
+		case <-done:
+			t.Fatal("drainBehind returned while the drain loop held the oldest rows")
+		case <-time.After(300 * time.Millisecond):
+		}
+		close(release)
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("drainBehind did not return after the pass ended")
+		}
+		cancel()
+		<-loop
+	})
+	t.Run("rows held elsewhere", func(t *testing.T) {
+		m := New(Config{}, nil)
+		var calls atomic.Int32
+		m.SetAuditDrain(func(context.Context) (int, error) {
+			if calls.Add(1) < 4 {
+				return 0, nil // another pod's drain holds the rows
+			}
+			return 100, nil
+		})
+		m.auditBehind.Store(machineDrainLag + 50)
+		m.drainBehind(t.Context())
+		if n := calls.Load(); n != 4 {
+			t.Fatalf("%d drains, want drainBehind to retry until a drain chains entries", n)
+		}
+	})
+	t.Run("bounded", func(t *testing.T) {
+		m := New(Config{}, nil)
+		m.SetAuditDrain(func(context.Context) (int, error) { return 0, nil })
+		m.auditBehind.Store(machineDrainLag + 50)
+		start := time.Now()
+		m.drainBehind(t.Context())
+		if d := time.Since(start); d > drainBehindWait+time.Second {
+			t.Fatalf("drainBehind waited %v, want at most about %v", d, drainBehindWait)
+		}
+	})
 }
