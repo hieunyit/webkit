@@ -25,7 +25,7 @@ Lưu ý Postgres:
 
 | Thành phần | Hỗ trợ | Đã kiểm | Nguồn |
 |---|---|---|---|
-| Node.js | `^22.22.2 \|\| ^24.15.0 \|\| >=26.0.0` cho workspace `web/` (CLI trong `tools/` khai báo ≥ 20) | 24 (CI, `node:24-alpine`), 24.x dev | `engines` của dependency trong `web/package-lock.json` (`jsdom`, `undici`); `web/package.json` còn ghi `>=20`, thấp hơn mức này |
+| Node.js | `^22.22.2 \|\| ^24.15.0 \|\| >=26.0.0` cho workspace `web/` (CLI trong `tools/` khai báo ≥ 20) | 24 (CI, `node:24-alpine`), 24.x dev | `web/package.json` `engines` (theo `engines` của `jsdom`, `undici` trong `web/package-lock.json`), CI `NODE_VERSION`, `deploy/Dockerfile` |
 | npm | ≥ 7 (workspaces, `lockfileVersion: 3`) | 11.x | `web/package-lock.json` |
 | React / React DOM | `^18.3.0 \|\| ^19.0.0` (peer của mọi gói `@hieunyit/webkit-*`) | 19.3.1 (workspace), 18.3.1 (`apps/demo`) | `web/packages/*/package.json`, `web/package-lock.json` |
 | `@tanstack/react-query` | `^5.62.7` | 5.108.7 | `web/packages/webkit-app/package.json`, lockfile |
