@@ -231,13 +231,17 @@ func (m *MemoryStore) Complete(_ context.Context, callerKey, key string, status 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if cur, ok := m.recs[memKey(callerKey, key)]; ok {
-		cur.Status = StatusCompleted
-		cur.ResponseStatus = status
-		cur.ResponseHeaders = cloneReplayHeaders(headers)
-		cur.ResponseBody = bytes.Clone(body)
-		cur.ExpiresAt = expiresAt
+		cur.complete(status, headers, body, expiresAt)
 	}
 	return nil
+}
+
+func (r *Record) complete(status int, headers http.Header, body []byte, expiresAt time.Time) {
+	r.Status = StatusCompleted
+	r.ResponseStatus = status
+	r.ResponseHeaders = cloneReplayHeaders(headers)
+	r.ResponseBody = bytes.Clone(body)
+	r.ExpiresAt = expiresAt
 }
 
 func (m *MemoryStore) Abort(_ context.Context, callerKey, key string) error {
@@ -269,14 +273,13 @@ func (m *MemoryStore) renewLease(_ context.Context, callerKey, key string, acqui
 	return true, nil
 }
 
-func (m *MemoryStore) completeLease(ctx context.Context, callerKey, key string, acquiredAt time.Time, status int, headers http.Header, body []byte, expiresAt time.Time) error {
+func (m *MemoryStore) completeLease(_ context.Context, callerKey, key string, acquiredAt time.Time, status int, headers http.Header, body []byte, expiresAt time.Time) error {
 	m.mu.Lock()
-	held := m.leased(callerKey, key, acquiredAt) != nil
-	m.mu.Unlock()
-	if !held {
-		return nil
+	defer m.mu.Unlock()
+	if cur := m.leased(callerKey, key, acquiredAt); cur != nil {
+		cur.complete(status, headers, body, expiresAt)
 	}
-	return m.Complete(ctx, callerKey, key, status, headers, body, expiresAt)
+	return nil
 }
 
 func (m *MemoryStore) abortLease(_ context.Context, callerKey, key string, acquiredAt time.Time) error {
@@ -473,8 +476,8 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 			// Do not cache 5xx responses so transient server failures remain safely retryable. Nor 401/403/429 (P5):
 			// they are a decision about the caller at that moment, not the outcome of the operation. The client retries
 			// a 403 reauth_required with the same key right after re-authenticating; replaying the stored 403 would
-			// make every elevated write fail once. Nor 412/428: the request was refused because of its If-Match, which is
-			// not part of the fingerprint, so a retry with the current ETag must run.
+			// make every elevated write fail once. Nor 412/428/415: the request was refused because of its If-Match or
+			// Content-Type, which are not part of the fingerprint, so a retry with the corrected header must run.
 			finCtx, finCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 			defer finCancel()
 			completed = true
@@ -485,7 +488,8 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 			switch {
 			case status >= 500 || status == http.StatusUnauthorized || status == http.StatusForbidden ||
 				status == http.StatusTooManyRequests ||
-				status == http.StatusPreconditionFailed || status == http.StatusPreconditionRequired:
+				status == http.StatusPreconditionFailed || status == http.StatusPreconditionRequired ||
+				status == http.StatusUnsupportedMediaType:
 				besteffort.Do(finCtx, besteffort.OpIdempotencyAbort, abort(finCtx, caller, key))
 			case noStore && status >= 200 && status < 300:
 				// COR-12: a module.NoReplayStore route records only that the key completed and its status, never the

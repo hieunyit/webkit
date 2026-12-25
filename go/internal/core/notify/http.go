@@ -214,7 +214,7 @@ func (m *Module) handleGetPrefs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	pagination.WriteSlice(w, r, "notify", items)
+	pagination.WriteSlice(w, r, "notify", items, "prefs")
 }
 
 // prefPatch is one item of PATCH /me/notification-preferences; nil fields keep the current value.
@@ -338,7 +338,7 @@ func (m *Module) handleListTemplates(w http.ResponseWriter, r *http.Request) {
 		items = append(items, toEmailTemplate(t))
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	pagination.WriteSlice(w, r, "notify", items)
+	pagination.WriteSlice(w, r, "notify", items, "templates")
 }
 
 func (m *Module) handlePutTemplate(w http.ResponseWriter, r *http.Request) {

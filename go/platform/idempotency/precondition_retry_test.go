@@ -41,3 +41,33 @@ func TestAPI4_02_PreconditionFailureIsNotReplayed(t *testing.T) {
 		}
 	}
 }
+
+// A 415 refusal is about the Content-Type, which is not part of the fingerprint: a retry with the same key and body
+// under the right media type must run the handler.
+func TestUnsupportedMediaTypeIsNotReplayed(t *testing.T) {
+	var calls atomic.Int32
+	h := Middleware(NewMemoryStore(), Options{CallerFn: testCaller})(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			if r.Header.Get("Content-Type") != "application/merge-patch+json" {
+				w.WriteHeader(http.StatusUnsupportedMediaType)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		}))
+	key := uuid.NewString()
+	do := func(contentType string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("PATCH", "/api/v1/things/1", strings.NewReader(`{}`))
+		r.Header.Set(HeaderKey, key)
+		r.Header.Set("Content-Type", contentType)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if w := do("application/json"); w.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("first %d", w.Code)
+	}
+	if w := do("application/merge-patch+json"); w.Code != http.StatusOK || w.Header().Get(HeaderReplay) != "" || calls.Load() != 2 {
+		t.Fatalf("retry must execute, got %d replay=%q calls=%d", w.Code, w.Header().Get(HeaderReplay), calls.Load())
+	}
+}

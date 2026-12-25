@@ -393,7 +393,7 @@ func (m *Module) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	pagination.WriteSlice(w, r, "search", items)
+	pagination.WriteSlice(w, r, "search", items, "search", q, strings.Join(types, ","), r.URL.Query().Get("scope"))
 }
 
 // toSavedFilter converts a generated row; an unreadable query column yields an empty query.
@@ -430,7 +430,7 @@ func (m *Module) handleListFilters(w http.ResponseWriter, r *http.Request) {
 		items = append(items, sf)
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	pagination.WriteSlice(w, r, "search", items)
+	pagination.WriteSlice(w, r, "search", items, "saved-filters", target)
 }
 
 func (m *Module) handleCreateFilter(w http.ResponseWriter, r *http.Request) {
