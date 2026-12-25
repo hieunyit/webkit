@@ -789,8 +789,9 @@ hợp đồng `machine_tx`, nên không bỏ. Đã làm thêm:
   `pg_notify` trong transaction: 2 174 / 2 099 tps, trễ 7,4-7,6 ms. Dòng xếp qua `Deps.Tx` vẫn được nối ngay sau commit
   (read-your-writes), dòng khác trong vòng một giây (vòng drain); MAC, hash chain, cách ly khoá giữ nguyên.
 - `DrainingTx` chỉ drain khi transaction đã xếp dòng qua `Deps.Audit` (`auditport.NoteQueued`); test
-  `TestDrainingTxDrainsOnlyAfterQueuedEntries`. Dòng xếp trên transaction không theo dõi được (savepoint lồng, transaction
-  riêng của plugin) do vòng drain nối trong vòng một giây.
+  `TestDrainingTxDrainsOnlyAfterQueuedEntries`. Dòng được đánh dấu ngay chỗ xếp hàng (`audit.Service.appendPlugin`, nên
+  gồm cả dòng batch ghi cuối lô) và theo connection của transaction, nên savepoint của transaction host cũng tính. Dòng
+  xếp trên transaction riêng của plugin do vòng drain nối trong vòng một giây.
 - Không đổi: chặn tràn hàng đợi đếm tối đa `audit_max_pending` dòng của plugin mỗi lần append (`EXPLAIN ANALYZE`: 1,07 ms
   ở 1 053 dòng chờ, ~1 µs mỗi dòng). Khi drain theo kịp, hàng đợi ngắn; một bộ đếm chính xác O(1) cần một dòng nóng (khoá
   tranh chấp), một phép đếm ước lượng thì nới giới hạn. Ghi lại để đo dưới tải thật.
