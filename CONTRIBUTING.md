@@ -45,6 +45,7 @@ WEBKIT_TEST_DB='postgres://webkit:webkit@localhost:5432/webkit_test?sslmode=disa
 Trên Docker Desktop (macOS/Windows), mạng host hoạt động khác Linux: thêm `DOCKER_NET=` vào lệnh `make` và thay
 `localhost` trong các URL trên bằng `host.docker.internal`.
 
+Mỗi lượt test cần một cụm PostgreSQL riêng: role của plugin là đối tượng cấp cụm, nên hai lượt chạy cùng lúc trên hai database của cùng cụm có thể lỗi `tuple concurrently updated`.
 Không trỏ `WEBKIT_TEST_DB` vào database `webkit` (dữ liệu dev). Test cần database bị skip khi thiếu biến này; thêm `-v`
 để thấy.
 
