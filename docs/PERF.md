@@ -963,6 +963,9 @@ Thông lượng ở đây bị giới hạn bởi pool plugin 4 kết nối và 
   (một câu, chỉ ở đường lỗi), phần còn sót (process chết) hết hạn sau 15 s và job dọn mỗi 15 phút.
 - Drain của request máy không còn read-your-writes: dòng audit của runner vào `core.audit_events` sau commit, khi vòng
   drain chạy (đo: hàng đợi 100 đến 150 dòng ở tải bão hoà, kể cả lượt 40 s, nối hết trong 0,2 đến 0,4 s sau tải).
-  Ước lượng độ trễ của vòng drain là theo pod; nhiều pod cùng drain thì mỗi pod đo cả hàng đợi chung, nên chỉ có thể
-  vào chế độ chờ sớm hơn, không muộn hơn.
+  Ước lượng độ trễ của vòng drain là theo pod, và có thể lệch:
+  - Lệch thấp khi nhiều pod: mỗi pod chỉ cộng dòng do commit của chính nó, nhưng trừ mọi dòng nó nối (cả của pod khác),
+    kẹp ở 0 và đo lại ít nhất mỗi 15 s, nên backpressure có thể bật trễ tới 15 s.
+  - Lệch cao sau một savepoint bị rollback (dòng đã đếm nhưng không commit); vòng drain đo lại sau mỗi lượt khi ước lượng
+    còn dương, nên chỉ kéo dài tới lượt kế tiếp.
 - Handler chạy quá 10 s trước `RequireInTx` đi đường cũ (thêm một transaction host).
