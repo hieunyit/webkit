@@ -169,8 +169,8 @@ Hai chế độ **không nhất quán** ở hai dòng in đậm. [ĐÃ XÁC NH�
 | 10 | Tài liệu | 4 view / "five functions" | `docs/guides/plugin-isolation.md:146,214,227-231`, `docs/guides/plugins.md:54` |
 | 11 | Hợp đồng | "`CoreViews` is the single list" (không đúng) | `docs/plans/plugin-contract.md:501` |
 
-Test liên quan: chỉ có một test DB đếm "5 view stats đều có `plugin_may_read`" (`go/internal/core/reporting/r2_db_test.go:222-229`) và test
-drift của chế độ external (`pluginiso/r1_external_test.go:134`). Không có test nào so khớp danh sách DB với `CoreViews`, `coreAPIFuncs`,
+Test liên quan: chỉ có một test DB đếm "5 view stats đều có `plugin_may_read`" (`go/internal/core/reporting/core_datasets_db_test.go:222-229`) và test
+drift của chế độ external (`pluginiso/external_provisioning_test.go:134`). Không có test nào so khớp danh sách DB với `CoreViews`, `coreAPIFuncs`,
 danh sách nghĩa vụ hay tài liệu. **[ĐÃ XÁC NHẬN]** (grep `CoreViews|coreAPIFuncs` trong `*_test.go` không có kết quả).
 
 ## 5. Approval hash
@@ -184,7 +184,7 @@ danh sách nghĩa vụ hay tài liệu. **[ĐÃ XÁC NHẬN]** (grep `CoreViews|
 - `Canonical()` không sắp xếp `MCPTools` (`plugin.go:462-474` không nhắc `MCPTools`), trong khi CLI sort mọi mảng của capabilities
   (`tools/webkit-plugin/lib/gen.mjs:132-134`). [ĐÃ XÁC NHẬN từ mã; hậu quả: **GIẢ THUYẾT** chưa có plugin nào khai `mcp_tools` để tái hiện]
 - CLI: `capabilitiesJson` ghi snapshot với các trường trong `APPROVAL_FIELDS` (`gen.mjs:122-144`); Go dựng lại manifest từ snapshot
-  (`approval.go:24-45`). Không có test chéo bảo đảm `APPROVAL_FIELDS` luôn khớp `approvalDoc` (chỉ có `go/internal/plugins/r1_test.go:89`).
+  (`approval.go:24-45`). Không có test chéo bảo đảm `APPROVAL_FIELDS` luôn khớp `approvalDoc` (chỉ có `go/internal/plugins/tier_limits_approval_test.go:89`).
   CI chặn snapshot cũ qua `webkit-plugin check` (`.github/workflows/ci.yml:228-279`).
 - Cột `core.plugins.approved_capabilities` chỉ lưu `Capabilities.Canonical()` (`plugins.go:508`, `approval.go:70`, `api.go:524`), không lưu các trường ngoài
   capabilities. Hệ quả: đổi `limits` làm plugin sang `pending_approval`, nhưng phía SQL danh sách đã duyệt vẫn bằng danh sách khai báo (không có gì để thu hẹp).
@@ -223,7 +223,7 @@ Trạng thái ở phía Go (route, job, event, slot) dùng `plugingate`; audit n
 - `Deps.Datasets` yêu cầu actor trong ctx và quyền của actor (`go/internal/core/reporting/reporting.go:4-7`): không dùng được cho job nền không có actor.
 - Reporting: dataset lõi đã lọc thời gian trên cột thô, UTC, mặc định 30 ngày, tối đa 366 ngày, `[from, to)`
   (`reporting/core_datasets.go:13-16,95-114`; `go/platform/dataset/dataset.go:104`). View `stats_*` **không có consumer nào trong repo** ngoài test
-  (grep `stats_` ngoài migrations/docs: chỉ `r1_security_test.go:410`, `r2_db_test.go`). [ĐÃ XÁC NHẬN]
+  (grep `stats_` ngoài migrations/docs: chỉ `plugin_approval_security_test.go:410`, `core_datasets_db_test.go`). [ĐÃ XÁC NHẬN]
 - Plugin dùng gì (xem `plugin-access-matrix.md` mục 3): chỉ `inventory` khai `core_read` thật (`plugins/inventory/plugin.yaml:53`).
 
 ## 8. Trường hợp thật sự cần `isolation: trusted`

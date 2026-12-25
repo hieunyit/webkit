@@ -612,7 +612,7 @@ chuyển sang `rolling_back` (từ đó không commit được nữa), gọi `Un
 `External` chưa từng chạy. Bảng tạo từ DDL cũ cần nới CHECK của `state` (mẫu: inventory, migration 202612231205). Các pod lease operation bằng `FOR UPDATE SKIP LOCKED`. Gọi `Run` lần nữa với cùng key sẽ tiếp tục operation
 đang pending, phát lại operation đã committed, hoặc trả `ErrRolledBack`. Bảng nằm trong schema của module (DDL:
 `twophase.Schema("<schema>.pending_ops")`) vì role plugin không được ghi `core.*`. Metric:
-`webkit_twophase_reconciled_total{table,outcome}`. Test các kịch bản crash giữa các bước: `go/platform/twophase/r3_test.go`.
+`webkit_twophase_reconciled_total{table,outcome}`. Test các kịch bản crash giữa các bước: `go/platform/twophase/twophase_test.go`.
 
 ### Dọn mồ côi: `Extensions.OrphanCollectors`
 

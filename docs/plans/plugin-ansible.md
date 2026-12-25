@@ -41,7 +41,7 @@ Mọi agent thực thi PHẢI tuân thủ:
 - **Go**: Chạy qua Docker (`make test`, `make lint`); chỉ import **public Go packages** (`go/internal/apisurface/apisurface_test.go`); không sửa tay code `sqlc` sinh ra; migration SQL **chỉ chạm schema `ansible`** (cho phép `REFERENCES core.users(id) ON DELETE SET NULL` theo luật `isolated`).
 - **API**: Thông điệp lỗi **tiếng Anh 100%** (Frontend dịch theo `code` trong `errorText.ts`); OpenAPI 3.1 trong `plugins/ansible/api/ansible.openapi.yaml` có `info.x-changelog` khớp `info.version`, đạt **0 lỗi Spectral**; `PATCH` dùng `module.MergePatch()` + `If-Match`/`ETag` (412/428); thao tác nhạy cảm dùng `elevated` MFA.
 - **Frontend**: Dùng chuẩn template `@hieunyit/webkit-ui` (`HubPage`, `ListPage`, `DetailPage`, `FormDialog`, `SchemaForm`, `ConfirmDialog`, `DataTable`, `BulkActionBar`, `DataRegion`); **lazy-load toàn bộ pages/modals/console viewer** để giữ initial bundle **`≤ 152 KB gzip`**; đạt `check:i18n`, `check:contrast` (WCAG AA), `check:css-vars`, `knip`, `eslint` (`noInlineConfig: true` cho plugin).
-- **Log keys**: Mọi key `slog` mới trong code lõi (nếu có) phải nằm trong SEC-11 allowlist (`n11_keys_test.go`).
+- **Log keys**: Mọi key `slog` mới trong code lõi (nếu có) phải nằm trong SEC-11 allowlist (`source_keys_allowlisted_test.go`).
 
 ---
 

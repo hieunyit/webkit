@@ -80,7 +80,7 @@ boundary for untrusted code is **out of process** (a separate process or contain
 to the core over an authenticated API); that mode is approved and planned (DECISIONS 2026-12-12). Until then, do not install a plugin you would not merge into the core.
 
 What the layers do guarantee to a plugin that stays within `check` (tested by the anti-exploit suite and the
-`go/internal/platform/pluginiso/p7_test.go`, on a real database):
+`go/internal/platform/pluginiso/plugin_escape_test.go`, on a real database):
 - `Deps` holds only closures: no field reaches a core service, the core pool, a key or the configuration;
 - migrations run logged in as the plugin's own role; `DO`, `EXECUTE`, dollar quoting, `SECURITY DEFINER`,
   `GRANT`/`REVOKE`, role switching are refused by `check` and by the migrate job;
@@ -276,12 +276,12 @@ deps := k.Deps() // module.Deps with those fakes, a discarding logger, empty con
 - Unit/HTTP tests of the backend run the module like any module: `webkit.New(cfg).Use(<id>backend.Module())` with
   `testkit` and `contract.Middleware(t, "../api/<id>.openapi.yaml")` (plugins/inventory/backend/*_test.go).
 - Isolation tests register it as a plugin: `app.UsePlugin(<id>backend.New())` + `installCore` + `Start(ctx, true)`
-  provisions its role on the test database (go/webkit/p5_*_test.go: inventory on its own pool, CSV import, ownership
+  provisions its role on the test database (go/webkit/inventory_plugin_isolation_test.go and its plugin_* neighbours: inventory on its own pool, CSV import, ownership
   transfer, DSAR, disable/enable).
 - Anti-exploit suite (§1.9.7): `plugins/_evil` (test-only) tries SQL on `core.users`/`core.role_bindings`, role
   switching, forged audit/event/job/notification names, metadata/private/undeclared egress and redirects, core env
   through `Deps.Secrets`, undeclared and core-colliding registrations, a panic loop, a held pool, stuck and hanging
-  requests, and a throwing widget: `go/webkit/p5_evil_test.go`, the production-build and widget-crash web tests, and `webkit-plugin check` run on a copy of the fixture.
+  requests, and a throwing widget: `go/webkit/evil_plugin_test.go`, the production-build and widget-crash web tests, and `webkit-plugin check` run on a copy of the fixture.
 - Real e2e (`web/e2e/real/run.sh`, server built with `-tags e2e`): disable inventory in the Plugin UI (blocked first
   by `plugins/_e2edep`, which requires it), menu gone, `/api/v1/resources` 404 `plugin_disabled`, re-enable, data intact.
 

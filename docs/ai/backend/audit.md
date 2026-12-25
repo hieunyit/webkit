@@ -6,4 +6,4 @@ Khai báo action trong `AuditActions() []module.AuditAction`, ví dụ `module.A
 - Nếu đã có transaction, gọi `d.Record(ctx, tx, &change)`. `d.Audit.InTx(ctx, tx, entry)` là giao diện ghi riêng audit. Với `Change.Event` có giá trị, `Record` ghi event rồi audit. Lỗi ở bước nào cũng phải truyền ra để rollback.
 - Trả `nil` Change khi không đổi dữ liệu, ví dụ PATCH có diff rỗng. Audit bắt buộc cho Change có thật. Nếu `d.Audit` rỗng, `Record` trả `module.ErrNoAudit`. [Write và Record](../../../go/module/write.go), [AuditEntry](../../../go/module/deps.go).
 
-Kiểm tra một mutation có action, target và diff đúng. Kiểm tra lỗi audit khiến row không commit và PATCH no-op không tạo audit. Xem [Inventory handler](../../../plugins/inventory/backend/handlers.go) và [test transaction](../../../go/module/l4_test.go).
+Kiểm tra một mutation có action, target và diff đúng. Kiểm tra lỗi audit khiến row không commit và PATCH no-op không tạo audit. Xem [Inventory handler](../../../plugins/inventory/backend/handlers.go) và [test transaction](../../../go/module/write_tx_test.go).

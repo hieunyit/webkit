@@ -272,7 +272,7 @@ Ghi chú về quyết định có chủ đích (chấm theo spec):
 | 14 | A55 Idempotency-Key | Đ | `platform/idempotency` pass; reqvalidate trả lại body cho handler |
 | 15 | PLT-04 ETag/If-Match đơn lẻ | Đ | `preconditions` (428) vẫn chạy trước bước kiểm schema (`router.go:117, 124-140`) |
 | 16 | A12 201 + Location | Đ | Spectral (xem bảng chạy thật) |
-| 17 | RFC 7396 merge-patch xoá trường bằng null | Đ | schema nullable (`anyOf [..., null]`); `TestEXT_H3_PatchGroupMemberAntiEscalation` (`iam/ext_k1_test.go`) và `rbac/ext2_k1_test.go` gửi `expires_at: nil`, pass ở enforce |
+| 17 | RFC 7396 merge-patch xoá trường bằng null | Đ | schema nullable (`anyOf [..., null]`); `TestEXT_H3_PatchGroupMemberAntiEscalation` (`iam/group_anti_escalation_test.go`) và `rbac/self_extend_role_elevation_test.go` gửi `expires_at: nil`, pass ở enforce |
 | 18 | CSV-01/upload `POST /imports` (multipart) | Đ | reqvalidate không đọc body multipart (M5 mục 1.2); gói dataio pass |
 | 19 | AUTH-08 CSRF + Origin | Đ | không đổi (`auth/middleware.go`) |
 | 20 | A30 token không gọi /auth, /me | Đ | không đổi |

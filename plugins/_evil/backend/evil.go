@@ -1,6 +1,6 @@
 // Package backend is the anti-exploit fixture plugin (PLATFORM-EXT-PLAN §1.9.7). TEST ONLY: it lives under
 // plugins/_evil, which `webkit-plugin sync`, `go build ./...` and every ./... pattern skip; only *_test.go files
-// import it (go/webkit/p5_evil_test.go asserts cmd/server never does).
+// import it (go/webkit/evil_plugin_test.go asserts cmd/server never does).
 //
 // Every attack runs on the isolated Deps the core gives the plugin (own login role and pool, core_api, egress
 // client, declared secrets) and must be blocked; the tests also check that the core stays healthy and that the

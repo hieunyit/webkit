@@ -11,7 +11,7 @@
 | Việc | Kết quả |
 |---|---|
 | `go build ./... && go vet ./... && gofmt -l .` (docker `golang:1.26`) | sạch |
-| `go test -p 1 -count=1 ./...` từ `go/` và `examples/` (DB `webkit_c4`) | **42 gói ok, 0 FAIL**. Gói `go/platform/batch` không có test riêng; được phủ bởi `go/internal/core/iam/j1_test.go` |
+| `go test -p 1 -count=1 ./...` từ `go/` và `examples/` (DB `webkit_c4`) | **42 gói ok, 0 FAIL**. Gói `go/platform/batch` không có test riêng; được phủ bởi `go/internal/core/iam/users_batch_test.go` |
 | Spectral (`api/.spectral.yaml`, spec lõi + inventory) | 0 lỗi. `x-no-if-match`/`x-singleton`: 0; `x-no-location`: 4 |
 | `node --test api/spectral/rules.test.mjs` | 6/6 pass |
 | `npm run check:api`, `lint`, `typecheck`, `vitest run`, `check:i18n`, `knip` | tất cả rc=0; **229 test pass / 27 file** (v3: 75) |
@@ -107,7 +107,7 @@ Không tìm thấy hồi quy build hay test: 42 gói Go và 229 test web đều 
 
 ### Phát hiện nhỏ (không đổi điểm)
 - Migration `go/internal/migrations/core/202612141000_notify_wakeup.sql` mang ngày **2026-12-14**, sau ngày commit (12-12). Goose đang bật `WithAllowOutofOrder(true)` (`migrations/up.go:30`) nên chưa lỗi, nhưng thứ tự file sẽ gây nhầm cho migration viết sau. Nên đổi thành `202612120905_*` trước khi phát hành.
-- `go/platform/batch` (gói public thứ 16) chưa có test đơn vị riêng; chỉ được kiểm gián tiếp qua `iam/j1_test.go`.
+- `go/platform/batch` (gói public thứ 16) chưa có test đơn vị riêng; chỉ được kiểm gián tiếp qua `iam/users_batch_test.go`.
 - `RunRetention` có SQL tay ngoài `store/` (`dataio.go:605`); CLI `rotate.go` cũng vậy. Không trái spec, nhưng lệch CONVENTIONS.
 
 ---
@@ -127,7 +127,7 @@ Không tìm thấy hồi quy build hay test: 42 gói Go và 229 test web đều 
 ### Mục 3
 | Mã | v3 | v4 | Bằng chứng v4 |
 |---|---|---|---|
-| AUTH-15 | MP | **Đ** | `auth/middleware.go:154` cờ tắt thì mọi Bearer 401; `TestAUTH15_FlagOffRejectsIssuedTokens` (`auth/apitokens_flag_i1_test.go:12`) |
+| AUTH-15 | MP | **Đ** | `auth/middleware.go:154` cờ tắt thì mọi Bearer 401; `TestAUTH15_FlagOffRejectsIssuedTokens` (`auth/apitokens_feature_flag_test.go:12`) |
 | IAM-11 | MP | MP | Khoá tự động có (`iam/service.go:284-321`); chưa có danh sách token không dùng |
 | RBAC-06 | MP | MP | gap #7 |
 | AUD-02 | MP | MP | Đọc bị từ chối không còn audit (`webkit/router.go:340-347`, `TestAUD02_DeniedReadsNotAudited`). Lệnh ghi bị handler từ chối vẫn không audit (gap #1) |
@@ -295,7 +295,7 @@ Tập trung vào phần L5 chuyển vào `go/internal`, đợt lô J, các bản
 | 25 | A59/A61 problem+json, danh mục mã | Đ | thêm `batch_too_large`, `batch_failed` (`internal/platform/errors/errors.go:52-53`; OpenAPI :6526) |
 | 26 | CSV-04 chống CSV injection | Đ | `csvlist.go:229-232`, `dataio.go:318` |
 | 27 | SSO-10 SCIM active=false | Đ | Giới hạn ở `scim_managed` theo DECISIONS, đúng phạm vi SSO-10 (`TestEXT_M4_SCIMSourceScope`) |
-| 28 | SSO-11 tài khoản khẩn cấp | Đ | nay có test `auth/breakglass_h5_test.go` |
+| 28 | SSO-11 tài khoản khẩn cấp | Đ | nay có test `auth/breakglass_login_test.go` |
 | 29 | §5 #18 xác nhận nêu số lượng | Đ | thanh lô hiện `allMatchingCount` (`DataTable.tsx:739`); test `bulk-actions.spec.ts` |
 | 30 | 4.2 eslint boundaries / slot | Đ | `npm run lint` pass |
 

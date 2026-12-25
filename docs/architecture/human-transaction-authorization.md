@@ -73,7 +73,7 @@ will abort one transaction, so callers must return the failure and let the clien
 ### Go vs SQL decision table
 
 The host pre-check (`rbac.Service.Check`) and the SQL gates decide the same request separately. The SQL gate is the
-authority and may be narrower than Go, never wider. `go/internal/platform/pluginiso/authz_parity_test.go` and `authz_parity2_test.go` (ARC-09)
+authority and may be narrower than Go, never wider. `go/internal/platform/pluginiso/authz_parity_test.go` and `authz_state_parity_test.go` (ARC-09)
 runs each cell on both sides and fails when SQL allows what Go denies. Every cell not listed below gets the same
 decision on both sides: global, exact-scope, other-scope, expired and deleted bindings; group bindings and
 expired or deleted memberships; super_admin, global or scoped; a role without the permission. In the cells below,

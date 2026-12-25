@@ -164,7 +164,7 @@ narrowing in Go and in the database):
 - **A plugin role without `core.plugin_grants` reads nothing.** `core.plugin_may_read` treated "no
   `core.plugin_grants` row" as a core role and returned `true`. A `webkit_plugin_*` role without its row (a half-removed
   plugin, docs/runbook.md) now reads no row, and `core.plugin_core_api_apply()` revokes its privileges; core roles
-  (`webkit_app`, the migrate role, trusted plugins on the core role) are unchanged. Tests: `pr05_matrix_test.go`.
+  (`webkit_app`, the migrate role, trusted plugins on the core role) are unchanged. Tests: `lifecycle_matrix_test.go`.
 - **Startup order.** No plugin code runs on an approval the database does not hold. Before the first
   plugin `Init` (after the core components' `Init`, so the audit of a deploy approval is wired, and before any plugin
   pool exists), `plugins.Manager.Prepare` runs in one transaction under the `core.locks` row `plugins.sync` (replicas
@@ -177,7 +177,7 @@ narrowing in Go and in the database):
   failure stops the start. `plugins.Sync` (finalize) runs after every `Init` and records `Init` failures, versions and
   `missing`. A missing `core.plugins` row now approves nothing, in SQL (`core.plugin_caller`,
   `core.plugin_may_read`, `core.plugin_core_api_allowed`) and in Go (`Manager.Capabilities` with a database). Tests:
-  the bootstrap tests in `go/webkit/a2_bootstrap_test.go` (first install, restart, upgrade with and without the snapshot, rollback, concurrent start, unapproved trusted, git-approved install).
+  the bootstrap tests in `go/webkit/plugin_bootstrap_test.go` (first install, restart, upgrade with and without the snapshot, rollback, concurrent start, unapproved trusted, git-approved install).
 - **Dependencies.** `dependencies:` is no longer required: an undeclared third-party module is an analyzer warning;
   `go.mod`/`go.sum` stay CODEOWNERS-reviewed and `check` still lists new modules (dependency diff, govulncheck).
 
@@ -509,24 +509,24 @@ Residual risks of this check:
 
 | Test file | What it covers |
 |---|---|
-| `p2_test.go` | SELECT/INSERT/UPDATE/DELETE on `core.*` fail. So do the leaky view, undeclared views, DDL, and `SET ROLE` / `RESET ROLE` / `SET SESSION AUTHORIZATION`. |
-| `p2_test.go` | Other prefix, core prefix, undeclared action, forbidden keys, field outside the allowlist, free-form object; `audit_chain_head` gone; a raw-SQL entry with a forged MAC is dropped and reported. Also redaction semantics, the forward outbox, and that `VerifyChain` stays valid. |
-| `p2_test.go` | Prefix and allowlist checks on events and jobs. |
-| `p2_test.go` | Commit, handler rollback, and audit refusal rolling back the row. |
-| `p2_test.go` | Re-provisioning is idempotent and narrows grants, removes an added membership, and refuses reserved resources and short passwords. |
-| `obligations_p2_test.go` | Capability, prefix, non-user recipient, absolute link, rate limit, and core delivery. |
-| `obligations_p2_test.go` | DSAR export and anonymize run on the plugin pool, and the job retries when there is no pool. |
-| `egress_p2_test.go` | Metadata over IPv4 and IPv6, rebinding, undeclared hosts and ports, redirects, private ranges, the response cap, and proxy env vars. |
-| `p2_test.go` | Password and DSN resolution, and secret reads. |
-| `go/webkit/p5_inventory_test.go` | The inventory plugin on its own role and pool: CRUD, owner through core_api, audit/events, CSV list/import, DSAR, ownership transfer, disable/enable. |
-| `go/webkit/p5_provision_test.go` | Production roles: CREATEROLE-only migrate role, app role in `webkit_app`, pre-existing plugin role hint. |
-| `go/webkit/p5_batch_test.go` | Batch subscription on the plugin pool, foreign subscription refused, panic → breaker. |
-| `p7_test.go` | The security review's PoC: the sealed Deps have no `Core`/`DB`/`HMACKey`; a full reflective walk finds no core pool, service, key or config. |
-| `p7_test.go` | The migration escape PoC (`DO`/`EXECUTE` grants, core inserts, triggers on core, `CREATE ROLE`, `SET ROLE`) fails as the plugin role and is refused statically; `RESET ROLE` stays the plugin role; no `CREATE` left on the schema. |
-| `p7_test.go` | No head lock in a plugin transaction; the watchdog terminates an idle-in-transaction plugin that lifted its guards; advisory locks are revoked or terminated. |
-| `p7_test.go` | Capabilities bound at the database, prefix ownership, actor taken from the core context. |
-| `p6_contact_test.go` | `users_contact` is refused without its own `core_read` entry, granted with it, revoked when the entry is removed. |
-| `go/webkit/p5_evil_test.go` | The anti-exploit suite (docs/guides/plugins.md › Testing). |
-| `pr05_matrix_test.go` | Generated from the catalog: every `core_api` view and function × plugin states active, disabled, tripped, pending_approval (older, narrower approval), failed, missing, no `core.plugins` row, no `core.plugin_grants` row, narrowed manifest, narrowed and revoked approval: `42501` from the missing privilege, `42501` from the function, rows or zero rows, as the catalog flags say; `core.plugin_core_api_allowed` agrees; a second apply changes nothing; plugin B cannot use what only A holds, nor A's names. |
-| `pr05_matrix_test.go` | Orphan plugin role (no row, `42501` from `plugin_caller`); revocation seen by an open connection (see above). |
-| `pr05_matrix_test.go`, `catalog_contract_test.go`, `r1_external_test.go` | Inventory is still granted its four functions and two views; catalog capability = SQL mapping, an unmapped core_api function is never granted; external mode reconciles and verifies the same rule, and reports a grant by another grantor. |
+| `role_isolation_test.go` | SELECT/INSERT/UPDATE/DELETE on `core.*` fail. So do the leaky view, undeclared views, DDL, and `SET ROLE` / `RESET ROLE` / `SET SESSION AUTHORIZATION`. |
+| `role_isolation_test.go` | Other prefix, core prefix, undeclared action, forbidden keys, field outside the allowlist, free-form object; `audit_chain_head` gone; a raw-SQL entry with a forged MAC is dropped and reported. Also redaction semantics, the forward outbox, and that `VerifyChain` stays valid. |
+| `role_isolation_test.go` | Prefix and allowlist checks on events and jobs. |
+| `role_isolation_test.go` | Commit, handler rollback, and audit refusal rolling back the row. |
+| `role_isolation_test.go` | Re-provisioning is idempotent and narrows grants, removes an added membership, and refuses reserved resources and short passwords. |
+| `obligations_pool_test.go` | Capability, prefix, non-user recipient, absolute link, rate limit, and core delivery. |
+| `obligations_pool_test.go` | DSAR export and anonymize run on the plugin pool, and the job retries when there is no pool. |
+| `egress_blocked_test.go` | Metadata over IPv4 and IPv6, rebinding, undeclared hosts and ports, redirects, private ranges, the response cap, and proxy env vars. |
+| `role_isolation_test.go` | Password and DSN resolution, and secret reads. |
+| `go/webkit/inventory_plugin_isolation_test.go` | The inventory plugin on its own role and pool: CRUD, owner through core_api, audit/events, CSV list/import, DSAR, ownership transfer, disable/enable. |
+| `go/webkit/plugin_provision_migrate_test.go` | Production roles: CREATEROLE-only migrate role, app role in `webkit_app`, pre-existing plugin role hint. |
+| `go/webkit/plugin_batch_dependency_test.go` | Batch subscription on the plugin pool, foreign subscription refused, panic → breaker. |
+| `plugin_escape_test.go` | The security review's PoC: the sealed Deps have no `Core`/`DB`/`HMACKey`; a full reflective walk finds no core pool, service, key or config. |
+| `plugin_escape_test.go` | The migration escape PoC (`DO`/`EXECUTE` grants, core inserts, triggers on core, `CREATE ROLE`, `SET ROLE`) fails as the plugin role and is refused statically; `RESET ROLE` stays the plugin role; no `CREATE` left on the schema. |
+| `plugin_escape_test.go` | No head lock in a plugin transaction; the watchdog terminates an idle-in-transaction plugin that lifted its guards; advisory locks are revoked or terminated. |
+| `plugin_escape_test.go` | Capabilities bound at the database, prefix ownership, actor taken from the core context. |
+| `users_contact_capability_test.go` | `users_contact` is refused without its own `core_read` entry, granted with it, revoked when the entry is removed. |
+| `go/webkit/evil_plugin_test.go` | The anti-exploit suite (docs/guides/plugins.md › Testing). |
+| `lifecycle_matrix_test.go` | Generated from the catalog: every `core_api` view and function × plugin states active, disabled, tripped, pending_approval (older, narrower approval), failed, missing, no `core.plugins` row, no `core.plugin_grants` row, narrowed manifest, narrowed and revoked approval: `42501` from the missing privilege, `42501` from the function, rows or zero rows, as the catalog flags say; `core.plugin_core_api_allowed` agrees; a second apply changes nothing; plugin B cannot use what only A holds, nor A's names. |
+| `lifecycle_matrix_test.go` | Orphan plugin role (no row, `42501` from `plugin_caller`); revocation seen by an open connection (see above). |
+| `lifecycle_matrix_test.go`, `catalog_contract_test.go`, `external_provisioning_test.go` | Inventory is still granted its four functions and two views; catalog capability = SQL mapping, an unmapped core_api function is never granted; external mode reconciles and verifies the same rule, and reports a grant by another grantor. |

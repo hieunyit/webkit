@@ -154,6 +154,6 @@ Không có DROP VIEW.
 | `catalog.schema.json` giới hạn `personal_data`, loader Go không | PR-03 | Thống nhất | — | **Xong (PR-14A): Go dùng `PersonalDataKinds`, từ chối giá trị lạ/trùng; test `TestCoreAPIPersonalDataMatchesSchema`, `TestCoreAPICatalogRejectsBadEntries`**
 | `make core-api-gen` chạy docker bằng root, file mới có thể thuộc root | PR-03 | Chạy với `--user` | — |
 | `docs/plans/plugin-contract.md:501` vẫn ghi "`CoreViews` là danh sách duy nhất" | PR-03 | Sửa khi được phép sửa `docs/plans/` | chủ plan |
-| `TestP_5_EvilPluginBlocked` thỉnh thoảng fail (assert metrics ở `p5_evil_test.go:180`) | CI | Tìm nguyên nhân gốc | — |
+| `TestP_5_EvilPluginBlocked` thỉnh thoảng fail (assert metrics ở `evil_plugin_test.go:180`) | CI | Tìm nguyên nhân gốc | — |
 | Gitleaks bắt nhầm tên DB có số sau "api-bench results:" | PR-07 | Đặt tên DB benchmark không có hậu tố số | Agent 11 |
 | Quyền hàm `core_api` theo tên (`p.proname`): overload sẽ thừa hưởng EXECUTE | Review §5.1 | Cấp/thu/kiểm theo chữ ký đầy đủ | — | **Xong (PR-15E): `core.core_api_function_grants` (chữ ký → oid qua `to_regprocedure`), overload không khai báo không bao giờ được cấp và làm verify của migrate job fail; bằng chứng: `TestPR15E_OverloadNeverInheritsGrant` (overload trong `core_api` và cùng tên ở schema khác), `TestPR15E_UpgradeKeepsPrivileges` (dump quyền trước/sau migration giống hệt, 21 EXECUTE), `TestCoreAPICatalogGrantsMatchSQL` (catalog ↔ DB theo từng chữ ký)**

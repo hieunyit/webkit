@@ -8,4 +8,4 @@ Giữ payload nhỏ, ưu tiên ID hoặc trường cần thiết cho consumer. H
 
 Subscription mặc định chạy lần lượt trong mỗi process. Chỉ khai `Unordered: true` khi handler không phụ thuộc thứ tự; nó chạy song song khi `events.concurrency` > 1. Xem [nhiều dispatcher event](../../guides/module-authoring.md#nhiều-dispatcher-event).
 
-Xem [Inventory đăng ký cleanup](../../../plugins/inventory/backend/module.go) và [handler xóa attachment](../../../plugins/inventory/backend/attachments.go). Kiểm tra rollback không phát event và giao lặp không lặp side effect. [Test delivery](../../../go/internal/core/jobs/delivery_n2_test.go).
+Xem [Inventory đăng ký cleanup](../../../plugins/inventory/backend/module.go) và [handler xóa attachment](../../../plugins/inventory/backend/attachments.go). Kiểm tra rollback không phát event và giao lặp không lặp side effect. [Test delivery](../../../go/internal/core/jobs/delivery_retry_reclaim_test.go).

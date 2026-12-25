@@ -10,11 +10,11 @@ Mỗi plugin có một dòng trong `core.plugins` (`state`: `active`, `pending_a
 - Dòng `core.plugins` thiếu nghĩa là bản duyệt rỗng. Core chặn quyền đọc qua `core_api` và `plugin_read` của role đó.
 - Công tắc dev `plugins.approval.dev_auto_approve` (hoặc `WEBKIT_PLUGINS_APPROVAL_DEV_AUTO_APPROVE`), mặc định tắt: bản deploy duyệt lần cài đầu của plugin `isolated`; không áp dụng cho `trusted`; Build bị từ chối nếu bật cùng `deploy_env: production`. Nguồn: [go/webkit/plugins.go](../../../go/webkit/plugins.go), `Manager.firstInstallUnapproved` trong [caps.go](../../../go/internal/plugins/caps.go).
 
-Chi tiết: [hướng dẫn plugin](../../guides/plugins.md) mục Approval mode, [quyết định duyệt lần cài đầu](../../DECISIONS.md), [API duyệt](../../../go/internal/plugins/api.go) và test khởi động trong [go/webkit](../../../go/webkit/a2_bootstrap_test.go).
+Chi tiết: [hướng dẫn plugin](../../guides/plugins.md) mục Approval mode, [quyết định duyệt lần cài đầu](../../DECISIONS.md), [API duyệt](../../../go/internal/plugins/api.go) và test khởi động trong [go/webkit](../../../go/webkit/plugin_bootstrap_test.go).
 
 ## Đọc dữ liệu giữa các plugin
 
-Plugin đọc khai báo `requires: [target]` và `capabilities.plugin_read: [target.summary]`. Plugin đích khai báo `capabilities.exports: [summary]` và tạo đối tượng trong schema `target_api` bằng migration. Core cấp `SELECT` cho role plugin đọc khi cả hai plugin đều `active`, `enabled` và mục tương ứng đã được duyệt ở cả hai phía. Đọc qua pool của plugin đọc. Khi trạng thái hoặc bản duyệt thay đổi, core đối chiếu lại grant, kể cả khi plugin đọc đã rời bản build. [Kiểm tra manifest](../../../go/webkit/plugins.go), [áp quyền SQL](../../../go/internal/migrations/core/202612231204_plugin_read_active.sql), [test thu hồi grant](../../../go/webkit/r1_security_test.go).
+Plugin đọc khai báo `requires: [target]` và `capabilities.plugin_read: [target.summary]`. Plugin đích khai báo `capabilities.exports: [summary]` và tạo đối tượng trong schema `target_api` bằng migration. Core cấp `SELECT` cho role plugin đọc khi cả hai plugin đều `active`, `enabled` và mục tương ứng đã được duyệt ở cả hai phía. Đọc qua pool của plugin đọc. Khi trạng thái hoặc bản duyệt thay đổi, core đối chiếu lại grant, kể cả khi plugin đọc đã rời bản build. [Kiểm tra manifest](../../../go/webkit/plugins.go), [áp quyền SQL](../../../go/internal/migrations/core/202612231204_plugin_read_active.sql), [test thu hồi grant](../../../go/webkit/plugin_approval_security_test.go).
 
 ## Nhiều replica
 
