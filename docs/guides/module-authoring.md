@@ -7,6 +7,7 @@ Hướng dẫn này dành cho người viết module (`go/module`), đi theo th�
 Chọn giữa module thường và plugin theo [bảng quyết định](module-vs-plugin.md). Nghiệp vụ mới nên là **plugin**: backend và frontend nằm chung trong `plugins/<id>/`, có manifest khai quyền. Code module không đổi khi đóng gói thành plugin; phần riêng của plugin (manifest, năng lực, cách ly, vòng đời) ở [plugins.md](plugins.md).
 
 ```sh
+npm ci --prefix tools/webkit-plugin --ignore-scripts             # một lần: dependency của CLI plugin
 node tools/webkit-plugin/bin/webkit-plugin.mjs new <id> --crud   # sinh plugins/<id> và chạy sync
 go mod tidy                                                      # thêm dependency Go của plugin vào go.mod
 (cd web && npm install)                                          # thêm workspace của plugin vào web/package-lock.json
@@ -186,6 +187,7 @@ Lệnh theo phạm vi thay đổi: [docs/ai/TASKS.md](../ai/TASKS.md).
 1. Sinh lại file và kiểm: `make plugin-sync`, `make plugin-check` (plugin). Đừng sửa tay file sinh.
 2. Plugin xin thêm quyền thì phải được duyệt: review `plugins.capabilities.json`, và admin duyệt lại sau khi deploy ([plugins.md](plugins.md#isolation-levels-tiers-and-approval)).
 3. Deploy: chạy `migrate` trước khi binary mới phục vụ ([plugins.md](plugins.md#deploying), [upgrading.md](upgrading.md)).
+4. Bật plugin: skeleton đặt `default_enabled: false`, nên sau lần deploy đầu plugin ở trạng thái tắt (menu ẩn, route trả 404 `plugin_disabled`). Super admin bật nó trong System › Plugin. Plugin đang `pending_approval` thì duyệt trước ([plugins.md](plugins.md#isolation-levels-tiers-and-approval)). Muốn bật ngay từ lần cài đầu thì đặt `default_enabled: true` trước khi deploy.
 
 ## Tra theo việc
 
@@ -503,6 +505,14 @@ Cách chọn giá trị:
 - Khi handler còn chạy, dispatcher gia hạn lease của delivery, nên replica khác không nhận lại nó; lease 10 phút chỉ áp cho delivery của process đã dừng hoặc mất kết nối DB. Handler treo và bỏ qua `ctx` giữ delivery tới khi process khởi động lại.
 - Handler của plugin phải chờ slot worker của plugin (`limits.job_workers`) khi các slot đã bận. Thời gian chờ này tính vào timeout.
 - Subscriber chưa có metric thời gian chạy; đo bằng metric hoặc trace của chính handler trước khi đặt giá trị sát.
+
+### Lease của job
+
+Worker giữ (claim) một lần chạy job trong một khoảng lease và gia hạn nó mỗi lease/3 khi `Handle` còn chạy, nên job dài không bị mất claim. Khi replica đang chạy job dừng đột ngột, replica khác nhận lại job khoảng một lease sau lần gia hạn cuối. Đặt `JobHandler.Lease` cho từng job (ví dụ `20 * time.Second` cho job chạy thường xuyên, không được chờ lâu sau sự cố), hoặc `jobs.lease_duration` (env `WEBKIT_JOBS_LEASE_DURATION`, mặc định `5m`) cho mọi job chưa khai. Giá trị dưới 5s được nâng lên 5s. Lease không phải timeout: nó không huỷ handler.
+
+```go
+{Name: "inventory.heartbeat", Schedule: "* * * * *", Lease: 20 * time.Second, Handle: m.heartbeat} // module.JobHandler
+```
 
 ### Nhiều dispatcher event
 

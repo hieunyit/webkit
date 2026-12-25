@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildFiles } from '../../create-webkit-app/index.mjs';
-import { goModulePath, coreVersion, pascal, CliError } from './util.mjs';
+import { goModulePath, coreVersion, pascal, yaml, CliError } from './util.mjs';
 import { manifestGo } from './gen.mjs';
 import { parseSemver } from './semver.mjs';
 import { crudProfile } from './crud-template.mjs';
@@ -289,6 +289,8 @@ ${display}. Created with \`webkit-plugin new ${id}\`; see docs/guides/plugins.md
 | \`frontend/\` | \`index.ts\` (defineModule), \`pages/\`, \`slots/\`, \`i18n/\` |
 
 After editing the manifest or the spec: \`make plugin-sync\`, then \`make plugin-check\` before opening a PR.
+
+The plugin ships with \`default_enabled: false\`: after the first deploy it is off (menu hidden, routes answer 404 \`plugin_disabled\`) until a super admin enables it in System › Plugins.
 `,
   };
   if (!opts.crud) return files;
@@ -339,7 +341,8 @@ export function addCodeowners(root, id) {
 
 export function newPlugin(root, id, opts = {}) {
   const dir = path.join(root, 'plugins', id);
-  if (fs.existsSync(dir)) throw new CliError(`plugins/${id} already exists`);
+  if (fs.existsSync(dir)) throw new CliError(`plugins/${id} already exists (if an earlier \`new\` failed at sync, run \`webkit-plugin sync\`)`);
+  yaml(root); // sync needs it: fail before anything is written
   if (opts.isolation && !ISOLATIONS.includes(opts.isolation)) throw new CliError(`--isolation must be ${ISOLATIONS.join(' or ')}`);
   if (opts.tier && !TIERS.includes(opts.tier)) throw new CliError(`--tier must be ${TIERS.join(', ')}`);
   if (opts.fields?.length && !opts.crud) throw new CliError('--fields requires --crud');

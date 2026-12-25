@@ -50,7 +50,8 @@ export function yaml(root) {
       /* next */
     }
   }
-  throw new CliError('the "yaml" package is missing: run `npm ci` in web/ (or `npm install` in tools/webkit-plugin)');
+  const web = path.join(TOOL_DIR, '..', '..', 'web');
+  throw new CliError(`the "yaml" package is missing: run \`npm ci --prefix ${TOOL_DIR} --ignore-scripts\` (or \`npm ci\` in ${path.resolve(web)})`);
 }
 
 export function goModulePath(root) {
