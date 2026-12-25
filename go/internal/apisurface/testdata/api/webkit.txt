@@ -9,17 +9,8 @@ field ConnBudget.Reserved int
 field ConnBudget.RoleLimit int
 field ConnBudget.ServerLimit int
 field ConnBudget.TrustedPool int
-field RotateKeysInput.Batch int
-field RotateKeysInput.DryRun bool
-field RotateKeysInput.JobSeal *internal/platform/keys.Keyring
-field RotateKeysInput.Legacy *internal/platform/keys.Keyring
-field RotateKeysInput.TOTP *internal/core/auth.Keyring
-field RotateReport.Failed map[string]int
-field RotateReport.Found map[string]int
-field RotateReport.Rotated map[string]int
 func MustLoadConfig() *platform/config.Config
 func New(*platform/config.Config) *App
-func RotateKeys(context.Context, *github.com/jackc/pgx/v5/pgxpool.Pool, RotateKeysInput) (*RotateReport, error)
 func StorageComponent() module.Module
 method (*App) Build(context.Context) error
 method (*App) CSVList(string, string) *App
@@ -47,9 +38,6 @@ method (*App) Start(context.Context, bool) error
 method (*App) Use(...module.Module) *App
 method (*App) UseCore(...module.Module) *App
 method (*App) UsePlugin(...module.Plugin) *App
-method (*RotateReport) FailedTotal() int
-method (*RotateReport) HasFailures() bool
-method (*RotateReport) Print(io.Writer, bool)
 method (ConnBudget) Check(bool) (string, error)
 method (ConnBudget) PerPod() int
 method (ConnBudget) Ratio() float64
@@ -59,8 +47,6 @@ method (ConnBudget) Total() int
 type App struct
 type ConnBudget struct
 type Middleware func(net/http.Handler) net/http.Handler
-type RotateKeysInput comparable struct
-type RotateReport struct
 var BuildTime string
 var Commit string
 var Version string

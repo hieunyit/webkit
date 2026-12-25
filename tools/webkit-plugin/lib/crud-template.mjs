@@ -1680,6 +1680,8 @@ ${directory ? `| \`backend/directory.go\` | owner of each record and its name th
 A custom field is declared in three places that must agree: \`backend/fields.go\`, \`${P}Attributes\` in the spec, and
 \`frontend/fields.ts\` (+ its labels in \`frontend/i18n\`). Review permissions, scopes and business rules before production use.
 Run \`make plugin-sync\` after changing the manifest or the spec.
+
+The plugin ships with \`default_enabled: false\`: after the first deploy it is off (menu hidden, routes answer 404 \`plugin_disabled\`) until a super admin enables it in System › Plugins.
 `,
   };
 }

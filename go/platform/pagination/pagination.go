@@ -1,16 +1,13 @@
-// Package pagination implements AIP-158 HMAC-signed opaque page tokens with key rotation (PLT-02, OPS-06).
+// Package pagination implements AIP-158 HMAC-signed opaque page tokens (PLT-02).
 package pagination
 
 import (
-	"encoding/base64"
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync/atomic"
 
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
-	"github.com/hieunyit/webkit/go/internal/platform/keys"
 )
 
 const (
@@ -110,68 +107,6 @@ func ParseRequest(r *http.Request, maxSize int) (Request, error) {
 		req.Expand = splitCSV(raw)
 	}
 	return req, nil
-}
-
-// Cursor holds the signed state inside an opaque page_token: sort key values, tie-breaker id, and filter checksum.
-type Cursor struct {
-	Keys       []any  `json:"k,omitempty"`
-	ID         string `json:"id"`
-	FilterHash string `json:"f,omitempty"`
-}
-
-// Codec signs and verifies opaque page tokens using a versioned HMAC keyring (OPS-06).
-type Codec struct {
-	ring *keys.Keyring
-}
-
-func NewCodec(ring *keys.Keyring) *Codec {
-	return &Codec{ring: ring}
-}
-
-// Encode serializes and signs c as "<ver>.<b64payload>.<b64sig>".
-func (c *Codec) Encode(cur Cursor) (string, error) {
-	payload, err := json.Marshal(cur)
-	if err != nil {
-		return "", err
-	}
-	p64 := base64.RawURLEncoding.EncodeToString(payload)
-	ver, sig, err := c.ring.Sign([]byte(p64))
-	if err != nil {
-		return "", err
-	}
-	s64 := base64.RawURLEncoding.EncodeToString(sig)
-	return strconv.Itoa(ver) + "." + p64 + "." + s64, nil
-}
-
-// Decode verifies token signature and filter checksum; tampering or filter mismatch returns 400 invalid_request.
-func (c *Codec) Decode(token string, expectedFilterHash string) (Cursor, error) {
-	var cur Cursor
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return cur, apierr.InvalidRequest("Invalid page_token")
-	}
-	ver, err := strconv.Atoi(parts[0])
-	if err != nil || ver <= 0 {
-		return cur, apierr.InvalidRequest("Invalid page_token")
-	}
-	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
-	if err != nil {
-		return cur, apierr.InvalidRequest("Invalid page_token")
-	}
-	if !c.ring.Verify(ver, []byte(parts[1]), sig) {
-		return cur, apierr.InvalidRequest("Invalid page_token")
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return cur, apierr.InvalidRequest("Invalid page_token")
-	}
-	if err := json.Unmarshal(raw, &cur); err != nil {
-		return cur, apierr.InvalidRequest("Invalid page_token")
-	}
-	if expectedFilterHash != "" && cur.FilterHash != expectedFilterHash {
-		return cur, apierr.InvalidRequest("page_token does not match the current filter")
-	}
-	return cur, nil
 }
 
 func splitCSV(raw string) []string {

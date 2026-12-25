@@ -1,0 +1,9 @@
+# Read by the api-breaking job of .github/workflows/ci.yml. The severity file is resolved next to this file and takes no
+# comments (one "<check id> <err|warn|info|none>" per line), so its reasons are here:
+#
+# - Additive response changes (enum value, property) only warn. docs/spec.md requires clients to ignore unknown response
+#   fields and to tolerate unknown enum values; oasdiff reports them as errors because the schemas are closed
+#   (additionalProperties, enum).
+# - Removed response fields, request fields and parameters are errors: they break clients (docs/COMPATIBILITY.md) and
+#   oasdiff's defaults would let them pass.
+severity-levels: oasdiff-severity.txt

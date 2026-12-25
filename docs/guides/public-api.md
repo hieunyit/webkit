@@ -99,6 +99,9 @@ Lõi được cài qua `webkit.New(...)`; module dùng lõi qua interface trong 
   `make api-surface-update` và commit snapshot (`go test` đỏ khi lệch). Job CI `api-breaking` so snapshot với nhánh
   đích và từ chối xoá, đổi chữ ký, hoặc thêm method vào interface `impl:user`; ngoại lệ cần cả nhãn PR
   `api-break-approved` lẫn mục mới trong `docs/DECISIONS.md`.
+- Chữ ký public không được dùng kiểu trong `go/internal` (code ngoài module không tạo được), trừ `errors.Error` và
+  `errors.FieldError` mà `go/platform/errors` xuất lại bằng alias. Test `go/internal/apisurface/internaltypes_test.go` giữ
+  điều này.
 - Thêm gói public mới là quyết định có chủ đích: cập nhật danh sách trong `go/internal/apisurface/apisurface_test.go`
   (kèm Tier; test trong `apisurface_test.go` fail khi có gói ngoài `internal` chưa khai báo,
   test trong `docs_test.go` fail khi bảng ở file này lệch), file này và `docs/DECISIONS.md`.
