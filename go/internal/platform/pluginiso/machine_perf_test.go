@@ -3,8 +3,12 @@ package pluginiso_test
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,8 +42,8 @@ type perfCounters struct {
 func (g *gateEnv) perfSnapshot(t *testing.T) perfCounters {
 	t.Helper()
 	ctx := t.Context()
-	// Backends flush their transaction counters at most once a second (and when idle): wait for that before reading.
-	time.Sleep(1500 * time.Millisecond)
+	// Backends flush their transaction counters at most once a second while busy and 10 s after going idle: wait for that.
+	time.Sleep(11 * time.Second)
 	var c perfCounters
 	if _, err := g.core.Exec(ctx, `SELECT pg_stat_clear_snapshot()`); err != nil {
 		t.Fatal(err)
@@ -200,4 +204,134 @@ func TestMachinePerfConcurrent(t *testing.T) {
 		workers, n, float64(n)/elapsed.Seconds(), float64(elapsed.Microseconds())/1000/float64(n)*float64(workers),
 		float64(after.commits-before.commits)/float64(n), before.lsn, after.lsn)
 	t.Logf("PERFXIDS %s", strings.Join(xids, ","))
+}
+
+// TestMachinePerfClients: runner requests over HTTPS (keep-alive, one TLS session per client) from 16 and 64 clients,
+// each its own runner and credential, through the router's guard (budget harness), with and without one plugin audit
+// entry per request. It prints requests/s, latency percentiles and transactions per request (pg_stat_database of this
+// database, which also counts the drain loop and the warm-up of idle connections). WEBKIT_MACHINE_PERF_N: seconds per
+// variant (default 10).
+func TestMachinePerfClients(t *testing.T) {
+	if os.Getenv("WEBKIT_MACHINE_PERF") == "" {
+		t.Skip("measurement only: run with WEBKIT_MACHINE_PERF=1 against a perf database")
+	}
+	const maxClients = 64
+	b := newBudgetWith(t, "limits: {rate_limit: 5000, burst: 5000, concurrency: 256}\n")
+	m, g := b.m, b.m.g
+	var owner uuid.UUID
+	if err := g.core.QueryRow(t.Context(), `SELECT owner_user_id FROM core.service_accounts WHERE id=$1`, g.intent.ServiceAccountID).Scan(&owner); err != nil {
+		t.Fatal(err)
+	}
+	type runner struct {
+		id   uuid.UUID
+		cred credential
+		c    *http.Client
+	}
+	runners := make([]runner, maxClients)
+	for i := range runners {
+		if i > 0 { // the gate's runner first; then one service account (bound on the scope) per runner
+			g.intent.RunnerID, g.intent.ServiceAccountID = uuid.New(), uuid.New()
+			g.exec(t, `INSERT INTO core.service_accounts(id,name,owner_user_id) VALUES($1,$2,$3)`, g.intent.ServiceAccountID, g.intent.ServiceAccountID.String(), owner)
+			g.exec(t, `INSERT INTO core.role_bindings(subject_type,subject_id,role_id,scope_module,scope_kind,scope_id)
+				VALUES('service_account',$1,$2,'p2iso','group',$3)`, g.intent.ServiceAccountID, g.role, g.intent.Human.Scope.ID)
+		}
+		cred := m.exchange(t, false)
+		tr := m.srv.Client().Transport.(*http.Transport).Clone()
+		tr.TLSClientConfig.Certificates = []tls.Certificate{cred.cert}
+		tr.MaxIdleConnsPerHost = 2
+		t.Cleanup(tr.CloseIdleConnections)
+		runners[i] = runner{id: g.intent.RunnerID, cred: cred, c: &http.Client{Transport: tr}}
+	}
+	m.runnerOf = func(r *http.Request) uuid.UUID { id, _ := uuid.Parse(r.Header.Get("X-Runner")); return id }
+	send := func(ctx context.Context, r runner) error {
+		req, err := http.NewRequestWithContext(ctx, "POST", m.srv.URL+"/api/v1/p2iso/claim", strings.NewReader("{}"))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "Bearer "+r.cred.token)
+		req.Header.Set("X-Runner", r.id.String())
+		resp, err := r.c.Do(req)
+		if err != nil {
+			return err
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != 200 {
+			var e error
+			if p := m.requireErr.Load(); p != nil {
+				e = *p
+			}
+			return fmt.Errorf("status %d (last RequireInTx error: %w)", resp.StatusCode, e)
+		}
+		return nil
+	}
+	secs := perfN(10)
+	variants := []bool{false, true}
+	if os.Getenv("WEBKIT_MACHINE_PERF_AUDIT_ONLY") != "" {
+		variants = []bool{true}
+	}
+	for _, withAudit := range variants {
+		m.inTx = func(ctx context.Context, tx pgx.Tx) error {
+			if !withAudit {
+				return nil
+			}
+			return g.deps.Audit.InTx(ctx, tx, module.AuditEntry{Action: pid + ".item.note", TargetType: "runner"})
+		}
+		for _, clients := range []int{16, 64} {
+			for _, r := range runners[:clients] { // warm-up: connections, statement caches
+				if err := send(t.Context(), r); err != nil {
+					t.Fatal(err)
+				}
+			}
+			b.settleDrain(t)
+			before := g.perfSnapshot(t)
+			var mu sync.Mutex
+			var lat []time.Duration
+			var failed atomic.Int64
+			var firstErr atomic.Pointer[error]
+			ctx, cancel := context.WithTimeout(t.Context(), time.Duration(secs)*time.Second)
+			var wg sync.WaitGroup
+			start := time.Now()
+			for _, r := range runners[:clients] {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					var local []time.Duration
+					for ctx.Err() == nil {
+						t0 := time.Now()
+						if err := send(ctx, r); err != nil {
+							if ctx.Err() == nil {
+								failed.Add(1)
+								firstErr.CompareAndSwap(nil, &err)
+							}
+							continue
+						}
+						local = append(local, time.Since(t0))
+					}
+					mu.Lock()
+					lat = append(lat, local...)
+					mu.Unlock()
+				}()
+			}
+			wg.Wait()
+			elapsed := time.Since(start)
+			cancel()
+			backlog, settle := b.settleDrain(t)
+			after := g.perfSnapshot(t)
+			sort.Slice(lat, func(i, j int) bool { return lat[i] < lat[j] })
+			n := len(lat)
+			if n == 0 || failed.Load() > 0 {
+				var first error
+				if p := firstErr.Load(); p != nil {
+					first = *p
+				}
+				t.Fatalf("clients=%d: %d ok, %d failed (first: %v)", clients, n, failed.Load(), first)
+			}
+			pct := func(p float64) float64 { return float64(lat[min(n-1, int(float64(n)*p))].Microseconds()) / 1000 }
+			t.Logf("PERF clients=%d audit=%v n=%d req/s=%.0f p50=%.2fms p95=%.2fms p99=%.2fms xact_commit/req=%.2f audit_backlog=%d drained_in=%s req/s_incl_drain=%.0f",
+				clients, withAudit, n, float64(n)/elapsed.Seconds(), pct(0.50), pct(0.95), pct(0.99),
+				float64(after.commits-before.commits)/float64(n), backlog, settle.Round(time.Millisecond),
+				float64(n)/(elapsed+settle).Seconds())
+		}
+	}
 }

@@ -58,3 +58,17 @@ func Plugin(ctx context.Context) string {
 	id, _ := ctx.Value(routeKey{}).(string)
 	return id
 }
+
+type machineKey struct{}
+
+// WithMachineRequest marks the request of a verified machine credential on its machine route (auth.MachineRoute).
+func WithMachineRequest(ctx context.Context) context.Context {
+	return context.WithValue(ctx, machineKey{}, true)
+}
+
+// MachineRequest reports whether ctx is a machine (runner) request: its plugin audit entries are chained by the drain
+// loop rather than right after the commit (plugins.Manager.DrainingTx).
+func MachineRequest(ctx context.Context) bool {
+	enabled, _ := ctx.Value(machineKey{}).(bool)
+	return enabled
+}

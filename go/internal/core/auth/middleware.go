@@ -125,6 +125,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			ck = nil // http.ErrNoCookie: the request carries no session
 		}
 		meta := s.Meta(r)
+		var ticket *machineTicket
 		switch {
 		case authz != "" && ck != nil:
 			apierr.Write(w, r, apierr.InvalidRequest("Send either a session cookie or an API token, not both"))
@@ -142,6 +143,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 					return
 				}
 				proof.meta = meta
+				ticket = proof.ticket
 				ctx = context.WithValue(ctx, machineKey{}, proof)
 				// A credential never reaches a plugin handler.
 				r = r.Clone(ctx)
@@ -213,6 +215,9 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		}
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
+		if ticket != nil {
+			defer s.releaseTicket(ctx, ticket) // a ticket no plugin transaction took is deleted with the request
+		}
 		ctx = context.WithValue(ctx, requestKey, requestInfo{method: r.Method, path: apiPath(r), human: &humanAuditLog{}, ctx: ctx})
 		// human_tx outcomes are audited after the handler: its plugin transaction is closed by then.
 		defer s.flushHumanAudit(ctx)

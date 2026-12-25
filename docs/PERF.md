@@ -766,6 +766,9 @@ Không gộp được:
   thái; không làm.
 - `machineAuthSQL` với INSERT proof: proof cần txid của transaction plugin, chỉ có sau khi transaction mở.
 
+Xem lại ở S11 (mục "Gộp transaction của request máy" bên dưới): proof không cần txid nếu là vé dùng-một-lần do câu xác thực
+của host ghi và chỉ được gửi trên transaction host mở; INSERT proof riêng không còn trên đường request.
+
 ### 3. Tra scope `groups_public ... UNION ALL`
 
 Câu này nằm trong `ScopeProvider.Get` của CronHub (`plugins/cronhub/backend/scope.go`), không ở core. Host gọi nó qua
@@ -791,3 +794,167 @@ hợp đồng `machine_tx`, nên không bỏ. Đã làm thêm:
 - Không đổi: chặn tràn hàng đợi đếm tối đa `audit_max_pending` dòng của plugin mỗi lần append (`EXPLAIN ANALYZE`: 1,07 ms
   ở 1 053 dòng chờ, ~1 µs mỗi dòng). Khi drain theo kịp, hàng đợi ngắn; một bộ đếm chính xác O(1) cần một dòng nóng (khoá
   tranh chấp), một phép đếm ước lượng thì nới giới hạn. Ghi lại để đo dưới tải thật.
+
+## Gộp transaction của request máy (2026-12-25, S11)
+
+Mục tiêu (owner duyệt): một request máy (runner của plugin isolated gọi `MachineRoute`, ví dụ poll hay claim của CronHub)
+tốn tối đa 2 commit và ít round trip nhất. Load test downstream: CPU DB chủ yếu là chi phí mỗi câu lệnh và mỗi commit,
+không phải thời gian chạy câu lệnh.
+
+### Bản đồ trước (đo)
+
+Harness `TestMachineRequestBudget` (`go/internal/platform/pluginiso/machine_budget_test.go`): middleware xác thực, guard
+của router (`rbac.Service.Check` với scope provider đọc pool plugin một lần, như CronHub), handler `Deps.Tx.WithTx` có
+`RequireInTx`, drain audit. Một `pgx.QueryTracer` trên mỗi pool đếm câu lệnh, câu autocommit, BEGIN/COMMIT; transaction =
+câu autocommit + COMMIT (khớp `pg_stat_database.xact_commit`). Mỗi request (master `caa81e7`, 10 request tuần tự):
+
+| # | Bước | Pool | Câu lệnh | Transaction | Round trip |
+|---|---|---|---|---|---|
+| 1 | `machineAuthSQL` (middleware) | host | 1 | 1 (chỉ đọc) | 1 |
+| 2 | guard: `ScopeProvider.Get` (tổ tiên scope) | plugin | 1 | 1 (chỉ đọc) | 1 |
+| 3 | guard: `SubjectHasPermInScopes` | host | 1 | 1 (chỉ đọc) | 1 |
+| 4 | `BEGIN`, `txid_current()` + isolation | plugin | 1 | | 2 |
+| 5 | INSERT proof | host | 1 | 1 (UNLOGGED, commit không chờ flush) | 1 |
+| 6 | `machine_require`, `COMMIT` | plugin | 1 | 1 | 2 |
+| | **Tổng** | | **6** | **5** | **8** |
+| 7 | có 1 dòng audit: `audit_append` trong transaction plugin | plugin | +1 | | +1 |
+| 8 | có 1 dòng audit: drain ngay sau commit, trên đường request | core | +8 | +1 | +10 |
+| | **Tổng có audit** | | **15** | **6** | **19** |
+
+Load test CronHub đo 7,4 commit mỗi request; phần còn lại là đọc của chính CronHub và drain cũ (trước S9).
+
+### Thiết kế đã chọn
+
+1. **Vé request ghi cùng câu xác thực** (migration `202612291000`). `machineTicketSQL` là `machineAuthSQL` trong một CTE,
+   cộng INSERT một dòng `core.machine_tx_proofs` không có `transaction_id` (vé), id ngẫu nhiên, cùng credential, generation,
+   scope, hạn 15 s. Không có dòng credential thì không có vé. `RequireInTx` gửi id vé cho `core_api.machine_require` trên
+   transaction plugin, một câu, không có câu nào trên pool host, không cần đọc `txid_current()`. Hàm xoá vé (`transaction_id
+   IS NULL AND action = 'require'`) rồi kiểm như cũ. Proof gắn transaction id vẫn được nhận (đường dự phòng, binary cũ).
+2. **Chỉ gửi vé trên transaction host mở** (`go/internal/platform/hosttx`). `plugins.Manager.DrainingTx`, tức `Deps.Tx` của
+   plugin isolated, đăng ký transaction nó đưa cho code plugin và chạy các hàm `hosttx.OnAbort` khi transaction không commit
+   (lỗi, commit hỏng, panic). `RequireInTx` chỉ dùng vé khi `tx` đúng là giá trị đó, vé chưa dùng (cờ atomic) và chưa quá
+   10 s. Mọi trường hợp khác (plugin bọc `pgx.Tx`, transaction riêng trên pool plugin, savepoint lồng, vé cũ) đi đường cũ:
+   đọc transaction id, ghi proof gắn transaction id, và xoá vé chưa dùng trong cùng câu INSERT đó.
+3. **Guard của route máy không tra lại binding trên scope của credential.** `MachineRoute` ghi `TokenInfo.MachineScope`;
+   `rbac.Service.Check` trả cho phép ngay khi quyền thuộc token, scope bằng đúng scope đó và actor là chủ token. Câu xác
+   thực của chính request vừa khớp đúng binding `(module, kind, id)` có quyền `<plugin>:runner`, hẹp hơn tra cứu theo tổ
+   tiên mà guard làm (bảng Go/SQL trong `docs/architecture/human-transaction-authorization.md`). Scope khác vẫn tra như cũ.
+   Hệ quả: trên scope đó, request máy chỉ được kiểm binding một lần, ở câu xác thực. Thu hồi commit sau câu xác thực mà
+   trước guard thì guard không thấy; route máy không gọi `RequireInTx` (chỉ đọc) trả lời theo kết quả xác thực đó.
+   `machine_require` trong transaction plugin vẫn là cổng cuối cho mọi thao tác ghi.
+4. **Drain audit của request máy chạy trên vòng drain, có backpressure.** `DrainingTx` của request máy
+   (`actorctx.MachineRequest`) đánh thức vòng drain (`Manager.RunAuditLoop`, kênh đệm 1) thay vì drain ngay trên đường
+   request; request khác giữ read-your-writes. Khi không có vòng drain (harness không chạy `Run`) vẫn drain ngay như cũ.
+   Vòng drain đo hàng đợi sau lượt còn để ước lượng dương (`audit.Service.PluginPending`, một `count(*)` trên core) và chạy tiếp ngay khi
+   còn dòng chờ (một lượt `DrainPlugin` chỉ nối tối đa 200 dòng mỗi plugin). Khi ước lượng vượt `machineDrainLag` (200
+   dòng), request máy chờ một lượt drain thay vì đánh thức (`drainBehind`): một request chạy drain, các request khác chờ
+   nó xong thay vì xếp hàng trên khoá đầu chuỗi, mỗi cái một lô riêng (bản đầu không có bước này: hàng đợi tăng đều ~100
+   dòng/giây ở tải bão hoà, rồi p99 3 s khi mọi request cùng drain).
+
+Thêm: vé không được transaction nào lấy thì bị xoá khi request kết thúc (middleware), vé của transaction không commit bị
+xoá ngay sau rollback (`OnAbort`). Cả hai chỉ chạy ở đường lỗi.
+
+### Vì sao mỗi bảo đảm giữ nguyên
+
+- **Thu hồi, disable, hết hạn có hiệu lực, kể cả chờ thay đổi chưa commit:** thân `machine_require` cho nhánh `require`
+  giữ nguyên từ `202612290930` (khoá dòng credential trước, đọc mọi dòng khác sau, kiểm hạn credential, binding và vé).
+  Thay đổi commit trước câu đọc thì bị thấy; thay đổi đang mở thì hàm chờ trên dòng credential. Vé chỉ thay cách tìm
+  proof, không thay điều kiện. `READ COMMITTED` nay được kiểm trong hàm cho mọi proof (SQLSTATE 25004, map về
+  `ErrMachineTxIsolation`), vì vé được ghi trước khi transaction plugin tồn tại. Test: `TestMachineRequireWaitsForUncommittedChange`
+  (20 điều kiện), `TestMachineChangeWaitsForOpenMachineTransaction` (21), `TestMachineRequireRevalidatesBindingInTransaction`,
+  `TestMachineAuthorizationConditionsAreRevalidatedPerRequest`, `TestMachineTicketDroppedWhenTransactionDoesNotCommit`
+  (repeatable read bị từ chối). Cả bốn test cũ nay chạy qua đường vé (harness dùng `Deps.Tx` đã `Seal`).
+- **Proof dùng một lần, gắn với transaction plugin:** vé bị xoá bởi `machine_require` trong transaction tiêu thụ nó; commit
+  thì vé mất, không commit thì host xoá ngay sau rollback. Hai transaction cùng xoá một vé thì một bên chờ khoá dòng và
+  không thấy gì. Kết quả kiểm (và khoá credential) chỉ thuộc transaction đã tiêu thụ vé. Khác biệt duy nhất so với proof
+  gắn transaction id: trước khi được tiêu thụ, vé dùng được trong bất kỳ transaction nào của role plugin đó nếu biết id.
+  Id chỉ rời host dưới dạng tham số bind của một câu trên transaction host mở: role plugin không đọc được bảng (không có
+  USAGE trên schema `core`), `pg_stat_activity` chỉ hiện `$1`, và code Go của plugin không thấy câu đó nếu không đọc bộ
+  nhớ (unsafe/reflect, pluginlint cấm). Code plugin là code tin cậy trong cùng process (mô hình đe doạ của
+  `human-transaction-authorization.md`); ranh giới là role DB, và vé không nới ranh giới đó. Test:
+  `TestMachineTicketPluginRoleCannotMintReadOrReuse`, `TestMachineTicketNeverSentOnPluginTransaction`,
+  `TestMachineTicketReleasedWhenUnused`, `TestMachineTicketDroppedWhenTransactionDoesNotCommit`,
+  `TestDrainingTxRunsAbortHooksUnlessCommitted`.
+- **Plugin không đúc, giả hay dùng lại được proof; không có SECURITY DEFINER mới:** không thêm hàm nào; `machine_require`
+  giữ chữ ký và quyền. Bảng chỉ role app ghi; `CHECK machine_tx_proofs_ticket` chỉ cho vé `require` không có human proof,
+  nên vé không mở được nhánh enroll/revoke.
+- **Cách ly plugin, `human_require`:** role, pool và kiểm phiên của pool plugin không đổi; host không đổi role trên kết nối
+  plugin. Đường human không đổi (`TrackQueued` và drain ngay sau commit giữ nguyên cho request không phải máy).
+- **Hash chain, MAC, khoá:** dòng audit domain vẫn ghi trong transaction plugin qua `audit_append`, core vẫn nối chuỗi theo
+  lô (MAC từng dòng, khoá đầu chuỗi chỉ core giữ). Chỉ thời điểm nối của request máy đổi: vòng drain được đánh thức lúc
+  commit, nối dòng của nhiều request trong một transaction core.
+
+### Đã cân nhắc và bỏ
+
+- **Host mở transaction plugin và ghi proof trong đó trước khi đưa cho plugin:** kết nối pool plugin đăng nhập thẳng bằng
+  role plugin (`CheckSession`: `session_user` là role plugin, không membership, không USAGE trên `core`). Không có cách nâng
+  quyền trên kết nối đó: `SET ROLE` cần membership, `SET SESSION AUTHORIZATION` cần superuser. Làm ngược lại (chạy code
+  plugin trên kết nối host sau `SET LOCAL ROLE`) thì plugin `RESET ROLE` về role app. Hàm SECURITY DEFINER để plugin tự ghi
+  proof là cho plugin tự đúc proof. Vé đạt cùng mục đích: phần ghi đặc quyền nằm ở câu xác thực của host.
+- **Mở transaction plugin trước câu xác thực để có transaction id:** phải chiếm một kết nối pool plugin (mặc định 2) từ
+  middleware đến hết handler; handler đọc pool trước `WithTx` thì hai request đồng thời chờ nhau tới timeout; request chưa
+  xác thực chiếm kết nối plugin; middleware chưa biết plugin nào trước khi xác thực.
+- **Proof ký HMAC:** vẫn cần trạng thái dùng-một-lần (ghi trong transaction plugin) và một khoá DB kiểm được mà plugin
+  không đọc được; số transaction như vé, phức tạp hơn.
+- **Gộp `machineAuthSQL` với INSERT proof gắn transaction id:** transaction id chỉ có sau khi transaction plugin mở; vé bỏ
+  nhu cầu này thay vì gộp.
+- **Dựa vào `xmax` của dòng vé sau một DELETE bị rollback để đánh dấu đã dùng:** VACUUM có thể xoá `xmax` của transaction
+  đã abort (đóng băng tuple), nên đánh dấu biến mất theo chi tiết lưu trữ.
+- **Xác thực lại bằng hash token trong transaction plugin (không bảng):** hash token là bí mật dùng được 24 giờ, không
+  dùng-một-lần; plugin bọc `tx` sẽ đọc được.
+- **Cache kết quả xác thực trong bộ nhớ:** request đến sau khi thu hồi vẫn vào được handler trước cổng cuối.
+- **Dưới 2 transaction:** câu xác thực phải xong trước khi code plugin chạy, và phải chạy bằng role mà plugin không mạo
+  danh được; transaction plugin chỉ mở sau đó. Hai transaction là sàn khi giữ các bảo đảm trên.
+
+### Kết quả trước/sau
+
+Đếm (harness ở trên, mỗi request):
+
+| | Trước | Sau |
+|---|---|---|
+| Transaction, không audit | 5 | 2 (host 1 autocommit, plugin 1) |
+| Câu lệnh, không audit | 6 | 2 |
+| Round trip, không audit | 8 | 4 (`machineTicketSQL`, `BEGIN`, `machine_require`, `COMMIT`) |
+| Transaction trên đường request, 1 dòng audit | 6 | 2 (+ drain trên vòng drain, gộp nhiều request khi đồng thời; request chỉ chờ drain khi vòng drain chậm hơn 200 dòng) |
+| Round trip trên đường request, 1 dòng audit | 19 | 5 |
+
+`TestMachineRequestBudget` khẳng định các số "sau" (đỏ trên master: 5 transaction, 8 round trip).
+
+Tải (`TestMachinePerfClients`, `WEBKIT_MACHINE_PERF=1`): HTTPS keep-alive, mỗi client một runner và credential riêng (cùng
+owner, role, plugin), qua guard như trên, pool plugin 4 kết nối, 10 s mỗi biến thể; `xact_commit` theo `pg_stat_database`
+của DB test (gồm cả vòng drain). DB `webkit_test_s11m` trên `webkit-db-1` (Postgres 16) **dùng chung với các lane khác,
+nhiễu lớn**; các lượt "trước" chạy trên worktree master với migration `202612291000` đã hạ.
+
+Hai vòng xen kẽ trước/sau (cùng giờ, load average 9 đến 32 trên 16 nhân), mỗi ô "vòng 1 / vòng 2":
+
+| Client | Audit | | req/s | p50 ms | p95 ms | p99 ms | xact_commit/req |
+|---|---|---|---|---|---|---|---|
+| 16 | không | trước | 382 / 513 | 39,0 / 30,3 | 66,5 / 42,0 | 79,2 / 49,6 | 5,03 / 5,02 |
+| 16 | không | sau | 984 / 912 | 15,4 / 16,8 | 25,0 / 26,8 | 31,9 / 35,8 | 2,01 / 2,01 |
+| 64 | không | trước | 527 / 486 | 114 / 131 | 182 / 165 | 207 / 173 | 5,07 / 5,07 |
+| 64 | không | sau | 900 / 827 | 68,8 / 74,1 | 102 / 109 | 116 / 129 | 2,02 / 2,02 |
+| 16 | 1 dòng | trước | 172 / 163 | 86,0 / 97,0 | 166 / 144 | 231 / 176 | 6,07 / 6,07 |
+| 16 | 1 dòng | sau | 411 / 393 | 28,5 / 29,6 | 54,4 / 66,8 | 281 / 299 | 2,06 / 2,06 |
+| 64 | 1 dòng | trước | 132 / 147 | 471 / 429 | 577 / 520 | 623 / 586 | 6,32 / 6,28 |
+| 64 | 1 dòng | sau | 432 / 408 | 114 / 121 | 400 / 415 | 452 / 521 | 2,07 / 2,07 |
+
+Với audit, "sau" tính cả thời gian nối hết hàng đợi sau tải: 405 / 388 và 411 / 390 req/s (hàng đợi lúc dừng 37 đến 191
+dòng). p99 ở 16 client có audit tăng (176 đến 231 ms lên 281 đến 299 ms): khi vòng drain chậm hơn request, một số request
+chờ một lượt drain (`drainBehind`) thay vì để hàng đợi tăng. Các lượt "sau" chỉ chạy audit, 40 s: hàng đợi giữ ở 122 đến
+143 dòng, 424 req/s. `xact_commit/req` "sau" lớn hơn 2 một chút vì gồm transaction của vòng drain.
+
+Thông lượng ở đây bị giới hạn bởi pool plugin 4 kết nối và máy dùng chung; số đáng tin là số transaction và round trip.
+
+### Rủi ro còn lại
+
+- Vé là bearer cho role plugin trong tối đa 15 s nếu id lộ (xem trên); id không bao giờ ra khỏi host trừ dạng tham số bind
+  (câu `machine_require` luôn dùng `QueryExecModeExec`, kể cả khi `db.query_exec_mode` là `simple_protocol`).
+- Rollback một savepoint bao quanh `RequireInTx` có thể nhả khoá credential sớm, trên cả hai đường (vé và proof gắn
+  transaction id); theo dõi riêng.
+- Vé ghi cho mọi request máy đã xác thực, kể cả request không tới `RequireInTx`; middleware xoá vé đó lúc request kết thúc
+  (một câu, chỉ ở đường lỗi), phần còn sót (process chết) hết hạn sau 15 s và job dọn mỗi 15 phút.
+- Drain của request máy không còn read-your-writes: dòng audit của runner vào `core.audit_events` sau commit, khi vòng
+  drain chạy (đo: hàng đợi 100 đến 150 dòng ở tải bão hoà, kể cả lượt 40 s, nối hết trong 0,2 đến 0,4 s sau tải).
+  Ước lượng độ trễ của vòng drain là theo pod; nhiều pod cùng drain thì mỗi pod đo cả hàng đợi chung, nên chỉ có thể
+  vào chế độ chờ sớm hơn, không muộn hơn.
+- Handler chạy quá 10 s trước `RequireInTx` đi đường cũ (thêm một transaction host).

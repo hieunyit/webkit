@@ -89,6 +89,7 @@ type PoolOptions struct {
 	QueryExecMode    pgx.QueryExecMode
 	MaxConnIdleTime  time.Duration
 	MaxConnLifetime  time.Duration
+	Tracer           pgx.QueryTracer // tests only: observes every query
 }
 
 // OpenPool opens the pool of plugin id on dsn and checks, before any plugin code runs, that the session is the
@@ -119,7 +120,8 @@ func (o PoolOptions) dbOptions() db.Options {
 		o.MaxConnLifetime = 30 * time.Minute
 	}
 	return db.Options{MaxConns: o.MaxConns, MinConns: 0, StatementTimeout: o.StatementTimeout, QueryExecMode: o.QueryExecMode,
-		MaxConnIdleTime: o.MaxConnIdleTime, MaxConnLifetime: o.MaxConnLifetime, LifetimeJitter: o.MaxConnLifetime / 5}
+		MaxConnIdleTime: o.MaxConnIdleTime, MaxConnLifetime: o.MaxConnLifetime, LifetimeJitter: o.MaxConnLifetime / 5,
+		Tracer: o.Tracer}
 }
 
 // CheckSession verifies that q runs as the isolated role of plugin id.

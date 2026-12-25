@@ -39,6 +39,8 @@ type Config struct {
 	// PluginIDs returns the ids of every plugin of the build: Deps.Secrets refuses a name in the env namespace of a
 	// plugin whose id extends the reader's (COR-06). nil = only the reader's own namespace is checked.
 	PluginIDs func() []string
+	// Tracer, when set, observes every query of every plugin pool (tests count statements per request).
+	Tracer pgx.QueryTracer
 }
 
 // Builder builds plugin-scoped module.Deps (plugin-contract §4) and owns the plugin pools. Pools stay open while a
@@ -242,7 +244,8 @@ func (b *Builder) pool(ctx context.Context, id string, size int, statementTimeou
 		return nil, err
 	}
 	p, err := OpenPool(ctx, id, dsn, PoolOptions{MaxConns: int32(max(size, 1)), StatementTimeout: statementTimeout,
-		QueryExecMode: b.cfg.QueryExecMode, MaxConnIdleTime: b.cfg.MaxConnIdleTime, MaxConnLifetime: b.cfg.MaxConnLifetime})
+		QueryExecMode: b.cfg.QueryExecMode, MaxConnIdleTime: b.cfg.MaxConnIdleTime, MaxConnLifetime: b.cfg.MaxConnLifetime,
+		Tracer: b.cfg.Tracer})
 	if err != nil {
 		return nil, err
 	}

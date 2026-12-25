@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
+	"github.com/hieunyit/webkit/go/internal/platform/hosttx"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -33,6 +36,29 @@ type machineRequest struct {
 	module.MachineRef
 	Protocol string
 	meta     ReqMeta
+	ticket   *machineTicket // written with the authentication (machineTicketSQL); nil for enrollment and revocation
+}
+
+// machineTicket is the request ticket of one authenticated runner request: a core.machine_tx_proofs row without a
+// transaction id. Its id never leaves the host except as the argument of core_api.machine_require on a transaction
+// the host opened (hosttx); used makes it single use on the host side, the DELETE in machine_require on the database
+// side.
+type machineTicket struct {
+	id   uuid.UUID
+	at   time.Time
+	used atomic.Bool
+}
+
+// machineTicketAge bounds the age of a ticket the host still sends: the row expires 15 seconds after the
+// authentication, and a ticket close to that is left alone (RequireInTx writes a transaction-bound proof instead).
+const machineTicketAge = 10 * time.Second
+
+// releaseTicket deletes the ticket of a request that no plugin transaction took (the handler never reached
+// RequireInTx, or only on a transaction the host did not open).
+func (s *Service) releaseTicket(ctx context.Context, t *machineTicket) {
+	if t.used.CompareAndSwap(false, true) {
+		s.dropMachineProof(ctx, t.id)
+	}
 }
 
 // HasMachineCredential reports a pending credential that only a MachineOnly route may use.
@@ -50,8 +76,12 @@ func MachineRoute(r *http.Request, id, permission string) (*http.Request, *modul
 		return nil, nil, module.ErrPermissionDenied
 	}
 	ctx = actorctx.With(ctx, module.Actor{SubjectType: OwnerServiceAccount, ID: m.ServiceAccountID, IP: m.meta.IP, RequestID: m.meta.RequestID})
-	// Restrict all subsequent RBAC calls to this permission and scope.
-	ctx = WithToken(ctx, &TokenInfo{OwnerType: OwnerServiceAccount, OwnerID: m.ServiceAccountID, Permissions: []string{permission}, ScopeModule: id, ScopeID: &m.Scope.ID})
+	ctx = actorctx.WithMachineRequest(ctx)
+	// Restrict all subsequent RBAC calls to this permission and scope. MachineScope: the authentication of this request
+	// (machineAuthSQL) found the exact binding of the service account with this permission on this scope.
+	scope := m.Scope
+	ctx = WithToken(ctx, &TokenInfo{OwnerType: OwnerServiceAccount, OwnerID: m.ServiceAccountID, Permissions: []string{permission}, ScopeModule: id, ScopeID: &m.Scope.ID,
+		MachineScope: &scope})
 	return r.WithContext(ctx), &m.Scope, nil
 }
 
@@ -146,6 +176,11 @@ func (a machineAdapter) consume(ctx context.Context, tx pgx.Tx, action string, m
 	if tx == nil || a.s.DB == nil {
 		return module.ErrPermissionDenied
 	}
+	if action == "require" {
+		if done, err := a.consumeTicket(ctx, tx, m); done {
+			return err
+		}
+	}
 	var txid int64
 	var isolation string
 	if err := tx.QueryRow(ctx, `SELECT txid_current(), current_setting('transaction_isolation')`).Scan(&txid, &isolation); err != nil {
@@ -155,19 +190,24 @@ func (a machineAdapter) consume(ctx context.Context, tx pgx.Tx, action string, m
 		return fmt.Errorf("%w (got %s)", ErrMachineTxIsolation, isolation)
 	}
 	proof := uuid.New()
-	_, err := a.s.DB.Exec(ctx, `INSERT INTO core.machine_tx_proofs
+	var ticket *uuid.UUID
+	if m.ticket != nil && m.ticket.used.CompareAndSwap(false, true) {
+		ticket = &m.ticket.id // not sent on this transaction: replaced by the transaction-bound proof below
+	}
+	_, err := a.s.DB.Exec(ctx, `WITH unused AS (DELETE FROM core.machine_tx_proofs WHERE id = $15 AND transaction_id IS NULL)
+ INSERT INTO core.machine_tx_proofs
  (id,plugin_id,transaction_id,action,runner_id,service_account_id,scope_kind,scope_id,env,protocol,generation,human_proof,token_hash,credential_expiry,expires_at)
  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,clock_timestamp()+interval '15 seconds')`,
-		proof, a.plugin, txid, action, m.RunnerID, m.ServiceAccountID, m.Scope.Kind, m.Scope.ID, m.Env, m.Protocol, m.Generation, human, hash, expiry)
+		proof, a.plugin, txid, action, m.RunnerID, m.ServiceAccountID, m.Scope.Kind, m.Scope.ID, m.Env, m.Protocol, m.Generation, human, hash, expiry, ticket)
 	if err != nil {
 		return err
 	}
 	var runner uuid.UUID
-	if err := tx.QueryRow(ctx, `SELECT core_api.machine_require($1)`, proof).Scan(&runner); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT core_api.machine_require($1)`, pgx.QueryExecModeExec, proof).Scan(&runner); err != nil {
 		// A refused proof may stay unconsumed: remove it now rather than at expiry (SKIP LOCKED, never wait on tx).
 		a.s.dropMachineProof(ctx, proof)
 		if human == nil { // an enrollment maps the error through its human grant (audit, WK401)
-			return gateError(err)
+			return machineGateError(err)
 		}
 		return err
 	}
@@ -175,6 +215,45 @@ func (a machineAdapter) consume(ctx context.Context, tx pgx.Tx, action string, m
 		return module.ErrPermissionDenied
 	}
 	return nil
+}
+
+// consumeTicket sends the request ticket to core_api.machine_require when tx is a transaction the host opened for the
+// plugin (hosttx) and the ticket is unused and fresh: one statement on the plugin transaction, nothing on the host
+// pool. done is false when the ticket path does not apply; consume then writes a transaction-bound proof.
+func (a machineAdapter) consumeTicket(ctx context.Context, tx pgx.Tx, m machineRequest) (done bool, err error) {
+	t := m.ticket
+	if t == nil || time.Since(t.at) > machineTicketAge || !t.used.CompareAndSwap(false, true) {
+		return false, nil
+	}
+	// Deleted as soon as the transaction ends without a commit: a refusal, a later error, a rollback. Registered first,
+	// so the ticket is never sent on a transaction whose end the host does not see.
+	if !hosttx.OnAbort(tx, func() { a.s.dropMachineProof(ctx, t.id) }) {
+		t.used.Store(false) // not a host transaction: the ticket stays for a transaction-bound proof (or release)
+		return false, nil
+	}
+	var runner uuid.UUID
+	// Always a bound parameter, whatever db.query_exec_mode the plugin pool uses: under the simple protocol pgx would
+	// write the id into the statement text, which other sessions of the plugin role can read in pg_stat_activity.
+	if err := tx.QueryRow(ctx, machineRequireTicketSQL, pgx.QueryExecModeExec, t.id).Scan(&runner); err != nil {
+		return true, machineGateError(err)
+	}
+	if runner != m.RunnerID {
+		return true, module.ErrPermissionDenied
+	}
+	return true, nil
+}
+
+// machineRequireTicketSQL consumes a request ticket in the plugin transaction (consumeTicket).
+const machineRequireTicketSQL = `SELECT core_api.machine_require($1)`
+
+// machineGateError maps a machine_require error: the isolation refusal (202612291000) to ErrMachineTxIsolation, the
+// rest as gateError.
+func machineGateError(err error) error {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "25004" { // inappropriate_isolation_level_for_branch_transaction
+		return fmt.Errorf("%w (got %s)", ErrMachineTxIsolation, pe.Detail)
+	}
+	return gateError(err)
 }
 
 // dropMachineProof removes a rejected machine proof at once, like dropProof for human proofs.

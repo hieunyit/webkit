@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
@@ -179,6 +180,16 @@ type machineHarness struct {
 	inTx func(context.Context, pgx.Tx) error
 	// held, when set, runs in the plugin transaction after RequireInTx succeeded, before the commit.
 	held func()
+	// guard, when set, is the router's permission guard of the runner route (Authz.Check on the credential scope).
+	guard module.Authz
+	// wrap, when set, replaces the transaction the handler passes to RequireInTx (a plugin's wrapper).
+	wrap func(pgx.Tx) pgx.Tx
+	// post, when set, runs in the plugin transaction after RequireInTx succeeded; an error rolls the transaction back.
+	post func(context.Context, pgx.Tx) error
+	// runnerOf, when set, names the runner of a request (perf harness with many runners); default the gate's runner.
+	runnerOf func(*http.Request) uuid.UUID
+	// requireErr is the error RequireInTx returned in the last request (requests of these tests are sequential).
+	requireErr atomic.Pointer[error]
 }
 
 type credential struct {
@@ -190,15 +201,27 @@ type credential struct {
 
 func newMachineHarness(t *testing.T) *machineHarness {
 	t.Helper()
-	g := newGate(t)
+	return newMachineHarnessWith(t, newGate(t))
+}
+
+// newMachineHarnessWith serves the runner route on gate g. guard, when set, runs after MachineRoute as the router's
+// permission guard does (webkit router: Authz.Check of the route permission on the credential scope).
+func newMachineHarnessWith(t *testing.T, g *gateEnv) *machineHarness {
+	t.Helper()
 	roots := clientCA(t, g)
 	intent := module.MachineIntent{Permission: pid + ":runner", RunnerID: g.intent.RunnerID, Scope: *g.intent.Human.Scope, Env: g.intent.Env, Protocol: g.intent.Protocol}
 	m := &machineHarness{g: g}
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r, _, err := auth.MachineRoute(r, pid, pid+":runner")
+		r, sc, err := auth.MachineRoute(r, pid, pid+":runner")
 		if err != nil {
 			w.WriteHeader(403)
 			return
+		}
+		if m.guard != nil {
+			if err := m.guard.Check(r.Context(), pid+":runner", sc); err != nil {
+				w.WriteHeader(403)
+				return
+			}
 		}
 		if m.between != nil {
 			m.between()
@@ -209,11 +232,24 @@ func newMachineHarness(t *testing.T) *machineHarness {
 					return err
 				}
 			}
-			if _, err := g.deps.Machines.RequireInTx(r.Context(), tx, intent); err != nil {
+			gate := tx
+			if m.wrap != nil {
+				gate = m.wrap(tx)
+			}
+			want := intent
+			if m.runnerOf != nil {
+				want.RunnerID = m.runnerOf(r)
+			}
+			_, err := g.deps.Machines.RequireInTx(r.Context(), gate, want)
+			m.requireErr.Store(&err)
+			if err != nil {
 				return err
 			}
 			if m.held != nil {
 				m.held()
+			}
+			if m.post != nil {
+				return m.post(r.Context(), tx)
 			}
 			return nil
 		}); err != nil {

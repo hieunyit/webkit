@@ -455,6 +455,12 @@ func (s *Service) check(ctx context.Context, perm string, scope *module.ScopeRef
 		if !slices.Contains(tok.Permissions, perm) {
 			return &module.PermissionError{Permission: perm}
 		}
+		// A machine request on its own credential scope: the authentication of this request already found the exact
+		// binding of this service account with perm on this scope (auth.TokenInfo.MachineScope), a narrower match than
+		// the lookup below; core_api.machine_require re-checks it in the plugin transaction.
+		if m := tok.MachineScope; m != nil && scope != nil && *scope == *m && actor.SubjectType == tok.OwnerType && actor.ID == tok.OwnerID {
+			return nil
+		}
 		if tok.ScopeID != nil {
 			if scope == nil {
 				return &module.PermissionError{Permission: perm}
