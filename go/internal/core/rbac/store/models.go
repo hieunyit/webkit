@@ -500,7 +500,7 @@ type CoreMachineCredential struct {
 type CoreMachineTxProof struct {
 	ID               uuid.UUID
 	PluginID         string
-	TransactionID    int64
+	TransactionID    *int64
 	Action           string
 	RunnerID         uuid.UUID
 	ServiceAccountID uuid.UUID
