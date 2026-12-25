@@ -189,6 +189,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Fixed
 
+- `Idempotency-Key`: a failure to record how a request ended (complete or release of the key) is logged at Warn and counted in `webkit_best_effort_failures_total{op="idempotency.complete"|"idempotency.abort"}` instead of being dropped.
 - `Idempotency-Key`: a 412 or 428 (precondition) response is no longer stored, so a retry with the same key and the current `If-Match` runs instead of replaying the old error for 24 hours.
 - Redis job transport: a due job could start one redispatch window late (60 s, sometimes 120 s or more). A worker that received the job's stream entry while the row was briefly locked, or while its replica could not take the job (plugin at its worker cap), acknowledged the entry and the job stayed marked as published. A worker given a job id now waits for the short row lock, and a job it cannot take can be published again after one second. A job still runs at most once.
 - Redis job transport: when a pod stopped after it claimed a due job for publishing and before it published it, the job waited a full minute before another pod published it. The claim is now confirmed after the publish, and an unconfirmed claim is taken over after `jobs.redis_dispatch_claim_timeout` (5 s). A job still runs at most once; a second stream entry is acknowledged without running it.

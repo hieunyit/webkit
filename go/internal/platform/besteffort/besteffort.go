@@ -32,6 +32,8 @@ const (
 	OpImportRowDecode   = metrics.OpImportRowDecode
 	OpStoredDecode      = metrics.OpStoredDecode
 	OpHousekeeping      = metrics.OpHousekeeping
+	OpIdempotencyDone   = metrics.OpIdempotencyDone
+	OpIdempotencyAbort  = metrics.OpIdempotencyAbort
 )
 
 var emailRe = regexp.MustCompile(`[^\s<>"'@]+@[^\s<>"'@]+`)
