@@ -640,7 +640,7 @@ func (c *Config) weakPageToken() string {
 	if n == 0 || n >= minPageTokenBytes {
 		return ""
 	}
-	return fmt.Sprintf("WEBKIT_KEYS_PAGE_TOKEN is %d bytes, use at least %d (openssl rand -base64 32); config.strict=true refuses to start, as a later release will", n, minPageTokenBytes)
+	return fmt.Sprintf("WEBKIT_KEYS_PAGE_TOKEN is %d bytes, use at least %d random bytes, e.g. $(openssl rand -base64 32)", n, minPageTokenBytes)
 }
 
 // DeployEnv is the normalized app.deploy_env (B1). Load trims and lower-cases the value, maps the alias "prod" and an

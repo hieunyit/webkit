@@ -207,7 +207,7 @@ Các thay đổi này không nằm trong `### Breaking` nhưng có thể ảnh h
 
 ## Cấu hình khoá và page token
 
-Bản hiện tại không đổi định dạng khoá. Production bắt buộc `WEBKIT_KEYS_PAGE_TOKEN`. Khoá này không theo keyring: đổi nó làm cursor phân trang và link tải đã ký hết hiệu lực. Cách xoay: [runbook mục 2.2](../runbook.md#22-xoay-khoá).
+Bản hiện tại không đổi định dạng khoá. Production bắt buộc `WEBKIT_KEYS_PAGE_TOKEN`; ở mọi môi trường, giá trị ngắn hơn 32 byte làm app từ chối khởi động ([mục 13](#13-configstrict-mặc-định-true)). Khoá này không theo keyring: đổi nó làm cursor phân trang và link tải đã ký hết hiệu lực. Cách xoay: [runbook mục 2.2](../runbook.md#22-xoay-khoá).
 
 ## Đang mở PR
 
@@ -215,7 +215,7 @@ Các thay đổi sau **chưa merge** khi viết mục này (2026-12-23). Kiểm 
 
 | PR | Thay đổi dự kiến | Chuẩn bị |
 |---|---|---|
-| [#121](https://github.com/hieunyit/webkit/pull/121) | Cảnh báo lúc khởi động khi `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte; chưa từ chối khởi động. | Dùng `openssl rand -base64 32`. |
+| [#121](https://github.com/hieunyit/webkit/pull/121) | Cảnh báo lúc khởi động khi `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte. Từ bản này, khi `config.strict` mặc định `true`, khoá ngắn làm app từ chối khởi động ([mục 13](#13-configstrict-mặc-định-true)). | Dùng `openssl rand -base64 32`. |
 | [#122](https://github.com/hieunyit/webkit/pull/122) | Cảnh báo `config <key>: ...` cho key lạ, biến `WEBKIT_*` lạ, giá trị sai kiểu và key không có tác dụng. Tắt cảnh báo key lạ bằng `config.warn_unknown: false`. | Đọc log sau khi nâng cấp và dọn cấu hình. |
 | [#126](https://github.com/hieunyit/webkit/pull/126) | `Build` dừng khi `Deps.Audit` bị bọc bởi lớp không chuyển tiếp đủ method. | Wrapper audit phải chuyển tiếp `RecordOutcome` và `RecordDenied`. |
 | [#127](https://github.com/hieunyit/webkit/pull/127) | `GET /me/personal-data` và bật MFA thất bại khi không ghi được audit. | Giám sát đường ghi audit. |
