@@ -130,16 +130,29 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The same approval as the signature gates below: label api-break-approved AND a new docs/DECISIONS.md section.
+      - name: Is an API break approved?
+        id: approval
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: node tools/apisurface/classify.mjs --base "origin/$BASE_REF" --approval >> "$GITHUB_OUTPUT"
+
+      # An approved break is still reported, it only stops failing the job. review: false keeps the specs on the runner.
       - name: Check breaking changes against base branch
         uses: oasdiff/oasdiff-action/breaking@4fc02a4f34e165ff69cb89d6f3e3794f6afeeb7a # main
+        continue-on-error: ${{ steps.approval.outputs.approved == 'true' }}
         with:
           base: origin/${{ github.base_ref }}:api/core.openapi.yaml
           revision: api/core.openapi.yaml
-          fail-on-diff: true
+          config: api/oasdiff.yaml
+          fail-on: ERR
+          review: false
 
       # ARC-03: Go signature gate over go/internal/apisurface/testdata/api. Labels come from the event payload: after
       # adding api-break-approved, push again (re-running the job keeps the old labels).
       - name: Check Go public API signatures against base branch
+        if: "!cancelled()"
         env:
           BASE_REF: ${{ github.base_ref }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
@@ -151,6 +164,7 @@ jobs:
       # ARC-04: the same classifier and approval label over the TypeScript surface of the four npm packages. test-web
       # fails when web/api-surface does not match the built declarations.
       - name: Check TypeScript public API against base branch
+        if: "!cancelled()"
         env:
           BASE_REF: ${{ github.base_ref }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}

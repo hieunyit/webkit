@@ -54,5 +54,11 @@ gate=$(awk '/^  ci-gate:/{g=1;next} g && /^  [A-Za-z0-9_-]+:/{g=0} g' "$workflow
 grep -qx '    name: ci-gate' <<<"$gate" ||
   err "the ci-gate job must be named ci-gate (the required check is matched by name)"
 
+# The OpenAPI gate only blocks with the action's real input "fail-on"; an unknown input is ignored with a warning.
+oas=$(awk '/uses: oasdiff\/oasdiff-action\//{s=1;print;next} s && /^      -|^$/{s=0} s' "$workflow")
+for line in 'fail-on: ERR' 'review: false' 'config: api/oasdiff.yaml'; do
+  grep -qx "          $line" <<<"$oas" || err "the oasdiff step of ci.yml must set '$line'"
+done
+
 [ "$fail" = 0 ] && echo "gate_test: ok"
 exit "$fail"

@@ -5,6 +5,7 @@
 // (web/api-surface, ARC-04).
 //
 //   node classify.mjs --base <git ref> --dir <snapshot dir> [--generated <file>:<source>]...
+//   node classify.mjs --base <git ref> --approval    prints "approved=true|false" (for the oasdiff step of ci.yml)
 //
 // --generated: the snapshot <file> is generated from <source>, which has its own compatibility gate (oasdiff for the
 // OpenAPI spec): when <source> changed in this diff, changes of <file> are reported but do not fail.
@@ -92,11 +93,20 @@ function main() {
       base: { type: 'string' },
       dir: { type: 'string' },
       generated: { type: 'string', multiple: true, default: [] },
+      approval: { type: 'boolean' },
     },
   });
-  if (!values.base || !values.dir) throw new Error('usage: classify.mjs --base <git ref> --dir <snapshot dir>');
+  if (!values.base || Boolean(values.dir) === Boolean(values.approval)) {
+    throw new Error('usage: classify.mjs --base <git ref> (--dir <snapshot dir> | --approval)');
+  }
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const base = git('merge-base', values.base, 'HEAD').trim();
+  const approved = () =>
+    isApproved(JSON.parse(process.env.PR_LABELS || '[]') ?? [], git('diff', base, '--', 'docs/DECISIONS.md'));
+  if (values.approval) {
+    console.log(`approved=${approved()}`);
+    return;
+  }
   const changed = (path) => git('diff', '--name-only', base, '--', path).trim() !== '';
   const dir = values.dir.replace(/\/+$/, '');
   const inBase = git('ls-tree', '--name-only', base, '--', `${dir}/`)
@@ -122,8 +132,7 @@ function main() {
     console.log(`API surface ${dir}: no incompatible change.`);
     return;
   }
-  const labels = JSON.parse(process.env.PR_LABELS || '[]') ?? [];
-  if (isApproved(labels, git('diff', base, '--', 'docs/DECISIONS.md'))) {
+  if (approved()) {
     console.log(`Approved: label ${APPROVAL_LABEL} and a new docs/DECISIONS.md section.`);
     return;
   }
