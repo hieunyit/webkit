@@ -197,7 +197,7 @@ var keyRows = []struct{ key, kind, def, desc string }{
 	{"plugins.workspace.cleanup_interval", KindDuration, "10m", "cleanup interval"},
 
 	{"config.warn_unknown", KindBool, "true", "warn about unknown keys and WEBKIT_* variables"},
-	{"config.strict", KindBool, "false", "fail the start on every configuration warning"},
+	{"config.strict", KindBool, "true", "fail the start on every configuration warning; false only logs them (transition opt-out)"},
 }
 
 // deadKeys are accepted and do nothing. An empty, false or zero value asks for nothing and is not reported.

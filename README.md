@@ -80,6 +80,7 @@ dùng `host.docker.internal` thay cho `localhost`.
 ### 3. Chạy server demo (lõi + plugin `plugins/inventory`)
 
 Cấu hình đọc từ `webkit.yaml` (đổi bằng `WEBKIT_CONFIG`), env `WEBKIT_<KHOÁ>` ghi đè. Bí mật chỉ đặt qua env.
+Key lạ, giá trị sai kiểu hoặc khoá quá ngắn làm app từ chối khởi động (`config.strict` mặc định `true`, [runbook](docs/runbook.md#20c-cảnh-báo-cấu-hình-lúc-khởi-động)).
 Khoá có dạng `<phiên bản>:<base64 32 byte>`:
 
 ```sh

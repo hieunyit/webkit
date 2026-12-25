@@ -17,17 +17,45 @@ func captureDefaultLog(t *testing.T) *bytes.Buffer {
 	return &b
 }
 
-// COR-05: a set but short WEBKIT_KEYS_PAGE_TOKEN is reported (by name, never by value) and is not yet an error.
-func TestCOR05_ShortPageTokenWarnsOnly(t *testing.T) {
+// N-09 phase 2: a set but short WEBKIT_KEYS_PAGE_TOKEN refuses the start by default (config.strict, COR-14), in
+// every environment. The error names the key and how to generate one, never the value.
+func TestN09_ShortPageTokenRefusedByDefault(t *testing.T) {
 	const short = "s3cr3t!8"
 	for _, env := range []string{"production", "staging", "dev"} {
 		t.Run(env, func(t *testing.T) {
 			t.Setenv("WEBKIT_DB_URL", "postgres://u:p@db.example.com/webkit?sslmode=verify-full")
 			t.Setenv("WEBKIT_KEYS_PAGE_TOKEN", short)
 			c := writeCfg(t, "app: {name: Demo, base_url: \"https://x.example.com\", deploy_env: "+env+"}\n")
+			err := c.Validate()
+			if err == nil {
+				t.Fatal("a short page token must refuse the start by default")
+			}
+			msg := err.Error()
+			for _, want := range []string{"keys.page_token", "8 bytes", "at least 32", "openssl rand -base64 32", "WEBKIT_CONFIG_STRICT=false"} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("error lacks %q: %s", want, msg)
+				}
+			}
+			if strings.Contains(msg, short) {
+				t.Fatalf("the error leaks the key: %s", msg)
+			}
+		})
+	}
+}
+
+// COR-05 behaviour kept behind the opt-out: config.strict=false reports a short WEBKIT_KEYS_PAGE_TOKEN (by name,
+// never by value) and starts.
+func TestCOR05_ShortPageTokenWarnsWhenNotStrict(t *testing.T) {
+	const short = "s3cr3t!8"
+	for _, env := range []string{"production", "staging", "dev"} {
+		t.Run(env, func(t *testing.T) {
+			t.Setenv("WEBKIT_DB_URL", "postgres://u:p@db.example.com/webkit?sslmode=verify-full")
+			t.Setenv("WEBKIT_KEYS_PAGE_TOKEN", short)
+			t.Setenv("WEBKIT_CONFIG_STRICT", "false")
+			c := writeCfg(t, "app: {name: Demo, base_url: \"https://x.example.com\", deploy_env: "+env+"}\n")
 			out := captureDefaultLog(t)
 			if err := c.Validate(); err != nil {
-				t.Fatalf("phase 1 must not fail the start: %v", err)
+				t.Fatalf("config.strict=false must not fail the start: %v", err)
 			}
 			got := out.String()
 			if !strings.Contains(got, "level=WARN") || !strings.Contains(got, "keys.page_token") || !strings.Contains(got, "32") {

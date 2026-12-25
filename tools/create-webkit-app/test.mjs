@@ -43,7 +43,6 @@ test('scaffoldApp generates complete spec-compliant project layout without secre
     'api/orders.openapi.yaml',
     'brand/logo.svg',
     'brand/theme.css',
-    'seed/roles.yaml',
     'webkit.yaml',
     'deploy/values.yaml',
     '.github/workflows/ci.yml',
@@ -68,6 +67,9 @@ test('scaffoldApp generates complete spec-compliant project layout without secre
   const cfg = fs.readFileSync(path.join(target, 'webkit.yaml'), 'utf8');
   assert.doesNotMatch(cfg, /(password|secret|db_url|smtp_url|client_key)/i);
   assert.match(cfg, /name: my-app/);
+  // config.strict is on by default (COR-14): a dead key such as seed.roles would refuse the start.
+  assert.doesNotMatch(cfg, /^seed:/m);
+  assert.ok(!fs.existsSync(path.join(target, 'seed/roles.yaml')), 'seed/roles.yaml is read by nothing');
   assert.match(cfg, /base_url: https:\/\/my-app\.example\.internal/);
 
   // No copied framework code (go/webkit or go/internal/core)

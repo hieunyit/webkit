@@ -16,6 +16,7 @@ Tài liệu này dành cho người đang chạy webkit từ một commit `maste
 - [ ] Đã sửa script gọi `anonymize-copy`, `rotate-keys` và `create-webkit-app` ([mục 7](#7-anonymize-copy-bắt-buộc---confirm-database), [mục 8](#8-rotate-keys-thoát-khác-0-khi-còn-dòng-không-giải-mã-được), [mục 9](#9-create-webkit-app-từ-chối-khi-chưa-có-bản-phát-hành)).
 - [ ] Đã sửa code plugin, client API và giao diện dùng các API đã đổi ([mục 10](#10-code-plugin-client-api-và-giao-diện)).
 - [ ] Đã kiểm quyền của job ẩn danh audit ([Thay đổi hành vi](#thay-đổi-hành-vi-cần-kiểm)).
+- [ ] Bản đang chạy không còn cảnh báo `config <key>:` (thử bằng `WEBKIT_CONFIG_STRICT=true`), vì `config.strict` nay mặc định `true` ([mục 13](#13-configstrict-mặc-định-true)).
 
 ## Thứ tự nâng cấp
 
@@ -176,6 +177,16 @@ CHANGELOG ghi mục này dưới `### Changed`.
 - **Việc cần làm:** sửa import, đặt mật khẩu (Helm tự sinh, trừ trường hợp ở [mục 2](#2-helm-secret-và-configmap)).
 - **Rollback:** giữ mật khẩu trong Secret; schema giữ nguyên.
 
+### 13. `config.strict` mặc định `true`
+
+Thông báo trước đây hẹn thay đổi này cho bản major sau; nó có hiệu lực ngay trong bản này.
+
+- **Trước:** cảnh báo cấu hình chỉ được ghi log (`config <key>: ...`), app vẫn khởi động.
+- **Sau:** mỗi cảnh báo là lỗi khởi động `invalid config: ...` liệt kê đủ các key: key lạ trong `webkit.yaml`, biến `WEBKIT_*` lạ, giá trị sai kiểu, key không còn tác dụng (`http.max_body_bytes`, `seed.roles`, `observability.tracing.enabled`, `observability.tracing.endpoint`) và `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte, ở mọi môi trường kể cả `dev`. Thông điệp nêu key và dòng `webkit.yaml` hoặc tên env, không in giá trị.
+- **Việc cần làm:** trước khi nâng cấp, chạy bản đang dùng với `WEBKIT_CONFIG_STRICT=true` (hoặc đọc các dòng `WARN config ...` trong log), rồi sửa từng key. Key của riêng dự án đặt dưới `modules.<name>`. Đổi `WEBKIT_KEYS_PAGE_TOKEN` ngắn bằng giá trị `openssl rand -base64 32`, theo hệ quả ở [runbook mục 2.2](../runbook.md#22-xoay-khoá). Dự án sinh bằng `create-webkit-app` trước bản này: xoá khối `seed: {roles: ...}` khỏi `webkit.yaml` (key không có tác dụng).
+- **Đường lùi tạm thời:** `config.strict: false` (env `WEBKIT_CONFIG_STRICT=false`) trở lại hành vi cũ, chỉ ghi cảnh báo. Đây là lối thoát cho giai đoạn chuyển, không phải cấu hình lâu dài.
+- **Rollback:** đặt `WEBKIT_CONFIG_STRICT=false`, hoặc quay về binary cũ. Không có dữ liệu bị ảnh hưởng.
+
 ## Thay đổi hành vi cần kiểm
 
 Các thay đổi này không nằm trong `### Breaking` nhưng có thể ảnh hưởng tới bản đang chạy.
@@ -193,12 +204,6 @@ Các thay đổi này không nằm trong `### Breaking` nhưng có thể ảnh h
 | `human_tx`, `machine_tx`, `CoreStats` là Experimental. | Không dựa vào chúng ổn định qua các bản MINOR ([public-api.md](public-api.md)). |
 | Test tích hợp từ chối xoá schema `core`, và `testkit` (`ResetModuleSchema`, `NewWithDB`) từ chối xoá schema module, trên database có tên không giống DB test. | Đổi tên DB test, hoặc đặt `WEBKIT_TEST_ALLOW_DROP=1`. Dùng `WEBKIT_TEST_DB`. |
 
-## Chuẩn bị cho bản major sau: `config.strict` mặc định `true`
-
-Bản hiện tại giữ `config.strict=false`: cảnh báo cấu hình chỉ được ghi log. **Bản major kế tiếp sẽ đổi mặc định thành `true`**, khi đó mỗi cảnh báo chặn khởi động.
-
-- **Việc nên làm ngay:** đặt `WEBKIT_CONFIG_STRICT=true` (bắt đầu ở staging hoặc CI) để sớm tìm key lạ, key không còn tác dụng và khoá quá yếu.
-- Phạm vi kiểm và cách xử lý key của riêng dự án: [runbook](../runbook.md). Tham chiếu: [`config.strict`](../reference/config.md).
 
 ## Cấu hình khoá và page token
 

@@ -12,7 +12,7 @@ Nêu đủ tên service: `docker compose up -d` không kèm tên còn build imag
 
 ## 2. Chạy server
 
-Đặt `WEBKIT_DB_URL`, `WEBKIT_REDIS_URL`, `WEBKIT_SMTP_URL` và các khoá `WEBKIT_KEYS_*` theo [README, bước chạy server](../../README.md#3-chạy-server-demo-lõi--plugin-pluginsinventory). Giữ cùng một bộ khoá giữa các lần chạy (ví dụ trong file `.env`, đã được git bỏ qua, rồi `set -a; . ./.env; set +a`): đổi khoá thì dữ liệu đã mã hoá như TOTP không đọc được nữa.
+Đặt `WEBKIT_DB_URL`, `WEBKIT_REDIS_URL`, `WEBKIT_SMTP_URL` và các khoá `WEBKIT_KEYS_*` theo [README, bước chạy server](../../README.md#3-chạy-server-demo-lõi--plugin-pluginsinventory). Giữ cùng một bộ khoá giữa các lần chạy (ví dụ trong file `.env`, đã được git bỏ qua, rồi `set -a; . ./.env; set +a`): đổi khoá thì dữ liệu đã mã hoá như TOTP không đọc được nữa. `config.strict` mặc định `true`: biến `WEBKIT_*` gõ sai, key lạ trong `webkit.yaml` hoặc khoá ngắn hơn 32 byte làm app dừng với `invalid config: ...` ([runbook](../runbook.md#20c-cảnh-báo-cấu-hình-lúc-khởi-động)).
 
 ```sh
 go run ./cmd/server migrate                                  # sau khi pull hoặc thêm migration
