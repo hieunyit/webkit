@@ -194,6 +194,8 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Fixed
 
+- A job that succeeds after a failed attempt no longer keeps the earlier attempt's error: `GET /jobs/{job_id}` no longer returns `status: succeeded` together with an `error` object.
+- A job or event subscription declared without a `Handle` is now refused at startup (`module <m>: job <name> has no Handle`) instead of failing every job or delivery of it at run time.
 - Idempotency: a `415 Unsupported Media Type` refusal is no longer stored, so a retry with the same `Idempotency-Key` and the corrected `Content-Type` runs. `MemoryStore` can no longer overwrite the record of a request that took over an expired key.
 - Pagination: list `page_token`s are bound to their collection and filters (search, saved filters, per-user and per-account lists, and other lists that shared a signing namespace); a token used with another query or list is `400 invalid_request`. Tokens issued before the upgrade for these lists are rejected once: restart from the first page.
 - Pagination: a request without `page_size` now respects `limits.page_size_max` when it is below 50.

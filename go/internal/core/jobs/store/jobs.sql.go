@@ -978,7 +978,8 @@ func (q *Queries) MarkJobFailed(ctx context.Context, arg MarkJobFailedParams) (i
 
 const markJobSucceeded = `-- name: MarkJobSucceeded :execrows
 UPDATE core.jobs
-SET status = 'succeeded', progress = 100, finished_at = $1::timestamptz, lease_until = NULL, updated_at = $1::timestamptz
+SET status = 'succeeded', progress = 100, finished_at = $1::timestamptz, lease_until = NULL, last_error = NULL,
+    updated_at = $1::timestamptz
 WHERE id = $2 AND status = 'running' AND worker_id = $3 AND attempt = $4
 `
 
@@ -989,6 +990,7 @@ type MarkJobSucceededParams struct {
 	Attempt  int32
 }
 
+// last_error is cleared: an error of an earlier attempt does not describe a job that succeeded.
 func (q *Queries) MarkJobSucceeded(ctx context.Context, arg MarkJobSucceededParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markJobSucceeded,
 		arg.DoneAt,

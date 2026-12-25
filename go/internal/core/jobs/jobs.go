@@ -690,8 +690,9 @@ var minHeartbeatInterval = time.Second
 // runHandler runs one job handler with panic recovery (a panicking job fails instead of crashing the server) and a
 // heartbeat that extends the lease every lease/3 while the handler runs (S2). If the lease is lost (ExtendJobLease
 // affects 0 rows because another worker reclaimed or cancelled the job), the handler's context is cancelled at once.
-// The handler timeout (runBounded) cancels it too; the heartbeat keeps the lease until the handler returns, so a
-// handler that ignores its context is never run a second time next to itself.
+// The handler timeout (runBounded) cancels it too; the heartbeat keeps the lease until the handler returns. A renewal
+// that fails (the database is unreachable) does not cancel the handler: if that lasts longer than the lease, another
+// worker can take the job over while this run goes on, so handlers must be idempotent (module.JobHandler).
 func (s *Service) runHandler(ctx context.Context, h module.JobHandler, claim string, job module.Job, lease time.Duration) (err error) {
 	id := job.ID
 	runCtx, cancelRun := context.WithCancel(context.WithValue(ctx, claimKey{}, jobClaim{id: id, token: claim}))
@@ -1264,6 +1265,9 @@ func (m *Module) SetRegistry(r module.Registry) error {
 
 	for _, mod := range r.Modules {
 		for _, j := range mod.Jobs() {
+			if j.Handle == nil { // no replica could ever run its jobs
+				return fmt.Errorf("module %s: job %s has no Handle", mod.Name(), j.Name)
+			}
 			if m.svc.Plugins != nil {
 				j = m.svc.Plugins.WrapJob(mod.Name(), j)
 			}
@@ -1278,6 +1282,9 @@ func (m *Module) SetRegistry(r module.Registry) error {
 			}
 		}
 		for _, sub := range mod.Events() {
+			if sub.Handle == nil {
+				return fmt.Errorf("module %s: subscription %s has no Handle", mod.Name(), sub.Name)
+			}
 			if m.svc.Plugins != nil {
 				sub = m.svc.Plugins.WrapSubscription(mod.Name(), sub)
 			}

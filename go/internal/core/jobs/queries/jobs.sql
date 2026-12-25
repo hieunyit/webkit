@@ -109,7 +109,9 @@ WHERE id = @id AND status = 'running' AND worker_id = @worker_id AND attempt = @
 
 -- name: MarkJobSucceeded :execrows
 UPDATE core.jobs
-SET status = 'succeeded', progress = 100, finished_at = @done_at::timestamptz, lease_until = NULL, updated_at = @done_at::timestamptz
+-- last_error is cleared: an error of an earlier attempt does not describe a job that succeeded.
+SET status = 'succeeded', progress = 100, finished_at = @done_at::timestamptz, lease_until = NULL, last_error = NULL,
+    updated_at = @done_at::timestamptz
 WHERE id = @id AND status = 'running' AND worker_id = @worker_id AND attempt = @attempt;
 
 -- name: RequeueJob :exec
