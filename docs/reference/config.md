@@ -123,6 +123,7 @@ Các key mà framework đọc từ `webkit.yaml` và từ biến môi trường.
 | `jobs.lease_duration` | `WEBKIT_JOBS_LEASE_DURATION` | duration | `5m` |  | how long a running job stays claimed without a renewal (renewed every third of it while the handler runs); a job whose worker stopped is taken over after it; a JobHandler.Lease overrides it |
 | `jobs.redis_dispatch_claim_timeout` | `WEBKIT_JOBS_REDIS_DISPATCH_CLAIM_TIMEOUT` | duration | `5s` |  | Redis transport: a publish claim not confirmed within this long (dispatcher stopped) is taken over by another pod; capped to jobs.redis_redispatch_after; pod clocks must agree within it, otherwise a job may be published twice (it still runs once) |
 | `jobs.redis_redispatch_after` | `WEBKIT_JOBS_REDIS_REDISPATCH_AFTER` | duration | `1m` |  | Redis transport: a job published to the stream and still queued after this long is published again |
+| `jobs.unregistered_fail_after` | `WEBKIT_JOBS_UNREGISTERED_FAIL_AFTER` | duration | `24h` |  | a worker that claims a job or event delivery whose job or subscription its build does not register puts it back without using an attempt, for a replica that runs it (rolling update, plugin missing on a pod); work that has been put back for this long, so that no replica ran it, is failed (code unregistered_job or unregistered_subscription); values under 1h are raised to 1h |
 
 ### keys
 

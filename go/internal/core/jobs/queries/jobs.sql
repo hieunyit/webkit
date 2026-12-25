@@ -100,8 +100,33 @@ WHERE id = @id AND status = 'queued' AND redis_published_at = @attempt_at::times
 -- name: StartJob :exec
 UPDATE core.jobs
 SET status = 'running', attempt = @attempt, started_at = COALESCE(started_at, @now::timestamptz), worker_id = @worker_id,
-    lease_until = statement_timestamp() + make_interval(secs => @lease_seconds::float8), updated_at = @now::timestamptz
+    lease_until = statement_timestamp() + make_interval(secs => @lease_seconds::float8), unregistered_since = NULL,
+    updated_at = @now::timestamptz
 WHERE id = @id;
+
+-- name: BounceJob :one
+-- The worker claimed (and holds the row lock of) a queued job whose handler its build does not register: a newer
+-- build's kind during a rolling update, a plugin this pod lacks. The attempt is not used: the job goes back to the
+-- queue after a delay: a quarter of the time it has been bouncing, at least 30 s (so a replica that registers it
+-- claims it on one of its next polls) and at most 5 min (work nobody runs costs little), plus up to 20% jitter so
+-- replicas do not claim it in step. unregistered_since keeps the first such bounce (database clock). A job bounced for
+-- @fail_after_seconds is one no replica runs (kind removed, plugin uninstalled, a name nobody registers) and is failed
+-- with @last_error. Returns the new status.
+UPDATE core.jobs
+SET status = CASE WHEN unregistered_since < statement_timestamp() - make_interval(secs => @fail_after_seconds::float8)
+                  THEN 'failed' ELSE status END,
+    finished_at = CASE WHEN unregistered_since < statement_timestamp() - make_interval(secs => @fail_after_seconds::float8)
+                       THEN @now::timestamptz ELSE finished_at END,
+    last_error = CASE WHEN unregistered_since < statement_timestamp() - make_interval(secs => @fail_after_seconds::float8)
+                      THEN @last_error::jsonb ELSE last_error END,
+    run_at = CASE WHEN unregistered_since < statement_timestamp() - make_interval(secs => @fail_after_seconds::float8)
+                  THEN run_at ELSE
+             statement_timestamp() + LEAST(GREATEST((statement_timestamp() - COALESCE(unregistered_since, statement_timestamp())) / 4,
+                  interval '30 seconds'), interval '5 minutes') * (1 + random() * 0.2) END,
+    unregistered_since = COALESCE(unregistered_since, statement_timestamp()),
+    redis_published_at = NULL, updated_at = @now::timestamptz
+WHERE id = @id AND status = 'queued'
+RETURNING status;
 
 -- name: ExtendJobLease :execrows
 UPDATE core.jobs SET lease_until = statement_timestamp() + make_interval(secs => @lease_seconds::float8)
@@ -136,12 +161,29 @@ FOR UPDATE OF d SKIP LOCKED
 LIMIT 1;
 
 -- name: StartDelivery :exec
-UPDATE core.event_deliveries SET status = 'running', attempt = @attempt, started_at = @now::timestamptz
+UPDATE core.event_deliveries SET status = 'running', attempt = @attempt, started_at = @now::timestamptz, unregistered_since = NULL
 WHERE event_id = @event_id AND subscription = @subscription;
 
 -- name: StartDeliveries :exec
-UPDATE core.event_deliveries SET status = 'running', attempt = attempt + 1, started_at = @now::timestamptz
+UPDATE core.event_deliveries SET status = 'running', attempt = attempt + 1, started_at = @now::timestamptz, unregistered_since = NULL
 WHERE subscription = @subscription AND event_id = ANY(@event_ids::uuid[]);
+
+-- name: BounceDelivery :one
+-- As BounceJob, for a claimed pending delivery whose subscription this build does not register (for example the
+-- subscription row of an uninstalled plugin in core.event_subscriptions): pending again after the bounce delay without
+-- using an attempt, dead-lettered (last_error unregistered_subscription) once it has bounced for @fail_after_seconds.
+UPDATE core.event_deliveries
+SET status = CASE WHEN unregistered_since < statement_timestamp() - make_interval(secs => @fail_after_seconds::float8)
+                  THEN 'failed' ELSE status END,
+    last_error = CASE WHEN unregistered_since < statement_timestamp() - make_interval(secs => @fail_after_seconds::float8)
+                      THEN 'unregistered_subscription' ELSE last_error END,
+    next_attempt_at = CASE WHEN unregistered_since < statement_timestamp() - make_interval(secs => @fail_after_seconds::float8)
+                           THEN next_attempt_at ELSE
+             statement_timestamp() + LEAST(GREATEST((statement_timestamp() - COALESCE(unregistered_since, statement_timestamp())) / 4,
+                  interval '30 seconds'), interval '5 minutes') * (1 + random() * 0.2) END,
+    unregistered_since = COALESCE(unregistered_since, statement_timestamp())
+WHERE event_id = @event_id AND subscription = @subscription AND status = 'pending'
+RETURNING status;
 
 -- name: ExtendDeliveryLeases :execrows
 -- The dispatcher renews the lease of the deliveries whose handler is still running: started_at moves to @now. Only

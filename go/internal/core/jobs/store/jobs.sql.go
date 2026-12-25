@@ -27,6 +27,81 @@ func (q *Queries) AdvanceSchedule(ctx context.Context, arg AdvanceScheduleParams
 	return err
 }
 
+const bounceDelivery = `-- name: BounceDelivery :one
+UPDATE core.event_deliveries
+SET status = CASE WHEN unregistered_since < statement_timestamp() - make_interval(secs => $1::float8)
+                  THEN 'failed' ELSE status END,
+    last_error = CASE WHEN unregistered_since < statement_timestamp() - make_interval(secs => $1::float8)
+                      THEN 'unregistered_subscription' ELSE last_error END,
+    next_attempt_at = CASE WHEN unregistered_since < statement_timestamp() - make_interval(secs => $1::float8)
+                           THEN next_attempt_at ELSE
+             statement_timestamp() + LEAST(GREATEST((statement_timestamp() - COALESCE(unregistered_since, statement_timestamp())) / 4,
+                  interval '30 seconds'), interval '5 minutes') * (1 + random() * 0.2) END,
+    unregistered_since = COALESCE(unregistered_since, statement_timestamp())
+WHERE event_id = $2 AND subscription = $3 AND status = 'pending'
+RETURNING status
+`
+
+type BounceDeliveryParams struct {
+	FailAfterSeconds float64
+	EventID          uuid.UUID
+	Subscription     string
+}
+
+// As BounceJob, for a claimed pending delivery whose subscription this build does not register (for example the
+// subscription row of an uninstalled plugin in core.event_subscriptions): pending again after the bounce delay without
+// using an attempt, dead-lettered (last_error unregistered_subscription) once it has bounced for @fail_after_seconds.
+func (q *Queries) BounceDelivery(ctx context.Context, arg BounceDeliveryParams) (string, error) {
+	row := q.db.QueryRow(ctx, bounceDelivery, arg.FailAfterSeconds, arg.EventID, arg.Subscription)
+	var status string
+	err := row.Scan(&status)
+	return status, err
+}
+
+const bounceJob = `-- name: BounceJob :one
+UPDATE core.jobs
+SET status = CASE WHEN unregistered_since < statement_timestamp() - make_interval(secs => $1::float8)
+                  THEN 'failed' ELSE status END,
+    finished_at = CASE WHEN unregistered_since < statement_timestamp() - make_interval(secs => $1::float8)
+                       THEN $2::timestamptz ELSE finished_at END,
+    last_error = CASE WHEN unregistered_since < statement_timestamp() - make_interval(secs => $1::float8)
+                      THEN $3::jsonb ELSE last_error END,
+    run_at = CASE WHEN unregistered_since < statement_timestamp() - make_interval(secs => $1::float8)
+                  THEN run_at ELSE
+             statement_timestamp() + LEAST(GREATEST((statement_timestamp() - COALESCE(unregistered_since, statement_timestamp())) / 4,
+                  interval '30 seconds'), interval '5 minutes') * (1 + random() * 0.2) END,
+    unregistered_since = COALESCE(unregistered_since, statement_timestamp()),
+    redis_published_at = NULL, updated_at = $2::timestamptz
+WHERE id = $4 AND status = 'queued'
+RETURNING status
+`
+
+type BounceJobParams struct {
+	FailAfterSeconds float64
+	Now              time.Time
+	LastError        []byte
+	ID               uuid.UUID
+}
+
+// The worker claimed (and holds the row lock of) a queued job whose handler its build does not register: a newer
+// build's kind during a rolling update, a plugin this pod lacks. The attempt is not used: the job goes back to the
+// queue after a delay: a quarter of the time it has been bouncing, at least 30 s (so a replica that registers it
+// claims it on one of its next polls) and at most 5 min (work nobody runs costs little), plus up to 20% jitter so
+// replicas do not claim it in step. unregistered_since keeps the first such bounce (database clock). A job bounced for
+// @fail_after_seconds is one no replica runs (kind removed, plugin uninstalled, a name nobody registers) and is failed
+// with @last_error. Returns the new status.
+func (q *Queries) BounceJob(ctx context.Context, arg BounceJobParams) (string, error) {
+	row := q.db.QueryRow(ctx, bounceJob,
+		arg.FailAfterSeconds,
+		arg.Now,
+		arg.LastError,
+		arg.ID,
+	)
+	var status string
+	err := row.Scan(&status)
+	return status, err
+}
+
 const cancelJob = `-- name: CancelJob :execrows
 UPDATE core.jobs SET status = 'cancelled', finished_at = $1::timestamptz, lease_until = NULL, updated_at = $1::timestamptz
 WHERE id = $2 AND status IN ('queued','running') AND cancellable = true
@@ -1274,7 +1349,7 @@ func (q *Queries) SetJobResult(ctx context.Context, arg SetJobResultParams) (int
 }
 
 const startDeliveries = `-- name: StartDeliveries :exec
-UPDATE core.event_deliveries SET status = 'running', attempt = attempt + 1, started_at = $1::timestamptz
+UPDATE core.event_deliveries SET status = 'running', attempt = attempt + 1, started_at = $1::timestamptz, unregistered_since = NULL
 WHERE subscription = $2 AND event_id = ANY($3::uuid[])
 `
 
@@ -1290,7 +1365,7 @@ func (q *Queries) StartDeliveries(ctx context.Context, arg StartDeliveriesParams
 }
 
 const startDelivery = `-- name: StartDelivery :exec
-UPDATE core.event_deliveries SET status = 'running', attempt = $1, started_at = $2::timestamptz
+UPDATE core.event_deliveries SET status = 'running', attempt = $1, started_at = $2::timestamptz, unregistered_since = NULL
 WHERE event_id = $3 AND subscription = $4
 `
 
@@ -1314,7 +1389,8 @@ func (q *Queries) StartDelivery(ctx context.Context, arg StartDeliveryParams) er
 const startJob = `-- name: StartJob :exec
 UPDATE core.jobs
 SET status = 'running', attempt = $1, started_at = COALESCE(started_at, $2::timestamptz), worker_id = $3,
-    lease_until = statement_timestamp() + make_interval(secs => $4::float8), updated_at = $2::timestamptz
+    lease_until = statement_timestamp() + make_interval(secs => $4::float8), unregistered_since = NULL,
+    updated_at = $2::timestamptz
 WHERE id = $5
 `
 
