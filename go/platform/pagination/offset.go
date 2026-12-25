@@ -78,10 +78,10 @@ func DecodeOffset(key []byte, tok, wantFilter string) (int, error) {
 	return c.Offset, nil
 }
 
-// OffsetParams parses page_size (default 50, clamped to 200), page_token and include_total.
+// OffsetParams parses page_size (default 50; the default and an explicit value are clamped to the page_size ceiling), page_token and include_total.
 func OffsetParams(r *http.Request, key []byte, fhash string) (limit, offset int, includeTotal bool, err error) {
 	q := r.URL.Query()
-	limit = DefaultPageSize
+	limit = defaultPageSize()
 	if ps := q.Get("page_size"); ps != "" {
 		n, e := strconv.Atoi(ps)
 		if e != nil || n <= 0 {

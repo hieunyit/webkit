@@ -38,6 +38,7 @@ func (s *Service) handleEffectivePermissions(w http.ResponseWriter, r *http.Requ
 			scopeRef = ref
 		}
 	}
+	filter := []string{"effective-permissions", id.String(), r.URL.Query().Get("scope")} // bound into the page token
 	ep, ok := s.Authz.(EffectivePermProvider)
 	if !ok {
 		httpx.JSON(w, http.StatusOK, pagination.NewPage([]any{}, "", nil))
@@ -51,7 +52,7 @@ func (s *Service) handleEffectivePermissions(w http.ResponseWriter, r *http.Requ
 			httpx.Fail(w, r, err)
 			return
 		}
-		pg, err := pagination.Slice(r, "iam", grants)
+		pg, err := pagination.Slice(r, "iam", grants, filter...)
 		if err != nil {
 			httpx.Fail(w, r, err)
 			return
@@ -65,7 +66,7 @@ func (s *Service) handleEffectivePermissions(w http.ResponseWriter, r *http.Requ
 		httpx.Fail(w, r, err)
 		return
 	}
-	pagination.WriteSlice(w, r, "iam", grants)
+	pagination.WriteSlice(w, r, "iam", grants, filter...)
 }
 
 // GET /users/{user_id}/sessions
@@ -192,5 +193,5 @@ func (s *Service) handleUserOwnerships(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	pagination.WriteSlice(w, r, "iam", items)
+	pagination.WriteSlice(w, r, "iam", items, "ownerships", id.String())
 }

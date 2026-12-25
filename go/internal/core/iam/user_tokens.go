@@ -55,7 +55,7 @@ func (s *Service) handleListUserAPITokens(w http.ResponseWriter, r *http.Request
 			ScopeID: t.ScopeID, ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, CreatedAt: t.CreatedAt, Version: t.Version})
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	pagination.WriteSlice(w, r, "iam", items)
+	pagination.WriteSlice(w, r, "iam", items, "user-tokens", id.String())
 }
 
 // DELETE /users/{user_id}/api-tokens/{token_id} (user:manage, If-Match): revokes the token and audits it in the same tx.

@@ -65,9 +65,22 @@ test('reclassifying a user interface to hide a new method is refused', () => {
 });
 
 test('approval needs both the label and a new DECISIONS section', () => {
-  assert.equal(isApproved(['api-break-approved'], '+## 2026-01-01: why\n'), true);
-  assert.equal(isApproved(['api-break-approved'], '+one more line\n'), false);
-  assert.equal(isApproved(['bug'], '+## 2026-01-01: why\n'), false);
+  const base = '# Decisions\n\n## Old\n\ntext\n';
+  const approved = (head, labels = ['api-break-approved']) => isApproved(labels, base, head);
+  assert.equal(approved(`${base}\n## 2026-01-01: why\n`), true);
+  assert.equal(approved(`${base}one more line\n`), false);
+  assert.equal(approved(`${base}\n## 2026-01-01: why\n`, ['bug']), false);
+});
+
+test('approval: editing an existing heading is not a new section', () => {
+  const base = '# Decisions\n\n## Old\n\ntext\n\n## Older\n';
+  const approved = (head) => isApproved(['api-break-approved'], base, head);
+  assert.equal(approved(base.replace('## Old\n', '## Updated\n')), false, 'renamed');
+  assert.equal(approved(base.replace('## Old\n', '## Old \n')), false, 'trailing whitespace');
+  assert.equal(approved(base.replace('## Old\n', '##  Old\n')), false, 'spacing');
+  assert.equal(approved(`${base}\n## Old\n`), false, 'repeated heading');
+  assert.equal(approved('# Decisions\n\n## Older\n\n## Old\n\ntext\n'), false, 'reordered');
+  assert.equal(approved(`${base.replace('## Old\n', '## Updated\n')}\n## New\n`), true, 'renamed and added');
 });
 
 test('command line: compares the working tree with the merge base', (t) => {
@@ -126,6 +139,9 @@ test('TypeScript: a new required member of an existing type is breaking, an opti
   assert.deepEqual(add('member Props id?: string'), []);
   assert.deepEqual(add('member Props [key: string]: unknown'), []);
   assert.deepEqual(add('member Fresh id: string'), [], 'a type that did not exist');
-  assert.deepEqual(add('[exp] member Props young: string'), []);
+  assert.deepEqual(add('[exp] member Props young: string'), required, 'the owner is stable');
+  assert.deepEqual(add('[exp] member Props young?: string'), []);
+  const young = '[exp] interface Young\n';
+  assert.deepEqual(classify(young, `${young}[exp] member Young id: string\n`), [], 'the owner is experimental');
   assert.deepEqual(classify(base, base.replace('label?: string', 'label: string')).length, 2, 'optional to required');
 });
