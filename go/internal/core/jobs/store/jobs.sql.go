@@ -551,7 +551,7 @@ func (q *Queries) ExtendDeliveryLeases(ctx context.Context, arg ExtendDeliveryLe
 }
 
 const extendJobLease = `-- name: ExtendJobLease :execrows
-UPDATE core.jobs SET lease_until = clock_timestamp() + make_interval(secs => $1::float8)
+UPDATE core.jobs SET lease_until = statement_timestamp() + make_interval(secs => $1::float8)
 WHERE id = $2 AND status = 'running' AND worker_id = $3 AND attempt = $4
 `
 
@@ -1033,7 +1033,7 @@ SET status = CASE WHEN attempt >= max_attempts THEN 'failed' ELSE 'queued' END,
     worker_id = '', lease_until = NULL,
     redis_published_at = CASE WHEN attempt >= max_attempts THEN redis_published_at ELSE NULL END,
     updated_at = $1::timestamptz
-WHERE status = 'running' AND lease_until IS NOT NULL AND lease_until < clock_timestamp()
+WHERE status = 'running' AND lease_until IS NOT NULL AND lease_until < statement_timestamp()
 RETURNING id, name, status, attempt, created_by
 `
 
@@ -1052,7 +1052,8 @@ type ReclaimExpiredLeasesRow struct {
 
 // A running job past its lease lost its worker (crash, OOM kill, SIGKILL). The attempt it used counts: queued again
 // while attempts remain, failed otherwise, so a job that kills its process stops after max_attempts processes.
-// Leases are written and judged with clock_timestamp(): pods whose clocks differ must agree on when one ends.
+// Leases are written and judged with the database clock: pods whose clocks differ must agree on when one ends.
+// statement_timestamp(), not clock_timestamp(): it is stable within the statement, so jobs_lease can serve the range.
 func (q *Queries) ReclaimExpiredLeases(ctx context.Context, arg ReclaimExpiredLeasesParams) ([]ReclaimExpiredLeasesRow, error) {
 	rows, err := q.db.Query(ctx, reclaimExpiredLeases, arg.Now, arg.LastError)
 	if err != nil {
@@ -1311,7 +1312,7 @@ func (q *Queries) StartDelivery(ctx context.Context, arg StartDeliveryParams) er
 const startJob = `-- name: StartJob :exec
 UPDATE core.jobs
 SET status = 'running', attempt = $1, started_at = COALESCE(started_at, $2::timestamptz), worker_id = $3,
-    lease_until = clock_timestamp() + make_interval(secs => $4::float8), updated_at = $2::timestamptz
+    lease_until = statement_timestamp() + make_interval(secs => $4::float8), updated_at = $2::timestamptz
 WHERE id = $5
 `
 
