@@ -265,15 +265,16 @@ type CoreEmailTemplate struct {
 }
 
 type CoreEventDelivery struct {
-	EventID       uuid.UUID
-	Subscription  string
-	Status        string
-	Attempt       int32
-	MaxAttempts   int32
-	NextAttemptAt time.Time
-	DeliveredAt   *time.Time
-	LastError     string
-	StartedAt     *time.Time
+	EventID           uuid.UUID
+	Subscription      string
+	Status            string
+	Attempt           int32
+	MaxAttempts       int32
+	NextAttemptAt     time.Time
+	DeliveredAt       *time.Time
+	LastError         string
+	StartedAt         *time.Time
+	UnregisteredSince *time.Time
 }
 
 type CoreEventSubscription struct {
@@ -428,29 +429,30 @@ type CoreInvitation struct {
 }
 
 type CoreJob struct {
-	ID               uuid.UUID
-	Name             string
-	Module           string
-	Payload          []byte
-	DedupeKey        *string
-	Status           string
-	Attempt          int32
-	MaxAttempts      int32
-	RunAt            time.Time
-	StartedAt        *time.Time
-	FinishedAt       *time.Time
-	Progress         int32
-	ProgressMessage  string
-	Result           []byte
-	LastError        []byte
-	Cancellable      bool
-	CreatedBy        *uuid.UUID
-	WorkerID         string
-	LeaseUntil       *time.Time
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
-	Version          int64
-	RedisPublishedAt *time.Time
+	ID                uuid.UUID
+	Name              string
+	Module            string
+	Payload           []byte
+	DedupeKey         *string
+	Status            string
+	Attempt           int32
+	MaxAttempts       int32
+	RunAt             time.Time
+	StartedAt         *time.Time
+	FinishedAt        *time.Time
+	Progress          int32
+	ProgressMessage   string
+	Result            []byte
+	LastError         []byte
+	Cancellable       bool
+	CreatedBy         *uuid.UUID
+	WorkerID          string
+	LeaseUntil        *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	Version           int64
+	RedisPublishedAt  *time.Time
+	UnregisteredSince *time.Time
 }
 
 type CoreJobSchedule struct {

@@ -107,6 +107,12 @@ type Service struct {
 	// dispatcher that is gone are reclaimed. The attempt counts.
 	DeliveryLease time.Duration
 	lanes         dispatchLanes
+	// UnregisteredFailAfter is jobs.unregistered_fail_after: a job or delivery whose handler this build does not
+	// register goes back to the queue without using an attempt (bounce); one that has bounced this long is failed
+	// (default 24h; Init raises values under 1h to 1h).
+	UnregisteredFailAfter time.Duration
+	bounceMu              sync.Mutex
+	bounceLog             map[string]time.Time // "kind name" of bounced work -> when last logged
 	// EventConcurrency is events.concurrency (COR-11): event dispatchers per process, default 1.
 	EventConcurrency int
 	// HandlerTimeout is jobs.handler_timeout: the timeout of job handlers and subscribers that declare none
@@ -375,6 +381,12 @@ func (s *Service) processOne(ctx context.Context, jobID *uuid.UUID) (bool, error
 	if err != nil {
 		return false, err
 	}
+	s.mu.RLock()
+	h, registered := s.handlers[rec.Name]
+	s.mu.RUnlock()
+	if !registered || h.Handle == nil {
+		return true, s.bounceJob(ctx, tx, rec, now)
+	}
 	rec.Attempt++
 	lease := s.leaseFor(rec.Name)
 	// Unique per claim: :retry starts again at attempt 1, possibly on this worker, while an old run is still finishing.
@@ -389,7 +401,7 @@ func (s *Service) processOne(ctx context.Context, jobID *uuid.UUID) (bool, error
 	}
 
 	s.mu.RLock()
-	h, ok := s.handlers[rec.Name]
+	h, ok := s.handlers[rec.Name] // checked before the claim; the registry may have been replaced since
 	owner := s.jobModules[rec.Name]
 	s.mu.RUnlock()
 
@@ -449,6 +461,116 @@ func (s *Service) processOne(ctx context.Context, jobID *uuid.UUID) (bool, error
 		s.notifyFinished(bookCtx, rec.ID, rec.Name, rec.CreatedBy, false, detail)
 	}
 	return true, err
+}
+
+const (
+	defaultUnregisteredFailAfter = 24 * time.Hour
+	minUnregisteredFailAfter     = time.Hour
+	// bounceLogEvery bounds the warning about work bounced because this build does not register it, per name.
+	bounceLogEvery      = 10 * time.Minute
+	codeUnregisteredJob = "unregistered_job"
+	unregisteredDetail  = "No worker registers a handler for this job kind."
+)
+
+func (s *Service) unregisteredFailAfter() time.Duration {
+	if s.UnregisteredFailAfter <= 0 {
+		return defaultUnregisteredFailAfter
+	}
+	return s.UnregisteredFailAfter
+}
+
+// bounceJob puts back the job rec, claimed in tx, whose handler this build does not register, without using an
+// attempt, together with up to 500 more due jobs of that name (BounceJobs): a replica that registers it (a newer build
+// during a rolling update, a pod with the plugin) runs it. A job that has bounced for UnregisteredFailAfter is one no
+// replica runs: it is failed (code unregistered_job), unless its plugin is still installed.
+func (s *Service) bounceJob(ctx context.Context, tx pgx.Tx, rec store.ClaimDueJobRow, now time.Time) error {
+	lastErr, _ := json.Marshal(map[string]any{"code": codeUnregisteredJob, "detail": unregisteredDetail}) //nolint:errcheck // a map of strings cannot fail to marshal
+	rows, err := store.New(tx).BounceJobs(ctx, store.BounceJobsParams{
+		ID: rec.ID, Name: rec.Name, Now: now, LastError: lastErr, FailAfterSeconds: s.unregisteredFailAfter().Seconds(),
+	})
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	bounced := 0
+	for _, r := range rows {
+		if r.Status != StatusFailed {
+			bounced++
+			continue
+		}
+		s.logger().Warn("job failed: no worker registered its handler", "job_id", r.ID.String(), "job", rec.Name, "reason", codeUnregisteredJob)
+		metrics.JobsFailed.Inc()
+		s.notifyFinished(ctx, r.ID, rec.Name, r.CreatedBy, false, unregisteredDetail)
+	}
+	if bounced > 0 {
+		s.logBounce(now, "job", rec.Name, func() {
+			s.logger().Warn("queued jobs left for another replica: their handler is not registered by this build",
+				"job", rec.Name, "count", bounced, "reason", codeUnregisteredJob)
+		})
+	}
+	return nil
+}
+
+// deliverable reports whether this build delivers subscription name (a handler, or a batch handler).
+func (s *Service) deliverable(name string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	_, batch := s.batchSubs[name]
+	return batch || s.subsByName[name].Handle != nil
+}
+
+// bounceDelivery is bounceJob for a claimed delivery whose subscription this build does not register, with up to 500
+// more due deliveries of it (BounceDeliveries); those that have bounced for UnregisteredFailAfter are dead-lettered
+// (last_error unregistered_subscription), unless the subscription's plugin is still installed.
+func (s *Service) bounceDelivery(ctx context.Context, tx pgx.Tx, eventID uuid.UUID, sub string, now time.Time) error {
+	rows, err := store.New(tx).BounceDeliveries(ctx, store.BounceDeliveriesParams{
+		EventID: eventID, Subscription: sub, Now: now, FailAfterSeconds: s.unregisteredFailAfter().Seconds(),
+	})
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	bounced, failed := 0, 0
+	for _, r := range rows {
+		if r.Status == StatusFailed {
+			failed++
+		} else {
+			bounced++
+		}
+	}
+	if failed > 0 {
+		s.logger().Warn("event deliveries failed: no dispatcher registered their subscription", "subscription", sub,
+			"count", failed, "reason", "unregistered_subscription")
+	}
+	if bounced > 0 {
+		s.logBounce(now, "subscription", sub, func() {
+			s.logger().Warn("event deliveries left for another replica: their subscription is not registered by this build",
+				"subscription", sub, "count", bounced, "reason", "unregistered_subscription")
+		})
+	}
+	return nil
+}
+
+// logBounce calls warn at most once per bounceLogEvery for each kind and name.
+func (s *Service) logBounce(now time.Time, kind, name string, warn func()) {
+	key := kind + " " + name
+	s.bounceMu.Lock()
+	if s.bounceLog == nil {
+		s.bounceLog = map[string]time.Time{}
+	}
+	last, seen := s.bounceLog[key]
+	due := !seen || now.Sub(last) >= bounceLogEvery
+	if due {
+		s.bounceLog[key] = now
+	}
+	s.bounceMu.Unlock()
+	if due {
+		warn()
+	}
 }
 
 const (
@@ -690,8 +812,9 @@ var minHeartbeatInterval = time.Second
 // runHandler runs one job handler with panic recovery (a panicking job fails instead of crashing the server) and a
 // heartbeat that extends the lease every lease/3 while the handler runs (S2). If the lease is lost (ExtendJobLease
 // affects 0 rows because another worker reclaimed or cancelled the job), the handler's context is cancelled at once.
-// The handler timeout (runBounded) cancels it too; the heartbeat keeps the lease until the handler returns, so a
-// handler that ignores its context is never run a second time next to itself.
+// The handler timeout (runBounded) cancels it too; the heartbeat keeps the lease until the handler returns. A renewal
+// that fails (the database is unreachable) does not cancel the handler: if that lasts longer than the lease, another
+// worker can take the job over while this run goes on, so handlers must be idempotent (module.JobHandler).
 func (s *Service) runHandler(ctx context.Context, h module.JobHandler, claim string, job module.Job, lease time.Duration) (err error) {
 	id := job.ID
 	runCtx, cancelRun := context.WithCancel(context.WithValue(ctx, claimKey{}, jobClaim{id: id, token: claim}))
@@ -827,6 +950,9 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 	}
 	if err != nil {
 		return false, err
+	}
+	if !s.deliverable(row.Subscription) {
+		return true, s.bounceDelivery(ctx, tx, row.EventID, row.Subscription, now)
 	}
 	ev := module.Event{ID: row.EventID, Type: row.Type, Source: row.Source, OccurredAt: row.OccurredAt, Data: row.Data}
 	subName, maxAttempts := row.Subscription, row.MaxAttempts
@@ -1264,6 +1390,9 @@ func (m *Module) SetRegistry(r module.Registry) error {
 
 	for _, mod := range r.Modules {
 		for _, j := range mod.Jobs() {
+			if j.Handle == nil { // no replica could ever run its jobs
+				return fmt.Errorf("module %s: job %s has no Handle", mod.Name(), j.Name)
+			}
 			if m.svc.Plugins != nil {
 				j = m.svc.Plugins.WrapJob(mod.Name(), j)
 			}
@@ -1278,6 +1407,9 @@ func (m *Module) SetRegistry(r module.Registry) error {
 			}
 		}
 		for _, sub := range mod.Events() {
+			if sub.Handle == nil {
+				return fmt.Errorf("module %s: subscription %s has no Handle", mod.Name(), sub.Name)
+			}
 			if m.svc.Plugins != nil {
 				sub = m.svc.Plugins.WrapSubscription(mod.Name(), sub)
 			}
@@ -1305,6 +1437,11 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 		m.svc.ListenURL = root.DB.ListenURL
 		m.svc.RedisRedispatchAfter = root.Duration("jobs.redis_redispatch_after", defaultRedisRedispatchAfter)
 		m.svc.RedisClaimTimeout = root.Duration("jobs.redis_dispatch_claim_timeout", defaultRedisClaimTimeout)
+		m.svc.UnregisteredFailAfter = root.Duration("jobs.unregistered_fail_after", defaultUnregisteredFailAfter)
+		if m.svc.UnregisteredFailAfter < minUnregisteredFailAfter {
+			m.svc.logger().Warn("jobs.unregistered_fail_after is below its minimum; raised to it", "value", m.svc.UnregisteredFailAfter, "limit", minUnregisteredFailAfter)
+			m.svc.UnregisteredFailAfter = minUnregisteredFailAfter
+		}
 		m.svc.warnRedisDispatchConfig()
 	}
 	if d.DB != nil {
