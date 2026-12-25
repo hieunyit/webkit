@@ -301,25 +301,6 @@ func (m *MemoryStore) Cleanup(_ context.Context, now time.Time) (int64, error) {
 	return n, nil
 }
 
-// secretPathSuffixes are the routes whose 2xx responses contain one-time secrets (SECREV-M1). The core routes also set
-// module.NoReplayStore (COR-12), which takes precedence; the list stays as defence in depth for routes without it.
-var secretPathSuffixes = []string{"/api-tokens", "/scim-tokens", "/tokens", "/mfa-factors", "/recovery-codes:regenerate"}
-
-// carriesSecret reports whether the response must not be stored: only the known secret-issuing routes (W4: a bare
-// Cache-Control no-store is the API default and must not disable idempotency for /imports, /exports, /settings...).
-func carriesSecret(r *http.Request, _ http.Header) bool {
-	if r.Method != http.MethodPost {
-		return false
-	}
-	p := strings.TrimRight(r.URL.Path, "/")
-	for _, suf := range secretPathSuffixes {
-		if strings.HasSuffix(p, suf) {
-			return true
-		}
-	}
-	return false
-}
-
 type Options struct {
 	TTL     time.Duration
 	MaxBody int64 // JSON bodies are buffered up to this size (default 1 MB)
@@ -512,11 +493,8 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 				// minting another one.
 				besteffort.Do(finCtx, besteffort.OpIdempotencyDone,
 					complete(finCtx, caller, key, status, http.Header{headerNotStored: {"1"}}, nil, now.Add(cfg.TTL)))
-			case noStore || carriesSecret(r, rec.header):
+			case noStore:
 				// A failed NoReplayStore request ran nothing worth guarding: drop the key so a retry runs again.
-				// SECREV-M1 (defence in depth for routes without the option): never persist responses that carry
-				// one-time secrets (API tokens, TOTP secrets, recovery codes). The in-progress marker is dropped, so a
-				// retry re-executes instead of replaying a stored secret.
 				besteffort.Do(finCtx, besteffort.OpIdempotencyAbort, abort(finCtx, caller, key))
 			case rec.streamed:
 				besteffort.Do(finCtx, besteffort.OpIdempotencyDone,

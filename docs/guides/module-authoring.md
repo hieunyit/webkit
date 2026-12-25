@@ -117,7 +117,7 @@ Không còn timeout 30s cứng ở chuỗi middleware chung. Deadline giờ đư
     và nên thu hồi secret không nhận được.
   - Sau phản hồi khác 2xx (4xx, 5xx): key được bỏ, gửi lại cùng key thì handler chạy lại.
   - Route không dùng tuỳ chọn này giữ hành vi mặc định (lưu và phát lại). Các route lõi cấp secret đã bật tuỳ chọn.
-    Danh sách hậu tố path cấp secret của middleware vẫn được giữ làm lớp phòng thủ cho route chưa bật. Route
+    Đây là cơ chế duy nhất: middleware không suy đoán theo path, nên route cấp secret không khai tuỳ chọn này sẽ bị lưu phản hồi. Route
     `TransactionalReplay()` bỏ hẳn kho idempotency nên không cần tuỳ chọn này.
 
 ### Phát hiện route trùng

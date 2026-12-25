@@ -188,6 +188,13 @@ Thông báo trước đây hẹn thay đổi này cho bản major sau; nó có h
 - **Đường lùi tạm thời:** `config.strict: false` (env `WEBKIT_CONFIG_STRICT=false`) trở lại hành vi cũ, chỉ ghi cảnh báo. Đây là lối thoát cho giai đoạn chuyển, không phải cấu hình lâu dài.
 - **Rollback:** đặt `WEBKIT_CONFIG_STRICT=false`, hoặc quay về binary cũ. Không có dữ liệu bị ảnh hưởng.
 
+### 14. `Idempotency-Key` không còn đoán route cấp secret theo path
+
+- **Trước:** POST có path kết thúc bằng `/tokens`, `/api-tokens`, `/scim-tokens`, `/mfa-factors` hoặc `/recovery-codes:regenerate` không bao giờ được lưu; gửi lại cùng key thì handler chạy lại.
+- **Sau:** chỉ `module.NoReplayStore()` quyết định. Route khác với path như trên nay được lưu và phát lại như mọi route. Các route lõi cấp secret đã bật tuỳ chọn.
+- **Việc cần làm:** trước khi nâng cấp, rà các route POST của module và plugin có path như trên. Route nào trả secret dùng một lần thì thêm `module.NoReplayStore()`. Nếu tự bọc handler bằng `idempotency.Middleware`, đừng bọc route cấp secret.
+- **Rollback:** quay về binary cũ.
+
 ## Thay đổi hành vi cần kiểm
 
 Các thay đổi này không nằm trong `### Breaking` nhưng có thể ảnh hưởng tới bản đang chạy.
