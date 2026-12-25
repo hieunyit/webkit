@@ -6,3 +6,5 @@
 make release-check                # pull request
 make release-check TAG=vX.Y.Z     # trước khi phát hành một tag
 ```
+
+Gate `--tag` cũng đỏ khi `web/.changeset` còn changeset có bump (xem RELEASING mục 2).

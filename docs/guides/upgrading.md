@@ -190,6 +190,13 @@ Thông báo trước đây hẹn thay đổi này cho bản major sau; nó có h
 - **Đường lùi tạm thời:** `config.strict: false` (env `WEBKIT_CONFIG_STRICT=false`) trở lại hành vi cũ, chỉ ghi cảnh báo. Đây là lối thoát cho giai đoạn chuyển, không phải cấu hình lâu dài.
 - **Rollback:** đặt `WEBKIT_CONFIG_STRICT=false`, hoặc quay về binary cũ. Không có dữ liệu bị ảnh hưởng.
 
+### 14. Schema zod `Settings*PatchSchema` nhận `null`
+
+- **Trước:** `Settings*PatchSchema` của `@hieunyit/webkit-core` là `ZodObject`.
+- **Sau:** là `ZodNullable<ZodObject>`; gửi `null` cho một key của `PATCH /settings` xoá giá trị đã lưu. HTTP chỉ nới rộng.
+- **Việc cần làm:** mã TypeScript đọc `.shape` đổi thành `.unwrap().shape`.
+- **Rollback:** quay về gói cũ. Không có dữ liệu bị ảnh hưởng.
+
 ## Thay đổi hành vi cần kiểm
 
 Các thay đổi này không nằm trong `### Breaking` nhưng có thể ảnh hưởng tới bản đang chạy.

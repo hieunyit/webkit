@@ -1,8 +1,4 @@
 ---
-"@hieunyit/webkit-core": patch
-"@hieunyit/webkit-ui": patch
-"@hieunyit/webkit-app": patch
-"@hieunyit/webkit-testkit": patch
 ---
 
-Licensed under MIT (`license` field changed from `UNLICENSED`).
+`@hieunyit/webkit-core`, `@hieunyit/webkit-ui`, `@hieunyit/webkit-app`, `@hieunyit/webkit-testkit`: Licensed under MIT (`license` field changed from `UNLICENSED`).
