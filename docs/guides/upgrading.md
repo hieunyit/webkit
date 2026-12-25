@@ -244,6 +244,7 @@ Các thay đổi này không nằm trong `### Breaking` nhưng có thể ảnh h
 | `Build` dừng khi app có component audit lõi mà `Deps.Audit` bị bọc bởi lớp không chuyển tiếp đủ method. | Wrapper audit phải chuyển tiếp `RecordOutcome` và `RecordDenied`. |
 | Đang bảo trì thì super admin vẫn đăng nhập được; có thêm lệnh `webkit maintenance on\|off\|status` ([runbook](../runbook.md)). | Không cần. |
 | `human_tx`, `machine_tx`, `CoreStats` là Experimental. | Không dựa vào chúng ổn định qua các bản MINOR ([public-api.md](public-api.md)). |
+| Hash audit tính số trong `changes` theo dạng PostgreSQL trả về từ `jsonb` ([DECISIONS](../DECISIONS.md)). Hàng cũ vẫn verify được. Trong lúc nâng cấp cuốn chiếu, kiểm chuỗi chạy trên pod bản cũ có thể báo `event_hash_mismatch` sai cho hàng mới có float từ 1e21 trở lên hoặc dưới 1e-6. Số trong `changes` mà một số mũ lớn làm nở quá 1024 chữ số bị từ chối khi ghi. | Chỉ chạy `GET /audit/verify` (hay job kiểm chuỗi) khi mọi pod đã lên bản mới. |
 | Test tích hợp từ chối xoá schema `core`, và `testkit` (`ResetModuleSchema`, `NewWithDB`) từ chối xoá schema module, trên database có tên không giống DB test. | Đổi tên DB test, hoặc đặt `WEBKIT_TEST_ALLOW_DROP=1`. Dùng `WEBKIT_TEST_DB`. |
 
 
