@@ -11,7 +11,9 @@ export default defineConfig({
   use: {
     baseURL: process.env.BASE ?? `http://localhost:${PORT}`,
     locale: 'vi-VN',
-    trace: 'off',
+    // A CI failure must be debuggable from web/test-results alone.
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
   },
   // Playwright tự dừng server khi xong (không cần pkill).
   webServer: process.env.BASE
