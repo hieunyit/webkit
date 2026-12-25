@@ -44,7 +44,8 @@ func TestS11_JobLeaseFollowsHandlerAndConfig(t *testing.T) {
 			if worked, err := s.ProcessOnce(ctx); err != nil || !worked {
 				t.Fatalf("worked=%v err=%v", worked, err)
 			}
-			if !ran || readErr != nil || leaseLeft != c.want {
+			// lease_until is on the database clock and started_at on the clock of the pod.
+			if !ran || readErr != nil || (leaseLeft-c.want).Abs() > time.Second {
 				t.Fatalf("ran %v, read err %v, lease %v, want %v", ran, readErr, leaseLeft, c.want)
 			}
 		})

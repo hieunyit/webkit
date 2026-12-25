@@ -189,6 +189,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Fixed
 
+- Jobs: the claim lease of a running job is now set and checked with the database clock, so clock differences between replicas no longer make one take over a job that another is still running.
 - `Idempotency-Key`: a failure to record how a request ended (complete or release of the key) is logged at Warn and counted in `webkit_best_effort_failures_total{op="idempotency.complete"|"idempotency.abort"}` instead of being dropped.
 - `Idempotency-Key`: a 412 or 428 (precondition) response is no longer stored, so a retry with the same key and the current `If-Match` runs instead of replaying the old error for 24 hours.
 - Redis job transport: a due job could start one redispatch window late (60 s, sometimes 120 s or more). A worker that received the job's stream entry while the row was briefly locked, or while its replica could not take the job (plugin at its worker cap), acknowledged the entry and the job stayed marked as published. A worker given a job id now waits for the short row lock, and a job it cannot take can be published again after one second. A job still runs at most once.

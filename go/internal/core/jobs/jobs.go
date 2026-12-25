@@ -379,9 +379,8 @@ func (s *Service) processOne(ctx context.Context, jobID *uuid.UUID) (bool, error
 	lease := s.leaseFor(rec.Name)
 	// Unique per claim: :retry starts again at attempt 1, possibly on this worker, while an old run is still finishing.
 	claim := s.WorkerID + "/" + uuid.NewString()
-	leaseUntil := now.Add(lease)
 	if err := store.New(tx).StartJob(ctx, store.StartJobParams{
-		ID: rec.ID, Attempt: rec.Attempt, Now: now, WorkerID: claim, LeaseUntil: leaseUntil,
+		ID: rec.ID, Attempt: rec.Attempt, Now: now, WorkerID: claim, LeaseSeconds: lease.Seconds(),
 	}); err != nil {
 		return false, err
 	}
@@ -709,7 +708,7 @@ func (s *Service) runHandler(ctx context.Context, h module.JobHandler, claim str
 				return
 			case <-t.C:
 				n, e := store.New(s.DB).ExtendJobLease(hbCtx, store.ExtendJobLeaseParams{
-					ID: id, WorkerID: claim, Attempt: int32(job.Attempt), LeaseUntil: s.now().Add(lease),
+					ID: id, WorkerID: claim, Attempt: int32(job.Attempt), LeaseSeconds: lease.Seconds(),
 				})
 				if e != nil && hbCtx.Err() == nil {
 					s.logger().Warn("job lease heartbeat failed", "job_id", id.String(), "err", e)
