@@ -386,7 +386,7 @@ Phụ thuộc và xung đột file: [DEPENDENCIES.md](DEPENDENCIES.md). Lịch: 
 - Mục tiêu: khoá DAG hiện tại (20 cạnh); cạnh mới là quyết định có chủ đích; gói public không import `internal/core/*` (trừ ngoại lệ
   đang tồn tại, có hạn).
 - Priority: P2 (12: P3; rẻ, chặn trôi dần ngay trước giai đoạn nhiều agent sửa song song) · Effort: S · Sprint đề xuất: S3
-- Thiết kế: std-only `go/parser` `ImportsOnly` (mẫu `go/webkit/p5_evil_test.go:225`). Chọn test thay `depguard` vì: thông báo lỗi tuỳ
+- Thiết kế: std-only `go/parser` `ImportsOnly` (mẫu `go/webkit/evil_plugin_test.go:225`). Chọn test thay `depguard` vì: thông báo lỗi tuỳ
   biến, cùng kiểu `apisurface`, không phụ thuộc phiên bản golangci; `depguard` là phương án thay thế rẻ tương đương.
 - File/khu vực sẽ sửa: `go/internal/apisurface/coreimports_test.go` (mới) với map `allowedCoreEdges` (20 cạnh ở mục 2) và
   `allowedPublicToCore = {"platform/batch": {"audit"}}` (đánh dấu TODO → ARC-11); quy tắc: `go/module/**` không import

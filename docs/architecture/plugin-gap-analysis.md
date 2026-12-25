@@ -52,7 +52,7 @@ Quyết định còn mở và việc còn tồn sau các PR của plan v2: `v2-o
 - `stats_audit_daily` và `stats_logins_daily` nhóm theo biểu thức `(occurred_at AT TIME ZONE 'UTC')::date` và không lộ `occurred_at`
   (`202612231203:12-25`); `core.audit_events` partition theo `occurred_at` (`202612010004_audit.sql:29`). Bộ lọc theo `day` của plugin không chuyển được
   thành điều kiện partition. Dataset lõi làm đúng (lọc thô `a.occurred_at >= .. AND < ..`: `platform/dataset/dataset.go:104`, `core_datasets.go:13-16`).
-- Không có consumer nào của 5 view stats trong repo ngoài test (`grep stats_` chỉ ra `r1_security_test.go:410`, `core_datasets_db_test.go`), nên có thể thay bằng dataset/hàm theo khoảng thời gian
+- Không có consumer nào của 5 view stats trong repo ngoài test (`grep stats_` chỉ ra `plugin_approval_security_test.go:410`, `core_datasets_db_test.go`), nên có thể thay bằng dataset/hàm theo khoảng thời gian
   hoặc loại bỏ (PR-16). Agent 02 đo, Agent 06 quyết định.
 - PR-09 (Agent 06): `core_api.stats_audit_range` / `stats_logins_range` (migration `202612271100`) lọc `occurred_at` thô trước khi
   nhóm, nên chỉ đọc partition của khoảng; hai view giữ nguyên cho giai đoạn chuyển đổi, kế hoạch deprecate ở
@@ -98,7 +98,7 @@ Quyết định còn mở và việc còn tồn sau các PR của plan v2: `v2-o
 
 ### G14. Nhóm "nghĩa vụ" của `plugin_may_read` hard-code, và chưa có test cho "thiếu `core.plugins`"/bootstrap [XÁC NHẬN]
 - `202612231005:63` (nhánh `p.id IS NULL` dùng toàn bộ `core_read` đã cấp, không thu hẹp) đúng theo thiết kế "lần đầu khởi động duyệt theo deploy", nhưng plan §9.2 đòi test riêng.
-  Test hiện có: `TestR_1_InactivePluginKeepsObligationsOnly` (`go/webkit/r1_security_test.go:405`), `TestR_1_EmptyApprovalWithholdsEverything`. Agent 04/12.
+  Test hiện có: `TestR_1_InactivePluginKeepsObligationsOnly` (`go/webkit/plugin_approval_security_test.go:405`), `TestR_1_EmptyApprovalWithholdsEverything`. Agent 04/12.
 
 ### G15. `stats_*` và `group_member_counts` không có consumer; thiết kế lại hay loại bỏ chưa được quyết [XÁC NHẬN không có consumer]
 - Xem G6. Giữ chúng tốn bảo trì (11 nơi liệt kê) mà không có lợi ích đo được. Agent 06 (PR-09, PR-16).

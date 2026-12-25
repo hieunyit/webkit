@@ -276,12 +276,12 @@ deps := k.Deps() // module.Deps with those fakes, a discarding logger, empty con
 - Unit/HTTP tests of the backend run the module like any module: `webkit.New(cfg).Use(<id>backend.Module())` with
   `testkit` and `contract.Middleware(t, "../api/<id>.openapi.yaml")` (plugins/inventory/backend/*_test.go).
 - Isolation tests register it as a plugin: `app.UsePlugin(<id>backend.New())` + `installCore` + `Start(ctx, true)`
-  provisions its role on the test database (go/webkit/p5_*_test.go: inventory on its own pool, CSV import, ownership
+  provisions its role on the test database (go/webkit/inventory_plugin_isolation_test.go and its plugin_* neighbours: inventory on its own pool, CSV import, ownership
   transfer, DSAR, disable/enable).
 - Anti-exploit suite (§1.9.7): `plugins/_evil` (test-only) tries SQL on `core.users`/`core.role_bindings`, role
   switching, forged audit/event/job/notification names, metadata/private/undeclared egress and redirects, core env
   through `Deps.Secrets`, undeclared and core-colliding registrations, a panic loop, a held pool, stuck and hanging
-  requests, and a throwing widget: `go/webkit/p5_evil_test.go`, the production-build and widget-crash web tests, and `webkit-plugin check` run on a copy of the fixture.
+  requests, and a throwing widget: `go/webkit/evil_plugin_test.go`, the production-build and widget-crash web tests, and `webkit-plugin check` run on a copy of the fixture.
 - Real e2e (`web/e2e/real/run.sh`, server built with `-tags e2e`): disable inventory in the Plugin UI (blocked first
   by `plugins/_e2edep`, which requires it), menu gone, `/api/v1/resources` 404 `plugin_disabled`, re-enable, data intact.
 

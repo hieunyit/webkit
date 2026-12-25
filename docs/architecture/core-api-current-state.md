@@ -223,7 +223,7 @@ Trạng thái ở phía Go (route, job, event, slot) dùng `plugingate`; audit n
 - `Deps.Datasets` yêu cầu actor trong ctx và quyền của actor (`go/internal/core/reporting/reporting.go:4-7`): không dùng được cho job nền không có actor.
 - Reporting: dataset lõi đã lọc thời gian trên cột thô, UTC, mặc định 30 ngày, tối đa 366 ngày, `[from, to)`
   (`reporting/core_datasets.go:13-16,95-114`; `go/platform/dataset/dataset.go:104`). View `stats_*` **không có consumer nào trong repo** ngoài test
-  (grep `stats_` ngoài migrations/docs: chỉ `r1_security_test.go:410`, `core_datasets_db_test.go`). [ĐÃ XÁC NHẬN]
+  (grep `stats_` ngoài migrations/docs: chỉ `plugin_approval_security_test.go:410`, `core_datasets_db_test.go`). [ĐÃ XÁC NHẬN]
 - Plugin dùng gì (xem `plugin-access-matrix.md` mục 3): chỉ `inventory` khai `core_read` thật (`plugins/inventory/plugin.yaml:53`).
 
 ## 8. Trường hợp thật sự cần `isolation: trusted`

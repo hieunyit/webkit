@@ -46,7 +46,7 @@ Ký hiệu: OK = cho phép, CHẶN = bị chặn, NV = nhóm "nghĩa vụ dữ l
 | users_directory (id,name,status,created_at) | view | `core_read: users_directory` | như trên | thấp (không email) | NV | không plugin nào trong repo |
 | groups_public (id,name,source) | view | `core_read: groups_public` | như trên | thấp | NV | không |
 | group_members_public (group_id,user_id) | view | `core_read: group_members_public` | như trên | tổ chức (ai thuộc nhóm nào) | NV | không |
-| group_member_counts (group_id,n) | view | `core_read: group_member_counts` | như trên | thấp | active-only | không (chỉ test `r1_security_test.go:410`) |
+| group_member_counts (group_id,n) | view | `core_read: group_member_counts` | như trên | thấp | active-only | không (chỉ test `plugin_approval_security_test.go:410`) |
 | stats_users_by_status | view | `core_read: stats_users_by_status` | như trên | thống kê toàn hệ thống, mọi scope | active-only | không (chỉ test) |
 | stats_logins_daily | view | `core_read: stats_logins_daily` | như trên | như trên | active-only | không |
 | stats_audit_daily | view | `core_read: stats_audit_daily` | như trên | như trên (đã bỏ cột scope: 231101) | active-only | không |
