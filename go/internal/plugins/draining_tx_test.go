@@ -339,3 +339,16 @@ func TestDrainBehindWaitsWhileRowsAreHeld(t *testing.T) {
 		}
 	})
 }
+
+// P4-02 review: drainBehindWait bounds the whole wait, also when the request itself starts the drain: that drain gets
+// what is left of the budget, not the 3 s of a drain loop pass.
+func TestDrainBehindBoundsItsOwnDrain(t *testing.T) {
+	m := New(Config{}, nil)
+	m.SetAuditDrain(func(ctx context.Context) (int, error) { <-ctx.Done(); return 0, ctx.Err() }) // a drain that waits
+	m.auditBehind.Store(machineDrainLag + 50)
+	start := time.Now()
+	m.drainBehind(t.Context())
+	if d := time.Since(start); d > drainBehindWait+500*time.Millisecond {
+		t.Fatalf("drainBehind waited %v, want about %v", d, drainBehindWait)
+	}
+}
