@@ -492,7 +492,8 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 			// Do not cache 5xx responses so transient server failures remain safely retryable. Nor 401/403/429 (P5):
 			// they are a decision about the caller at that moment, not the outcome of the operation. The client retries
 			// a 403 reauth_required with the same key right after re-authenticating; replaying the stored 403 would
-			// make every elevated write fail once.
+			// make every elevated write fail once. Nor 412/428: the request was refused because of its If-Match, which is
+			// not part of the fingerprint, so a retry with the current ETag must run.
 			finCtx, finCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 			defer finCancel()
 			completed = true
@@ -502,7 +503,8 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 			rec.header.Del(headerNotStored)
 			switch {
 			case status >= 500 || status == http.StatusUnauthorized || status == http.StatusForbidden ||
-				status == http.StatusTooManyRequests:
+				status == http.StatusTooManyRequests ||
+				status == http.StatusPreconditionFailed || status == http.StatusPreconditionRequired:
 				_ = abort(finCtx, caller, key)
 			case noStore && status >= 200 && status < 300:
 				// COR-12: a module.NoReplayStore route records only that the key completed and its status, never the
