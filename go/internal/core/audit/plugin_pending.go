@@ -25,14 +25,21 @@ import (
 // chained only when its entry MAC verifies, so a row a plugin queues with raw SQL (any actor, any content) is dropped
 // and reported (webkit_audit_plugin_forged_total, OnForged → plugin breaker).
 
-// pluginEntryMAC is HMAC-SHA256 over every field of a queued entry, with a key derived from the audit HMAC key.
+// pluginEntryMAC is HMAC-SHA256 over every field of a queued entry, with a key derived from the audit HMAC key. The
+// changes are covered in canonical form (CanonicalJSON: numbers as PostgreSQL gives them back from jsonb), so the MAC
+// the writer computes is the one the drain recomputes from the queued row.
 func pluginEntryMAC(key []byte, r store.AppendChainedEventParams, forward bool) ([]byte, error) {
-	if len(key) == 0 {
-		return nil, ErrNoHMACKey
-	}
 	canon, err := CanonicalJSON(json.RawMessage(r.Changes))
 	if err != nil {
 		return nil, err
+	}
+	return entryMAC(key, r, canon, forward)
+}
+
+// entryMAC is pluginEntryMAC over the given canonical changes (r.Changes is not used).
+func entryMAC(key []byte, r store.AppendChainedEventParams, canon []byte, forward bool) ([]byte, error) {
+	if len(key) == 0 {
+		return nil, ErrNoHMACKey
 	}
 	sub := hmac.New(sha256.New, key)
 	sub.Write([]byte("webkit-audit-plugin-entry-v1"))
@@ -107,8 +114,10 @@ const (
 // (+ audit_pii) under the chain head lock held by the core only, publish core.audit.recorded when the entry asked for
 // it, delete the queue row. It never blocks on one bad row (P7 re-review): an entry whose MAC does not verify, whose id
 // is already recorded, or whose append fails is moved to core.audit_plugin_quarantine with the reason, counted
-// (webkit_audit_plugin_quarantined_total) and reported (OnForged for a bad MAC). It returns the number of entries
-// chained; safe on several pods at once (rows are claimed with SKIP LOCKED).
+// (webkit_audit_plugin_quarantined_total) and reported (OnForged for a bad MAC). It goes on with the next batch while a
+// batch is full or a plugin filled its share of one, until the queue is empty or ctx ends (the callers bound it). The
+// metrics of a batch are counted once it has committed. It returns the number of entries chained; safe on several
+// pods at once (rows are claimed with SKIP LOCKED).
 func (s *Service) DrainPlugin(ctx context.Context) (int, error) {
 	if s.DB == nil {
 		return 0, nil
@@ -137,29 +146,59 @@ type pendingRow struct {
 	row     store.AppendChainedEventParams
 	forward bool
 	mac     []byte
+	inputs  [][]byte // canonical forms of the queued changes the entry MAC may cover (changesHashInputs)
 }
 
 // macOK verifies an entry MAC with the current key or one of the previous keys (WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS): pods
-// that disagree on the key during a rotation do not lose real audit entries.
+// that disagree on the key during a rotation do not lose real audit entries. An entry queued before the canonical
+// number form (or by a pod still running the previous release) carries a MAC over the writer's own text, which the
+// exact legacy form rebuilds for floats (changesHashInputs).
 func (s *Service) macOK(p pendingRow) (bool, error) {
 	for _, k := range append([][]byte{s.hmacKey()}, s.PrevHMACKeys...) {
 		if len(k) == 0 {
 			continue
 		}
-		want, err := pluginEntryMAC(k, p.row, p.forward)
-		if err != nil {
-			return false, err
-		}
-		if hmac.Equal(want, p.mac) {
-			return true, nil
+		for _, canon := range p.inputs {
+			want, err := entryMAC(k, p.row, canon, p.forward)
+			if err != nil {
+				return false, err
+			}
+			if hmac.Equal(want, p.mac) {
+				return true, nil
+			}
 		}
 	}
 	return false, nil
 }
 
+// drainCounts are the metric increments of one drain transaction, applied once it has committed: a drain that rolls
+// back leaves its rows queued, and the next pass counts them.
+type drainCounts struct {
+	chained     []string    // result of each chained entry (webkit_audit_events_total)
+	quarantined [][2]string // plugin, reason
+	forged      []string    // plugin
+	duplicates  []string    // plugin
+}
+
+func (c *drainCounts) apply() {
+	for _, r := range c.chained {
+		metrics.AuditEvents.WithLabelValues(r).Inc()
+	}
+	for _, q := range c.quarantined {
+		metrics.AuditPluginQuarantined.WithLabelValues(q[0], q[1]).Inc()
+	}
+	for _, p := range c.forged {
+		metrics.AuditPluginForged.WithLabelValues(p).Inc()
+	}
+	for _, p := range c.duplicates {
+		metrics.AuditPluginDuplicates.WithLabelValues(p).Inc()
+	}
+}
+
 func (s *Service) drainOnce(ctx context.Context) (chained int, more bool, err error) {
-	var forged []string
+	var cnt drainCounts
 	err = pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		cnt, chained, more = drainCounts{}, 0, false
 		rows, err := tx.Query(ctx, `SELECT id, plugin_id, occurred_at, actor_type, actor_id, session_id_hash, action, target_type,
 			target_id, scope_module, scope_kind, scope_id, result, changes, reason, batch_id, request_id, pii_digest, ip,
 			user_agent, actor_name, actor_email, forward, entry_mac
@@ -182,18 +221,28 @@ func (s *Service) drainOnce(ctx context.Context) (chained int, more bool, err er
 				rows.Close()
 				return err
 			}
-			canon, err := CanonicalJSON(json.RawMessage(changes))
-			if err != nil {
-				canon = changes // unparsable: the MAC check fails and the row is quarantined
+			// The event is hashed over the canonical form; an unreadable one fails the MAC check and is quarantined.
+			if inputs, ok := changesHashInputs(changes); ok {
+				p.inputs, r.Changes = inputs, inputs[0]
+			} else {
+				r.Changes = changes
 			}
-			r.Changes, r.OccurredAt = canon, r.OccurredAt.UTC()
+			r.OccurredAt = r.OccurredAt.UTC()
 			pend = append(pend, p)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
 			return err
 		}
+		// Another batch may be waiting when this one is full, or when a plugin filled its share of it: its next rows
+		// were left out by the per-plugin bound, not because the queue is empty.
 		more = len(pend) == DrainPluginBatch
+		perPlugin := map[string]int{}
+		for _, p := range pend {
+			if perPlugin[p.row.Module]++; perPlugin[p.row.Module] == DrainPluginPerPlugin {
+				more = true
+			}
+		}
 		if len(pend) == 0 {
 			return nil
 		}
@@ -202,7 +251,7 @@ func (s *Service) drainOnce(ctx context.Context) (chained int, more bool, err er
 				FROM core.audit_plugin_pending q WHERE q.id = $1`, p.row.ID, reason); err != nil {
 				return err
 			}
-			metrics.AuditPluginQuarantined.WithLabelValues(p.row.Module, reason).Inc()
+			cnt.quarantined = append(cnt.quarantined, [2]string{p.row.Module, reason})
 			return nil
 		}
 		// Already recorded ids (replay that slipped in before the append-time check, double submit).
@@ -234,13 +283,12 @@ func (s *Service) drainOnce(ctx context.Context) (chained int, more bool, err er
 			case err != nil:
 				return err
 			case !good:
-				forged = append(forged, p.row.Module)
-				metrics.AuditPluginForged.WithLabelValues(p.row.Module).Inc()
+				cnt.forged = append(cnt.forged, p.row.Module)
 				if err := quarantine(p, QuarantineMAC); err != nil {
 					return err
 				}
 			case dup[p.row.ID]:
-				metrics.AuditPluginDuplicates.WithLabelValues(p.row.Module).Inc()
+				cnt.duplicates = append(cnt.duplicates, p.row.Module)
 				if err := quarantine(p, QuarantineDuplicate); err != nil {
 					return err
 				}
@@ -294,12 +342,15 @@ func (s *Service) drainOnce(ctx context.Context) (chained int, more bool, err er
 						}
 						continue
 					}
-					chained++
+					cnt.chained = append(cnt.chained, p.row.Result)
 				}
 			} else {
-				chained = len(ok)
+				for _, p := range ok {
+					cnt.chained = append(cnt.chained, p.row.Result)
+				}
 			}
 		}
+		chained = len(cnt.chained)
 		if _, err := tx.Exec(ctx, `DELETE FROM core.audit_plugin_pending WHERE id = ANY($1)`, ids); err != nil {
 			return err
 		}
@@ -308,7 +359,8 @@ func (s *Service) drainOnce(ctx context.Context) (chained int, more bool, err er
 	if err != nil {
 		return 0, false, fmt.Errorf("audit: chain plugin entries: %w", err)
 	}
-	for _, p := range forged {
+	cnt.apply()
+	for _, p := range cnt.forged {
 		if s.OnForged != nil {
 			s.OnForged(p)
 		}

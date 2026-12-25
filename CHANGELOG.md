@@ -193,6 +193,10 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Fixed
 
+- Audit chain verification: an unchanged event no longer verifies as tampered (`event_hash_mismatch`) when its changes hold an integer above 2^53, a `json.Number` such as `"1.10"` or `"1e3"`, or a `json.RawMessage` number. A plugin audit entry holding a float of 1e21 or more, or below 1e-6, is no longer quarantined as forged (`webkit_audit_plugin_forged_total`, breaker). The writer, the plugin drain and `VerifyChain` now hash every number in the form PostgreSQL gives back from `jsonb`. Events and queued entries written before this change keep verifying (see `docs/DECISIONS.md`).
+- `webkit_audit_events_total` counts a plugin audit entry once, after the drain that chains it commits (it was counted when queued and again when chained). The quarantine, forged and duplicate counters of the drain are counted after its commit, so a drain that rolls back and runs again does not count its rows twice.
+- Plugin audit read-your-writes: the drain after a plugin request no longer stops after 200 entries when one plugin has more queued; it goes on, within its time bound, while a plugin fills its share of a batch.
+
 - Plugin audit backpressure: a runner request that finds the drain loop more than 200 entries behind now waits for the drain pass in flight on its pod, and retries for up to one second while another pod's drain holds the oldest entries. Before, its own drain skipped the rows that drain held and returned at once, so the request was not slowed down.
 - Plugin audit read-your-writes: the audit entries of an isolated plugin's batch (`platform/batch`, e.g. `resources:batchUpdate`), and entries a plugin writes on a savepoint of the host transaction, are again chained into `core.audit_events` before the response, instead of up to a second later by the drain loop.
 - Plugin audit backpressure: the host's estimate of the plugin audit backlog now counts queued entries instead of transactions, so runner requests that write two or more audit entries per transaction wait for a drain once 200 entries are behind, as documented.
