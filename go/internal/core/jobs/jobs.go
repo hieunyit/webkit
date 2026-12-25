@@ -351,10 +351,6 @@ func (s *Service) ProcessJob(ctx context.Context, id uuid.UUID) (bool, error) {
 
 func (s *Service) processOne(ctx context.Context, jobID *uuid.UUID) (bool, error) {
 	now := s.now()
-	lease := s.LeaseDuration
-	if lease <= 0 {
-		lease = 5 * time.Minute
-	}
 	s.reclaimLeasesThrottled(ctx, now)
 
 	tx, err := s.DB.Begin(ctx)
@@ -380,6 +376,7 @@ func (s *Service) processOne(ctx context.Context, jobID *uuid.UUID) (bool, error
 		return false, err
 	}
 	rec.Attempt++
+	lease := s.leaseFor(rec.Name)
 	// Unique per claim: :retry starts again at attempt 1, possibly on this worker, while an old run is still finishing.
 	claim := s.WorkerID + "/" + uuid.NewString()
 	leaseUntil := now.Add(lease)
@@ -453,6 +450,25 @@ func (s *Service) processOne(ctx context.Context, jobID *uuid.UUID) (bool, error
 		s.notifyFinished(bookCtx, rec.ID, rec.Name, rec.CreatedBy, false, detail)
 	}
 	return true, err
+}
+
+const (
+	defaultJobLease = 5 * time.Minute
+	minJobLease     = 5 * time.Second
+)
+
+// leaseFor is the claim lease of a run of job name: the handler's Lease, else jobs.lease_duration, at least minJobLease.
+func (s *Service) leaseFor(name string) time.Duration {
+	s.mu.RLock()
+	lease := s.handlers[name].Lease
+	s.mu.RUnlock()
+	if lease <= 0 {
+		lease = s.LeaseDuration
+	}
+	if lease <= 0 {
+		lease = defaultJobLease
+	}
+	return max(lease, minJobLease)
 }
 
 // leaseExpiredDetail is stored on, and notified for, a job whose last attempt ended with its worker gone.
@@ -1168,7 +1184,7 @@ func New() *Module {
 	return &Module{svc: &Service{
 		WorkerID:      "worker-" + uuid.NewString()[:8],
 		PollInterval:  500 * time.Millisecond,
-		LeaseDuration: 5 * time.Minute,
+		LeaseDuration: defaultJobLease,
 		BaseBackoff:   2 * time.Second,
 		MaxBackoff:    10 * time.Minute,
 		handlers:      map[string]module.JobHandler{},
@@ -1285,6 +1301,7 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 	if root := config.RootOf(d.Config); root != nil { // root key jobs.concurrency (not modules.jobs.*)
 		m.svc.Concurrency = root.Int("jobs.concurrency", 4)
 		m.svc.HandlerTimeout = root.Duration("jobs.handler_timeout", 0)
+		m.svc.LeaseDuration = root.Duration("jobs.lease_duration", defaultJobLease)
 		m.svc.EventConcurrency = root.Int("events.concurrency", 1)
 		m.svc.ListenURL = root.DB.ListenURL
 		m.svc.RedisRedispatchAfter = root.Duration("jobs.redis_redispatch_after", defaultRedisRedispatchAfter)

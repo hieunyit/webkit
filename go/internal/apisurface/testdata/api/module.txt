@@ -254,6 +254,7 @@ field Job.ID github.com/google/uuid.UUID
 field Job.Name string
 field Job.Payload encoding/json.RawMessage
 field JobHandler.Handle func(context.Context, Job) error
+field JobHandler.Lease time.Duration
 field JobHandler.Name string
 field JobHandler.Obligation bool
 field JobHandler.Schedule string
