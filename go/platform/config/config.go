@@ -55,9 +55,6 @@ type Config struct {
 		ReadTimeout       time.Duration
 		WriteTimeout      time.Duration
 		ReadHeaderTimeout time.Duration
-		// Deprecated: http.max_body_bytes has no effect (the JSON body limit is fixed at 1 MiB); setting it is a
-		// configuration warning, a start error under config.strict. The field will be removed in a later major release.
-		MaxBodyBytes int64
 	}
 	// `serve` requires the URL (docs/adr/ADR-redis.md); the other commands run without it.
 	Redis struct {
@@ -122,12 +119,7 @@ type Config struct {
 		APIPerMinute  int
 	}
 	Observability ObservabilityConfig
-	Seed          struct {
-		// Deprecated: seed.roles has no effect (roles are not seeded from the configuration); setting it is a
-		// configuration warning, a start error under config.strict. The field will be removed in a later major release.
-		Roles string
-	}
-	SSO struct {
+	SSO           struct {
 		Mode            string // off | optional | enforced
 		Providers       []SSOProviderConfig
 		Provisioning    string // invite_only | jit
@@ -271,7 +263,6 @@ func (c *Config) populate() {
 	c.HTTP.ReadTimeout = c.Duration("http.read_timeout", 30*time.Second)
 	c.HTTP.WriteTimeout = c.Duration("http.write_timeout", 30*time.Second)
 	c.HTTP.ReadHeaderTimeout = c.Duration("http.read_header_timeout", 10*time.Second)
-	c.HTTP.MaxBodyBytes = int64(c.Int("http.max_body_bytes", 1<<20))
 
 	c.Server.TrustedProxies = c.List("server.trusted_proxies", nil)
 	c.Server.TrustedProxyPrefixes = nil
@@ -337,8 +328,6 @@ func (c *Config) populate() {
 	}
 	c.Observability.LogLevel = c.String("observability.log_level", "info")
 	c.Observability.Pprof = c.Bool("observability.pprof", false)
-
-	c.Seed.Roles = c.String("seed.roles", "")
 
 	c.SSO.Mode = c.String("sso.mode", "off")
 	c.SSO.Provisioning = c.String("sso.provisioning", "invite_only")

@@ -19,7 +19,7 @@ field Config.Brand struct{Logo string; Primary string}
 field Config.DB struct{URL string; PrivacyURL string; MigrateURL string; MaxConns int; StatementTimeout time.Duration; MinConns int; MaxConnLifetime time.Duration; MaxConnIdleTime time.Duration; HealthCheckPeriod time.Duration; ListenURL string; QueryExecMode string; ExpectedReplicas int; ReservedConns int; AllowOvercommit bool}
 field Config.DefaultLocale string
 field Config.Features map[string]bool
-field Config.HTTP struct{Addr string; ReadTimeout time.Duration; WriteTimeout time.Duration; ReadHeaderTimeout time.Duration; MaxBodyBytes int64}
+field Config.HTTP struct{Addr string; ReadTimeout time.Duration; WriteTimeout time.Duration; ReadHeaderTimeout time.Duration}
 field Config.Keys struct{PageToken string; TOTP string; CSRF string; SSOCookie string; JobSeal string; AuditHMAC string}
 field Config.Limits struct{ImportMaxMB int; ImportMaxRows int; PageSizeMax int; APIPerMinute int}
 field Config.Locales []string
@@ -32,7 +32,6 @@ field Config.Privacy struct{Notice bool}
 field Config.Redis struct{URL string; Prefix string; PrincipalCache bool}
 field Config.SMTP struct{URL string; From string}
 field Config.SSO struct{Mode string; Providers []SSOProviderConfig; Provisioning string; AllowedDomains []string; MFASource string; BreakGlassUsers []string; RPLogout bool}
-field Config.Seed struct{Roles string}
 field Config.Server struct{TrustedProxies []string; TrustedProxyPrefixes []net/netip.Prefix}
 field Config.Strict bool
 field Config.TLS struct{CertFile string; KeyFile string}
