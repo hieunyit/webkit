@@ -783,10 +783,10 @@ Chi tiết: plugin-contract.md mục R.
 - **Quyết định owner:** xoá hai field (thay đổi không additive của `platform/config`, nhãn `api-break-approved`) trước tag `v1.0.0`, để bản 1.x không phải giữ chúng.
 - Key `http.max_body_bytes`, `seed.roles` không có tác dụng và vẫn nằm trong danh sách key chết: còn đặt thì vẫn bị báo (lỗi khởi động dưới `config.strict` mặc định). Trong repo không còn chỗ đọc hai field này.
 
-## 2026-12-25 (ARC4-01, owner): gỡ RotateKeys* và NewCodec khỏi API public
-- **Quyết định owner (api-break-approved):** xoá `webkit.RotateKeys`, `webkit.RotateKeysInput` và `pagination.NewCodec` trước tag `v1.0.0`.
+## 2026-12-25 (ARC4-01, owner): gỡ RotateKeys*, NewCodec và các kiểu đi kèm khỏi API public
+- **Quyết định owner (api-break-approved):** xoá `webkit.RotateKeys`, `webkit.RotateKeysInput`, `webkit.RotateReport`, `pagination.NewCodec`, `pagination.Codec` và `pagination.Cursor` trước tag `v1.0.0`.
 - **Lý do:** chữ ký đòi `*auth.Keyring` và `*keys.Keyring` trong `go/internal`. Downstream không tạo được các giá trị này, còn bản 1.x sẽ phải giữ ba khai báo và đóng băng chữ ký hai kiểu nội bộ.
 - **Thay thế:** xoay khoá qua lệnh `rotate-keys` của app (hàm trở thành không export trong `go/webkit`). Page token dùng `Deps.Pages` hoặc `pagination.NewKeysetCodec`, cả hai chỉ nhận kiểu public; không thêm API mới.
-- **Giữ lại:** `webkit.RotateReport`, `pagination.Codec` và `pagination.Cursor` nằm ngoài quyết định này (chữ ký không dùng kiểu nội bộ), dù không còn đường public nào tạo ra báo cáo hay codec dùng được.
+- **Kiểu đi kèm:** `RotateReport`, `Codec` và `Cursor` không dùng kiểu nội bộ, nhưng sau khi gỡ các hàm trên thì không còn đường public nào trả về báo cáo hay tạo codec dùng được (zero value của `Codec` panic). Giữ lại là phải mang chúng suốt 1.x.
 - **Kiểm:** `go/internal/apisurface/internaltypes_test.go` từ chối kiểu `internal` mới trong chữ ký public.
 

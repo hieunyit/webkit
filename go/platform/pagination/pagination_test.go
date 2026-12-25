@@ -9,7 +9,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/platform/keys"
 )
 
-func newCodec(ring *keys.Keyring) *Codec { return &Codec{ring: ring} }
+func newCodec(ring *keys.Keyring) *signedCodec { return &signedCodec{ring: ring} }
 
 func TestPLT02_ParseRequestClamping(t *testing.T) {
 	r := httptest.NewRequest("GET", "/api/v1/items", nil)
@@ -41,7 +41,7 @@ func TestPLT02_TokenSignVerifyAndOPS06Rotation(t *testing.T) {
 		t.Fatal(err)
 	}
 	codecV1 := newCodec(ringV1)
-	tokV1, err := codecV1.Encode(Cursor{Keys: []any{"2026-12-10T00:00:00Z"}, ID: "0193b5c2-0000-7000-8000-000000000001", FilterHash: "abc123"})
+	tokV1, err := codecV1.Encode(signedCursor{Keys: []any{"2026-12-10T00:00:00Z"}, ID: "0193b5c2-0000-7000-8000-000000000001", FilterHash: "abc123"})
 	if err != nil {
 		t.Fatal(err)
 	}

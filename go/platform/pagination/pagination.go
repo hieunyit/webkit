@@ -112,22 +112,20 @@ func ParseRequest(r *http.Request, maxSize int) (Request, error) {
 	return req, nil
 }
 
-// Cursor holds the signed state inside an opaque page_token: sort key values, tie-breaker id, and filter checksum.
-type Cursor struct {
+// signedCursor holds the signed state inside an opaque page_token: sort key values, tie-breaker id, and filter checksum.
+type signedCursor struct {
 	Keys       []any  `json:"k,omitempty"`
 	ID         string `json:"id"`
 	FilterHash string `json:"f,omitempty"`
 }
 
-// Codec signs and verifies opaque page tokens using a versioned HMAC keyring (OPS-06). It has no public
-// constructor and its zero value is not usable: modules sign page tokens with Deps.Pages, other code with
-// NewKeysetCodec.
-type Codec struct {
+// signedCodec signs and verifies opaque page tokens using a versioned HMAC keyring (OPS-06).
+type signedCodec struct {
 	ring *keys.Keyring
 }
 
 // Encode serializes and signs c as "<ver>.<b64payload>.<b64sig>".
-func (c *Codec) Encode(cur Cursor) (string, error) {
+func (c *signedCodec) Encode(cur signedCursor) (string, error) {
 	payload, err := json.Marshal(cur)
 	if err != nil {
 		return "", err
@@ -142,8 +140,8 @@ func (c *Codec) Encode(cur Cursor) (string, error) {
 }
 
 // Decode verifies token signature and filter checksum; tampering or filter mismatch returns 400 invalid_request.
-func (c *Codec) Decode(token string, expectedFilterHash string) (Cursor, error) {
-	var cur Cursor
+func (c *signedCodec) Decode(token string, expectedFilterHash string) (signedCursor, error) {
+	var cur signedCursor
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
 		return cur, apierr.InvalidRequest("Invalid page_token")

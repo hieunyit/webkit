@@ -18,18 +18,18 @@ import (
 	"github.com/hieunyit/webkit/go/internal/platform/keys"
 )
 
-// RotateReport counts the rows of a `rotate-keys` run per key (label "<what>:v<version>"): Found = rows seen under that key, Rotated = rows
+// rotateReport counts the rows of a `rotate-keys` run per key (label "<what>:v<version>"): Found = rows seen under that key, Rotated = rows
 // re-encrypted under the current key (0 on --dry-run), Failed = rows no key in the keyring could open.
-type RotateReport struct {
+type rotateReport struct {
 	Found, Rotated, Failed map[string]int
 }
 
-func newRotateReport() *RotateReport {
-	return &RotateReport{Found: map[string]int{}, Rotated: map[string]int{}, Failed: map[string]int{}}
+func newRotateReport() *rotateReport {
+	return &rotateReport{Found: map[string]int{}, Rotated: map[string]int{}, Failed: map[string]int{}}
 }
 
 // FailedTotal is the number of rows no key in the keyring could open, across every label.
-func (r *RotateReport) FailedTotal() int {
+func (r *rotateReport) FailedTotal() int {
 	n := 0
 	for _, v := range r.Failed {
 		n += v
@@ -39,9 +39,9 @@ func (r *RotateReport) FailedTotal() int {
 
 // HasFailures reports whether any row could not be decrypted: removing an old key from the keyring would then lose
 // that data, so the CLI exits non-zero (CORE-08).
-func (r *RotateReport) HasFailures() bool { return r.FailedTotal() > 0 }
+func (r *rotateReport) HasFailures() bool { return r.FailedTotal() > 0 }
 
-func (r *RotateReport) Print(w io.Writer, dry bool) {
+func (r *rotateReport) Print(w io.Writer, dry bool) {
 	labels := map[string]bool{}
 	for _, m := range []map[string]int{r.Found, r.Rotated, r.Failed} {
 		for k := range m {
@@ -76,7 +76,7 @@ type rotateKeysInput struct {
 // (core.mfa_factors.secret_enc) and sealed job payloads (core.jobs.payload.sealed). It is idempotent (rows already under
 // the current key are only counted), safe to run beside a live app (every update is conditional on the old value, and
 // the old key stays in the keyring until the operator removes it afterwards), and read-only with DryRun.
-func rotateKeys(ctx context.Context, pool *pgxpool.Pool, in rotateKeysInput) (*RotateReport, error) {
+func rotateKeys(ctx context.Context, pool *pgxpool.Pool, in rotateKeysInput) (*rotateReport, error) {
 	if in.Batch <= 0 {
 		in.Batch = 500
 	}
@@ -94,7 +94,7 @@ func rotateKeys(ctx context.Context, pool *pgxpool.Pool, in rotateKeysInput) (*R
 	return rep, nil
 }
 
-func rotateTOTP(ctx context.Context, pool *pgxpool.Pool, in rotateKeysInput, rep *RotateReport) error {
+func rotateTOTP(ctx context.Context, pool *pgxpool.Pool, in rotateKeysInput, rep *rotateReport) error {
 	last := uuid.Nil
 	for {
 		rows, err := pool.Query(ctx, `SELECT id, secret_enc, key_version FROM core.mfa_factors
@@ -152,7 +152,7 @@ func rotateTOTP(ctx context.Context, pool *pgxpool.Pool, in rotateKeysInput, rep
 	}
 }
 
-func rotateJobs(ctx context.Context, pool *pgxpool.Pool, in rotateKeysInput, rep *RotateReport) error {
+func rotateJobs(ctx context.Context, pool *pgxpool.Pool, in rotateKeysInput, rep *rotateReport) error {
 	last := uuid.Nil
 	for {
 		rows, err := pool.Query(ctx, `SELECT id, payload->>'sealed' FROM core.jobs
@@ -217,7 +217,7 @@ func rotateJobs(ctx context.Context, pool *pgxpool.Pool, in rotateKeysInput, rep
 
 // rotateExitErr turns undecryptable rows into the command's error (CORE-08), so runbooks that gate key removal on
 // the exit status stop; allowFailures keeps the old exit-0 behaviour. The report is printed before this is called.
-func rotateExitErr(rep *RotateReport, allowFailures bool) error {
+func rotateExitErr(rep *rotateReport, allowFailures bool) error {
 	if rep == nil || allowFailures || !rep.HasFailures() {
 		return nil
 	}
