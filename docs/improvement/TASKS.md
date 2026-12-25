@@ -286,7 +286,7 @@ Phụ thuộc và xung đột file: [DEPENDENCIES.md](DEPENDENCIES.md). Lịch: 
   - Test: app với decorator `Audit` chỉ cài `InTx` + có core audit → `Build` trả lỗi nêu tên method thiếu.
   - Test: app không có audit component → Build thành công, có đúng 1 log Warn.
   - Toàn bộ test hiện có về `authz.permission_denied`, `human_tx` denied, login failure audit vẫn xanh.
-- Kế hoạch kiểm thử: unit `go/internal/platform/auditport/auditport_test.go`; `go/webkit/build_audit_test.go` (mới, không DB nếu Build không cần DB — nếu cần thì `WEBKIT_TEST_DB`); integration hiện có `go/webkit/serve_test.go`, `go/internal/core/auth/human_tx_review_test.go`, `pluginiso/authorized_tx_test.go` (WEBKIT_TEST_DB) trong `test-go`.
+- Kế hoạch kiểm thử: unit `go/internal/platform/auditport/auditport_test.go`; `go/webkit/build_audit_test.go` (mới, không DB nếu Build không cần DB — nếu cần thì `WEBKIT_TEST_DB`); integration hiện có `go/webkit/serve_test.go`, `go/internal/core/auth/human_tx_proofs_test.go`, `pluginiso/authorized_tx_test.go` (WEBKIT_TEST_DB) trong `test-go`.
 - Rollback: revert PR (không dữ liệu). Nếu kiểm lúc Build gây lỗi khởi động ở một deployment → hạ xuống Warn bằng forward-fix nhỏ.
 - Rủi ro & giảm thiểu: Build fail-closed làm app downstream tự bọc Audit không khởi động được → hiện chưa có downstream (chưa tag); ghi CHANGELOG.
 
@@ -468,7 +468,7 @@ Phụ thuộc và xung đột file: [DEPENDENCIES.md](DEPENDENCIES.md). Lịch: 
   - AnonymizeProvider của module và plugin có đăng ký được gọi cho mọi user; lỗi plugin làm lệnh thoát khác 0 và in rõ plugin nào; lỗi core rollback toàn bộ (giữ hành vi B2.3).
   - Chạy lần 2 idempotent (không lỗi).
   - Không còn thông tin đăng nhập nào dùng được để đăng nhập vào bản copy bằng mật khẩu/MFA/token gốc.
-- Kế hoạch kiểm thử: integration (WEBKIT_TEST_DB) `go/internal/core/privacy/anonymize_copy_full_test.go` seed mọi bảng liệt kê rồi kiểm; mở rộng `l1_test.go` (provider được gọi), `b2_test.go` (rollback); unit cho thứ tự tx. Chạy CI jobs go-test/integration. Cần WEBKIT_TEST_DB: tất cả test mới ở đây.
+- Kế hoạch kiểm thử: integration (WEBKIT_TEST_DB) `go/internal/core/privacy/anonymize_copy_full_test.go` seed mọi bảng liệt kê rồi kiểm; mở rộng `personal_data_providers_test.go` (provider được gọi), `notice_gate_scrub_test.go` (rollback); unit cho thứ tự tx. Chạy CI jobs go-test/integration. Cần WEBKIT_TEST_DB: tất cả test mới ở đây.
 - Rollback: revert PR (lệnh CLI offline, không ảnh hưởng runtime). Nếu lệnh đã chạy trên copy: copy chỉ dùng cho staging, xoá và tạo lại từ dump; không có rollback dữ liệu (cố ý, trong tx một lần).
 - Rủi ro & giảm thiểu: (1) bỏ sót bảng mới trong tương lai -> COR-02. (2) xoá nhầm trên production: giữ guard hiện có của cliAnonymize (đọc `cli.go:160-175`, kiểm `deploy_env`), thêm test từ chối khi `deploy_env=production` nếu chưa có. (3) FK ON DELETE ảnh hưởng bảng khác: test với seed đầy đủ.
 
@@ -1247,7 +1247,7 @@ Quy ước đo (áp dụng cho mọi task có ngưỡng, xem PRF-07): ngưỡng 
 - Nguồn: N-14, TEST-03 (giai đoạn cưỡng chế)
 - Mục tiêu: mọi test DB đi qua `testdb.URL`; CI chạy với `WEBKIT_TEST_REQUIRE_DB=1` (skip thành fatal).
 - Priority: P2 · Effort: M (cơ học) · Sprint đề xuất: **S3-S4**, làm dần theo từng package
-- File/khu vực sẽ sửa: các file có `os.Getenv("WEBKIT_TEST_DB")` (57 chỗ, danh sách bằng `grep -rln 'Getenv("WEBKIT_TEST_DB'`), ví dụ `go/internal/core/rbac/rbac_test.go:177`, `rbac/matrix_test.go:23`, `dataio/dataio_test.go:35`, `auth/human_tx_review_test.go:88`.
+- File/khu vực sẽ sửa: các file có `os.Getenv("WEBKIT_TEST_DB")` (57 chỗ, danh sách bằng `grep -rln 'Getenv("WEBKIT_TEST_DB'`), ví dụ `go/internal/core/rbac/rbac_test.go:177`, `rbac/matrix_test.go:23`, `dataio/dataio_test.go:35`, `auth/human_tx_proofs_test.go:88`.
 - Phụ thuộc: TST-02, TST-03. **Không song song với** Core team: cùng file test. Quy tắc: chỉ đổi file khi Core team không có PR mở cùng package; thực hiện theo từng package, PR nhỏ (≤ 5 file), `gofmt`/codemod `sed` kiểm tay.
 - Breaking change: No · Public API ảnh hưởng: none · Migration DB: none
 - Acceptance criteria: `grep -rn 'Getenv("WEBKIT_TEST_DB' go plugins --include=*_test.go` chỉ còn trong `go/internal/testdb`; CI `test-go` đặt `WEBKIT_TEST_REQUIRE_DB=1` và xanh; số skip thiếu env = 0.
@@ -1327,7 +1327,7 @@ Quy ước đo (áp dụng cho mọi task có ngưỡng, xem PRF-07): ngưỡng 
 #### TST-12 Giảm sleep mù và đo flake (test Go)
 - Nguồn: TEST-06 · LIKELY
 - Priority: P3 (P2 nếu số đo cho thấy flake) · Effort: S-M · Sprint đề xuất: S5-S6
-- File/khu vực sẽ sửa: `go/internal/core/jobs/panic_heartbeat_test.go:90`, `go/internal/platform/pluginiso/q2_guards_test.go:106`, `pluginiso/p7b_test.go:195`, `core/jobs/worker_fencing_shutdown_test.go:352`, `core/auth/t1_external7_test.go:437-440` (vòng poll không deadline), `go/platform/rediskit/rediskit_test.go:125`.
+- File/khu vực sẽ sửa: `go/internal/core/jobs/panic_heartbeat_test.go:90`, `go/internal/platform/pluginiso/q2_guards_test.go:106`, `pluginiso/p7b_test.go:195`, `core/jobs/worker_fencing_shutdown_test.go:352`, `core/auth/login_races_test.go:437-440` (vòng poll không deadline), `go/platform/rediskit/rediskit_test.go:125`.
 - Bước 1 (đo trước khi sửa): lane nightly `go test -race -count=20` các package auth/jobs/pluginiso với DB thật, ghi tỉ lệ fail; thống kê pass-on-rerun hàng tuần từ `gh run list` (TEST-09).
 - Phụ thuộc: TST-02 (DB isolation) và chia sẻ file với Core team (auth, jobs). **Không song song với** Core PR cùng file.
 - Breaking change: No · Public API ảnh hưởng: none
