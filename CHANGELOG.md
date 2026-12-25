@@ -194,6 +194,10 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Fixed
 
+- Audit chain verification: an unchanged event no longer verifies as tampered (`event_hash_mismatch`) when its changes hold an integer above 2^53, a `json.Number` such as `"1.10"` or `"1e3"`, or a `json.RawMessage` number. A plugin audit entry holding a float of 1e21 or more, or below 1e-6, is no longer quarantined as forged (`webkit_audit_plugin_forged_total`, breaker). The writer, the plugin drain and `VerifyChain` now hash every number in the form PostgreSQL gives back from `jsonb`. Events and queued entries written before this change keep verifying (see `docs/DECISIONS.md`); run chain verification only once every pod runs this release. A number whose exponent would expand it by more than 1024 digits (or 1 MiB per entry) is refused when written.
+- `webkit_audit_events_total` counts a plugin audit entry once, after the drain that chains it commits (it was counted when queued and again when chained). The quarantine, forged and duplicate counters of the drain are counted after its commit, so a drain that rolls back and runs again does not count its rows twice.
+- Plugin audit read-your-writes: the drain after a plugin request no longer stops after 200 entries when one plugin has more queued; it goes on, within its time bound, while a plugin fills its share of a batch.
+
 - Idempotency: a `415 Unsupported Media Type` refusal is no longer stored, so a retry with the same `Idempotency-Key` and the corrected `Content-Type` runs. `MemoryStore` can no longer overwrite the record of a request that took over an expired key.
 - Pagination: list `page_token`s are bound to their collection and filters (search, saved filters, per-user and per-account lists, and other lists that shared a signing namespace); a token used with another query or list is `400 invalid_request`. Tokens issued before the upgrade for these lists are rejected once: restart from the first page.
 - Pagination: a request without `page_size` now respects `limits.page_size_max` when it is below 50.
