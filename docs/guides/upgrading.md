@@ -14,7 +14,7 @@ Tài liệu này dành cho người đang chạy webkit từ một commit `maste
 - [ ] `app.deploy_env` là một giá trị hợp lệ; `policies.inactive_lock_days` là `0` hoặc từ `8` ([mục 3](#3-appdeploy_env-chỉ-nhận-giá-trị-trong-danh-sách), [mục 4](#4-policiesinactive_lock_days-là-0-hoặc-từ-8)).
 - [ ] Đã chạy `webkit-plugin sync`, commit kết quả, và biết plugin nào cần duyệt ([mục 5](#5-plugin-lần-cài-đầu-cần-được-duyệt), [mục 6](#6-plugin-role-migration-và-giới-hạn-mặc-định)).
 - [ ] Đã sửa script gọi `anonymize-copy`, `rotate-keys` và `create-webkit-app` ([mục 7](#7-anonymize-copy-bắt-buộc---confirm-database), [mục 8](#8-rotate-keys-thoát-khác-0-khi-còn-dòng-không-giải-mã-được), [mục 9](#9-create-webkit-app-từ-chối-khi-chưa-có-bản-phát-hành)).
-- [ ] Đã sửa code plugin, client API và giao diện dùng các API đã đổi ([mục 10](#10-code-plugin-client-api-và-giao-diện), [mục 14](#14-go-api-platformconfig-xoá-hai-field-đặt-tên-struct-observability), [mục 15](#15-schema-zod-settingspatchschema-nhận-null)).
+- [ ] Đã sửa code plugin, client API và giao diện dùng các API đã đổi ([mục 10](#10-code-plugin-client-api-và-giao-diện), [mục 14](#14-go-api-platformconfig-xoá-hai-field-đặt-tên-struct-observability), [mục 15](#15-schema-zod-settingspatchschema-nhận-null), [mục 16](#16-go-api-coreapi-object-lồng-nhau-có-kiểu-tên)).
 - [ ] Đã kiểm quyền của job ẩn danh audit ([Thay đổi hành vi](#thay-đổi-hành-vi-cần-kiểm)).
 - [ ] Bản đang chạy không còn cảnh báo `config <key>:` (thử bằng `WEBKIT_CONFIG_STRICT=true`), vì `config.strict` nay mặc định `true` ([mục 13](#13-configstrict-mặc-định-true)).
 - [ ] Code Go của dự án không dùng `webkit.RotateKeys`, `webkit.RotateReport` hay `pagination.Codec` ([mục 14](#14-gỡ-api-xoay-khoá-và-paginationcodec)).
@@ -224,6 +224,13 @@ Thông báo trước đây hẹn thay đổi này cho bản major sau; nó có h
 - **Sau:** là `ZodNullable<ZodObject>`; gửi `null` cho một key của `PATCH /settings` xoá giá trị đã lưu. HTTP chỉ nới rộng.
 - **Việc cần làm:** mã TypeScript đọc `.shape` đổi thành `.unwrap().shape`.
 - **Rollback:** quay về gói cũ. Không có dữ liệu bị ảnh hưởng.
+
+### 16. Go API `coreapi`: object lồng nhau có kiểu tên
+
+- **Trước:** model trong `go/api/coreapi` dùng struct ẩn danh cho object lồng nhau, ví dụ `User.Groups` là `*[]struct{Id Id; Name string}`. Thêm một trường tuỳ chọn vào object đó trong spec làm code Go dùng struct ẩn danh không còn biên dịch.
+- **Sau:** mỗi object lồng nhau là schema có tên, field dùng kiểu Go có tên (`User.Groups` là `*[]coreapi.UserGroupRef`, `Job.Progress` là `coreapi.JobProgress`, `Plugin.Routes` là `[]coreapi.PluginRoute`...). Một số kiểu enum đổi tên theo, ví dụ `DatasetMetricsAggregation` thành `DatasetMetricAggregation`, ba kiểu role của cột gộp thành `DatasetColumnRole`. Danh sách đầy đủ ở CHANGELOG. HTTP API và kiểu TypeScript của các trường không đổi.
+- **Việc cần làm:** thay literal và khai báo struct ẩn danh bằng kiểu có tên, đổi tên kiểu và hằng enum theo CHANGELOG. Trình biên dịch chỉ ra mọi chỗ cần sửa.
+- **Rollback:** revert code cùng lúc với phiên bản webkit. Không có dữ liệu bị ảnh hưởng.
 
 ## Thay đổi hành vi cần kiểm
 

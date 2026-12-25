@@ -12,7 +12,7 @@ const AuditEventResultDenied AuditEventResult = "denied"
 const AuditEventResultFailure AuditEventResult = "failure"
 const AuditEventResultSuccess AuditEventResult = "success"
 const Auth IntegrationPolicyChangeField = "auth"
-const Avg DatasetMetricsAggregation = "avg"
+const Avg DatasetMetricAggregation = "avg"
 const BackgroundRequestTrue BackgroundRequest = "true"
 const Bar ChartType = "bar"
 const Basic IntegrationPolicyAuthType = "basic"
@@ -29,8 +29,8 @@ const ConfirmSessionMfa200JSONResponseBodyStatusActive ConfirmSessionMfa200JSONR
 const ConfirmSessionMfa200JSONResponseBodyStatusMfaEnrollmentRequired ConfirmSessionMfa200JSONResponseBodyStatus = "mfa_enrollment_required"
 const ConfirmSessionMfa200JSONResponseBodyStatusPendingLink ConfirmSessionMfa200JSONResponseBodyStatus = "pending_link"
 const ConfirmSessionMfa200JSONResponseBodyStatusPendingMfa ConfirmSessionMfa200JSONResponseBodyStatus = "pending_mfa"
-const Count DatasetMetricsAggregation = "count"
-const CountDistinct DatasetMetricsAggregation = "count_distinct"
+const Count DatasetMetricAggregation = "count"
+const CountDistinct DatasetMetricAggregation = "count_distinct"
 const CountMyUnreadNotificationsParamsBackgroundRequestTrue CountMyUnreadNotificationsParamsBackgroundRequest = "true"
 const CreateExportJSONBodyFormatCsv CreateExportJSONBodyFormat = "csv"
 const CreateExportJSONBodyFormatJson CreateExportJSONBodyFormat = "json"
@@ -47,22 +47,21 @@ const DatasetFieldTypeInteger DatasetFieldType = "integer"
 const DatasetFieldTypeNumber DatasetFieldType = "number"
 const DatasetFieldTypeString DatasetFieldType = "string"
 const DatasetFieldTypeUuid DatasetFieldType = "uuid"
-const DatasetFiltersOpsEq DatasetFiltersOps = "eq"
-const DatasetFiltersOpsGte DatasetFiltersOps = "gte"
-const DatasetFiltersOpsIn DatasetFiltersOps = "in"
-const DatasetFiltersOpsLte DatasetFiltersOps = "lte"
-const DatasetFiltersOpsNe DatasetFiltersOps = "ne"
-const DatasetMetricsTypeInteger DatasetMetricsType = "integer"
-const DatasetMetricsTypeNumber DatasetMetricsType = "number"
-const DatasetQueryFiltersOpEq DatasetQueryFiltersOp = "eq"
-const DatasetQueryFiltersOpGte DatasetQueryFiltersOp = "gte"
-const DatasetQueryFiltersOpIn DatasetQueryFiltersOp = "in"
-const DatasetQueryFiltersOpLte DatasetQueryFiltersOp = "lte"
-const DatasetQueryFiltersOpNe DatasetQueryFiltersOp = "ne"
-const DatasetResultColumnsRoleDimension DatasetResultColumnsRole = "dimension"
-const DatasetResultColumnsRoleMetric DatasetResultColumnsRole = "metric"
+const DatasetFilterOpsEq DatasetFilterOps = "eq"
+const DatasetFilterOpsGte DatasetFilterOps = "gte"
+const DatasetFilterOpsIn DatasetFilterOps = "in"
+const DatasetFilterOpsLte DatasetFilterOps = "lte"
+const DatasetFilterOpsNe DatasetFilterOps = "ne"
+const DatasetMetricTypeInteger DatasetMetricType = "integer"
+const DatasetMetricTypeNumber DatasetMetricType = "number"
+const DatasetQueryFilterOpEq DatasetQueryFilterOp = "eq"
+const DatasetQueryFilterOpGte DatasetQueryFilterOp = "gte"
+const DatasetQueryFilterOpIn DatasetQueryFilterOp = "in"
+const DatasetQueryFilterOpLte DatasetQueryFilterOp = "lte"
+const DatasetQueryFilterOpNe DatasetQueryFilterOp = "ne"
 const DependencyMissing PluginStateReason = "dependency_missing"
 const DepsFailed PluginStateReason = "deps_failed"
+const Dimension DatasetColumnRole = "dimension"
 const Donut ChartType = "donut"
 const ErrorCodeAccountLocked ErrorCode = "account_locked"
 const ErrorCodeAlreadyExists ErrorCode = "already_exists"
@@ -189,7 +188,7 @@ const ListRoleBindingsParamsSubjectTypeServiceAccount ListRoleBindingsParamsSubj
 const ListRoleBindingsParamsSubjectTypeUser ListRoleBindingsParamsSubjectType = "user"
 const ListServiceAccountsParamsStatusActive ListServiceAccountsParamsStatus = "active"
 const ListServiceAccountsParamsStatusDisabled ListServiceAccountsParamsStatus = "disabled"
-const Max DatasetMetricsAggregation = "max"
+const Max DatasetMetricAggregation = "max"
 const MaxResponseMb IntegrationPolicyChangeField = "max_response_mb"
 const MeLocaleEn MeLocale = "en"
 const MeLocaleVi MeLocale = "vi"
@@ -202,9 +201,10 @@ const MetaBannersNoticeLevelInfo MetaBannersNoticeLevel = "info"
 const MetaBannersNoticeLevelWarning MetaBannersNoticeLevel = "warning"
 const MetaLocalesEn MetaLocales = "en"
 const MetaLocalesVi MetaLocales = "vi"
+const Metric DatasetColumnRole = "metric"
 const MfaFactorTypeTotp MfaFactorType = "totp"
 const MfaFactorTypeWebauthn MfaFactorType = "webauthn"
-const Min DatasetMetricsAggregation = "min"
+const Min DatasetMetricAggregation = "min"
 const N422 BatchFailedProblemStatus = 422
 const Narrow IntegrationPolicyChangeKind = "narrow"
 const Pending IntegrationPolicyStatusStatus = "pending"
@@ -227,14 +227,10 @@ const Ports IntegrationPolicyChangeField = "ports"
 const PutEmailTemplateParamsLocaleEn PutEmailTemplateParamsLocale = "en"
 const PutEmailTemplateParamsLocaleVi PutEmailTemplateParamsLocale = "vi"
 const Remote PluginIsolation = "remote"
-const ReportSourceResultColumnsRoleDimension ReportSourceResultColumnsRole = "dimension"
-const ReportSourceResultColumnsRoleMetric ReportSourceResultColumnsRole = "metric"
-const ReportSourceResultErrorCodeNotFound ReportSourceResultErrorCode = "not_found"
-const ReportSourceResultErrorCodePermissionDenied ReportSourceResultErrorCode = "permission_denied"
-const ReportSourceResultErrorCodeUnavailable ReportSourceResultErrorCode = "unavailable"
-const ReportSourceResultErrorCodeValidationFailed ReportSourceResultErrorCode = "validation_failed"
-const ReportSourceResultPreviousColumnsRoleDimension ReportSourceResultPreviousColumnsRole = "dimension"
-const ReportSourceResultPreviousColumnsRoleMetric ReportSourceResultPreviousColumnsRole = "metric"
+const ReportSourceErrorCodeNotFound ReportSourceErrorCode = "not_found"
+const ReportSourceErrorCodePermissionDenied ReportSourceErrorCode = "permission_denied"
+const ReportSourceErrorCodeUnavailable ReportSourceErrorCode = "unavailable"
+const ReportSourceErrorCodeValidationFailed ReportSourceErrorCode = "validation_failed"
 const RoleBindingSubjectTypeGroup RoleBindingSubjectType = "group"
 const RoleBindingSubjectTypeServiceAccount RoleBindingSubjectType = "service_account"
 const RoleBindingSubjectTypeUser RoleBindingSubjectType = "user"
@@ -261,7 +257,7 @@ const SettingsSmtpTlsModeTls SettingsSmtpTlsMode = "tls"
 const SsoProviderStatusDiscoveryFailed SsoProviderStatus = "discovery_failed"
 const SsoProviderStatusJwksFailed SsoProviderStatus = "jwks_failed"
 const SsoProviderStatusOk SsoProviderStatus = "ok"
-const Sum DatasetMetricsAggregation = "sum"
+const Sum DatasetMetricAggregation = "sum"
 const Table ChartType = "table"
 const TestSsoProvider200JSONResponseBodyChecksStatusFailed TestSsoProvider200JSONResponseBodyChecksStatus = "failed"
 const TestSsoProvider200JSONResponseBodyChecksStatusOk TestSsoProvider200JSONResponseBodyChecksStatus = "ok"
@@ -559,34 +555,58 @@ field DashboardFilter.Field string "json:\"field\""
 field DashboardFilter.Values []string "json:\"values\""
 field Dataset.DefaultDays *int "json:\"default_days,omitempty\""
 field Dataset.Description *I18n "json:\"description,omitempty\""
-field Dataset.Dimensions []struct{Label I18n "json:\"label\""; Name string "json:\"name\""; Type DatasetFieldType "json:\"type\""; ValueLabels *map[string]I18n "json:\"value_labels,omitempty\""; Values *[]string "json:\"values,omitempty\""} "json:\"dimensions\""
+field Dataset.Dimensions []DatasetDimension "json:\"dimensions\""
 field Dataset.DrillDown *DatasetDrillDown "json:\"drill_down,omitempty\""
-field Dataset.Filters []struct{Label I18n "json:\"label\""; Name string "json:\"name\""; Ops *[]DatasetFiltersOps "json:\"ops,omitempty\""; Type DatasetFieldType "json:\"type\""; Values *[]string "json:\"values,omitempty\""} "json:\"filters\""
+field Dataset.Filters []DatasetFilter "json:\"filters\""
 field Dataset.Id string "json:\"id\""
 field Dataset.IsScoped bool "json:\"is_scoped\""
 field Dataset.MaxDays *int "json:\"max_days,omitempty\""
 field Dataset.MaxRows int "json:\"max_rows\""
-field Dataset.Metrics []struct{Aggregation DatasetMetricsAggregation "json:\"aggregation\""; Label I18n "json:\"label\""; Name string "json:\"name\""; Type DatasetMetricsType "json:\"type\""} "json:\"metrics\""
+field Dataset.Metrics []DatasetMetric "json:\"metrics\""
 field Dataset.Module string "json:\"module\""
 field Dataset.Permissions []string "json:\"permissions\""
 field Dataset.RowLevelPermission *string "json:\"row_level_permission,omitempty\""
 field Dataset.TimeDimension *string "json:\"time_dimension,omitempty\""
 field Dataset.TimeoutMs int "json:\"timeout_ms\""
 field Dataset.Title I18n "json:\"title\""
+field DatasetColumn.Name string "json:\"name\""
+field DatasetColumn.Role DatasetColumnRole "json:\"role\""
+field DatasetColumn.Type DatasetFieldType "json:\"type\""
+field DatasetDimension.Label I18n "json:\"label\""
+field DatasetDimension.Name string "json:\"name\""
+field DatasetDimension.Type DatasetFieldType "json:\"type\""
+field DatasetDimension.ValueLabels *map[string]I18n "json:\"value_labels,omitempty\""
+field DatasetDimension.Values *[]string "json:\"values,omitempty\""
 field DatasetDrillDown.FromParam *string "json:\"from_param,omitempty\""
-field DatasetDrillDown.Params []struct{Dimension string "json:\"dimension\""; Param string "json:\"param\""} "json:\"params\""
+field DatasetDrillDown.Params []DatasetDrillDownParam "json:\"params\""
 field DatasetDrillDown.Path string "json:\"path\""
 field DatasetDrillDown.Query *map[string]string "json:\"query,omitempty\""
 field DatasetDrillDown.ToParam *string "json:\"to_param,omitempty\""
+field DatasetDrillDownParam.Dimension string "json:\"dimension\""
+field DatasetDrillDownParam.Param string "json:\"param\""
+field DatasetFilter.Label I18n "json:\"label\""
+field DatasetFilter.Name string "json:\"name\""
+field DatasetFilter.Ops *[]DatasetFilterOps "json:\"ops,omitempty\""
+field DatasetFilter.Type DatasetFieldType "json:\"type\""
+field DatasetFilter.Values *[]string "json:\"values,omitempty\""
+field DatasetMetric.Aggregation DatasetMetricAggregation "json:\"aggregation\""
+field DatasetMetric.Label I18n "json:\"label\""
+field DatasetMetric.Name string "json:\"name\""
+field DatasetMetric.Type DatasetMetricType "json:\"type\""
 field DatasetQuery.EndAt *time.Time "json:\"end_at,omitempty\""
-field DatasetQuery.Filters *[]struct{Field string "json:\"field\""; Op *DatasetQueryFiltersOp "json:\"op,omitempty\""; Values []string "json:\"values\""} "json:\"filters,omitempty\""
+field DatasetQuery.Filters *[]DatasetQueryFilter "json:\"filters,omitempty\""
 field DatasetQuery.GroupBy *[]string "json:\"group_by,omitempty\""
 field DatasetQuery.IsRowLevel *bool "json:\"is_row_level,omitempty\""
 field DatasetQuery.Limit *int "json:\"limit,omitempty\""
 field DatasetQuery.Metrics *[]string "json:\"metrics,omitempty\""
-field DatasetQuery.OrderBy *[]struct{Field string "json:\"field\""; IsDesc *bool "json:\"is_desc,omitempty\""} "json:\"order_by,omitempty\""
+field DatasetQuery.OrderBy *[]DatasetQueryOrderBy "json:\"order_by,omitempty\""
 field DatasetQuery.StartAt *time.Time "json:\"start_at,omitempty\""
-field DatasetResult.Columns []struct{Name string "json:\"name\""; Role DatasetResultColumnsRole "json:\"role\""; Type DatasetFieldType "json:\"type\""} "json:\"columns\""
+field DatasetQueryFilter.Field string "json:\"field\""
+field DatasetQueryFilter.Op *DatasetQueryFilterOp "json:\"op,omitempty\""
+field DatasetQueryFilter.Values []string "json:\"values\""
+field DatasetQueryOrderBy.Field string "json:\"field\""
+field DatasetQueryOrderBy.IsDesc *bool "json:\"is_desc,omitempty\""
+field DatasetResult.Columns []DatasetColumn "json:\"columns\""
 field DatasetResult.DatasetId string "json:\"dataset_id\""
 field DatasetResult.EndAt *time.Time "json:\"end_at,omitempty\""
 field DatasetResult.IsTruncated bool "json:\"is_truncated\""
@@ -685,23 +705,36 @@ field Import.Kind string "json:\"kind\""
 field Import.Mode ImportMode "json:\"mode\""
 field Import.Scope *ScopeRef "json:\"scope,omitempty\""
 field Import.Status ImportStatus "json:\"status\""
-field Import.Summary *struct{Errors int "json:\"errors\""; ToCreate int "json:\"to_create\""; ToUpdate int "json:\"to_update\""; Unchanged int "json:\"unchanged\""} "json:\"summary,omitempty\""
+field Import.Summary *ImportSummary "json:\"summary,omitempty\""
 field Import.Version int64 "json:\"version\""
-field ImportRow.Changes []struct{After any "json:\"after,omitempty\""; Before any "json:\"before,omitempty\""; Field string "json:\"field\""} "json:\"changes\""
+field ImportRow.Changes []ImportRowChange "json:\"changes\""
 field ImportRow.Errors []FieldError "json:\"errors\""
 field ImportRow.Line int "json:\"line\""
 field ImportRow.Status ImportRowStatus "json:\"status\""
 field ImportRow.TargetId *Id "json:\"target_id,omitempty\""
+field ImportRowChange.After any "json:\"after,omitempty\""
+field ImportRowChange.Before any "json:\"before,omitempty\""
+field ImportRowChange.Field string "json:\"field\""
+field ImportSummary.Errors int "json:\"errors\""
+field ImportSummary.ToCreate int "json:\"to_create\""
+field ImportSummary.ToUpdate int "json:\"to_update\""
+field ImportSummary.Unchanged int "json:\"unchanged\""
 field IntegrationPolicy.AllowHttp bool "json:\"allow_http\""
 field IntegrationPolicy.AllowPrivate bool "json:\"allow_private\""
 field IntegrationPolicy.AllowedCidrs []string "json:\"allowed_cidrs\""
-field IntegrationPolicy.Auth *struct{Header *string "json:\"header,omitempty\""; SecretRef string "json:\"secret_ref\""; Type IntegrationPolicyAuthType "json:\"type\""; Username *string "json:\"username,omitempty\""} "json:\"auth\""
-field IntegrationPolicy.Hosts []struct{Host string "json:\"host\""; Ports []int "json:\"ports\""} "json:\"hosts\""
+field IntegrationPolicy.Auth *IntegrationPolicyAuth "json:\"auth\""
+field IntegrationPolicy.Hosts []IntegrationPolicyHost "json:\"hosts\""
 field IntegrationPolicy.MaxResponseMb int "json:\"max_response_mb\""
 field IntegrationPolicy.TimeoutMs int64 "json:\"timeout_ms\""
+field IntegrationPolicyAuth.Header *string "json:\"header,omitempty\""
+field IntegrationPolicyAuth.SecretRef string "json:\"secret_ref\""
+field IntegrationPolicyAuth.Type IntegrationPolicyAuthType "json:\"type\""
+field IntegrationPolicyAuth.Username *string "json:\"username,omitempty\""
 field IntegrationPolicyChange.Field IntegrationPolicyChangeField "json:\"field\""
 field IntegrationPolicyChange.Kind IntegrationPolicyChangeKind "json:\"kind\""
 field IntegrationPolicyChange.Value string "json:\"value\""
+field IntegrationPolicyHost.Host string "json:\"host\""
+field IntegrationPolicyHost.Ports []int "json:\"ports\""
 field IntegrationPolicyStatus.ApprovedAt *time.Time "json:\"approved_at\""
 field IntegrationPolicyStatus.ApprovedBy *github.com/oapi-codegen/runtime/types.UUID "json:\"approved_by\""
 field IntegrationPolicyStatus.ApprovedPolicy *IntegrationPolicy "json:\"approved_policy\""
@@ -726,7 +759,7 @@ field Job.Kind string "json:\"kind\""
 field Job.MaxAttempts *int "json:\"max_attempts,omitempty\""
 field Job.Module string "json:\"module\""
 field Job.Payload any "json:\"payload,omitempty\""
-field Job.Progress struct{Processed int "json:\"processed\""; Total int "json:\"total\""} "json:\"progress\""
+field Job.Progress JobProgress "json:\"progress\""
 field Job.ProgressMessage *string "json:\"progress_message,omitempty\""
 field Job.Result any "json:\"result,omitempty\""
 field Job.RunAt *Timestamp "json:\"run_at,omitempty\""
@@ -734,6 +767,8 @@ field Job.StartedAt *Timestamp "json:\"started_at,omitempty\""
 field Job.Status JobStatus "json:\"status\""
 field Job.UpdatedAt *Timestamp "json:\"updated_at,omitempty\""
 field Job.Version *int64 "json:\"version,omitempty\""
+field JobProgress.Processed int "json:\"processed\""
+field JobProgress.Total int "json:\"total\""
 field ListAuditActionsParams.PageSize *PageSize "form:\"page_size,omitempty\" json:\"page_size,omitempty\""
 field ListAuditActionsParams.PageToken *PageToken "form:\"page_token,omitempty\" json:\"page_token,omitempty\""
 field ListAuditEventsParams.Action *string "form:\"action,omitempty\" json:\"action,omitempty\""
@@ -911,8 +946,10 @@ field Meta.Version string "json:\"version\""
 field MetaBanners.IsMaintenance *bool "json:\"is_maintenance,omitempty\""
 field MetaBanners.IsRelaxedSecurity *bool "json:\"is_relaxed_security,omitempty\""
 field MetaBanners.MaintenanceMessage *I18n "json:\"maintenance_message,omitempty\""
-field MetaBanners.Notice *struct{Level MetaBannersNoticeLevel "json:\"level\""; Message I18n "json:\"message\""} "json:\"notice,omitempty\""
+field MetaBanners.Notice *MetaBannersNotice "json:\"notice,omitempty\""
 field MetaBanners.RelaxedSecurityMessage *I18n "json:\"relaxed_security_message,omitempty\""
+field MetaBannersNotice.Level MetaBannersNoticeLevel "json:\"level\""
+field MetaBannersNotice.Message I18n "json:\"message\""
 field MetaKind.Kind string "json:\"kind\""
 field MetaKind.Label I18n "json:\"label\""
 field MetaKind.Permission string "json:\"permission\""
@@ -951,9 +988,13 @@ field Permission.Module string "json:\"module\""
 field Permission.Plugin *string "json:\"plugin,omitempty\""
 field PermissionSource.ExpiresAt *Timestamp "json:\"expires_at,omitempty\""
 field PermissionSource.Permissions []string "json:\"permissions\""
-field PermissionSource.Role struct{Code *string "json:\"code,omitempty\""; Id Id "json:\"id\""; IsSystem bool "json:\"is_system\""; Name string "json:\"name\""} "json:\"role\""
+field PermissionSource.Role PermissionSourceRole "json:\"role\""
 field PermissionSource.Scope *ScopeRef "json:\"scope,omitempty\""
 field PermissionSource.Via PermissionSource_Via "json:\"via\""
+field PermissionSourceRole.Code *string "json:\"code,omitempty\""
+field PermissionSourceRole.Id Id "json:\"id\""
+field PermissionSourceRole.IsSystem bool "json:\"is_system\""
+field PermissionSourceRole.Name string "json:\"name\""
 field PermissionSource_Via.AdditionalProperties map[string]any "json:\"-\""
 field PermissionSource_Via.BindingId Id "json:\"binding_id\""
 field PermissionSource_Via.GroupId *Id "json:\"group_id,omitempty\""
@@ -972,18 +1013,18 @@ field Plugin.IsDisableable bool "json:\"is_disableable\""
 field Plugin.IsEnabled bool "json:\"is_enabled\""
 field Plugin.IsSecurityRelevant bool "json:\"is_security_relevant\""
 field Plugin.Isolation PluginIsolation "json:\"isolation\""
-field Plugin.Jobs []struct{Kind string "json:\"kind\""; Schedule string "json:\"schedule\""} "json:\"jobs\""
-field Plugin.Limits struct{Burst int "json:\"burst\""; Concurrency int "json:\"concurrency\""; DbPool int "json:\"db_pool\""; JobWorkers int "json:\"job_workers\""; RateLimit float32 "json:\"rate_limit\""; Tier PluginLimitsTier "json:\"tier\""; TimeoutMs int64 "json:\"timeout_ms\""} "json:\"limits\""
+field Plugin.Jobs []PluginJob "json:\"jobs\""
+field Plugin.Limits PluginLimits "json:\"limits\""
 field Plugin.Name map[string]string "json:\"name\""
-field Plugin.Permissions []struct{Code string "json:\"code\""; Description map[string]string "json:\"description\""; IsPluginDisabled bool "json:\"is_plugin_disabled\""} "json:\"permissions\""
+field Plugin.Permissions []PluginPermission "json:\"permissions\""
 field Plugin.PluginVersion string "json:\"plugin_version\""
 field Plugin.RequiredBy []string "json:\"required_by\""
 field Plugin.Requires []string "json:\"requires\""
-field Plugin.Routes []struct{IsAuthenticated bool "json:\"is_authenticated\""; IsPublic bool "json:\"is_public\""; Method string "json:\"method\""; Path string "json:\"path\""; Permissions []string "json:\"permissions\""} "json:\"routes\""
+field Plugin.Routes []PluginRoute "json:\"routes\""
 field Plugin.SettingsSchema *map[string]any "json:\"settings_schema\""
 field Plugin.State PluginState "json:\"state\""
 field Plugin.StateReason *PluginStateReason "json:\"state_reason,omitempty\""
-field Plugin.Subscriptions []struct{Event string "json:\"event\""; Name string "json:\"name\""} "json:\"subscriptions\""
+field Plugin.Subscriptions []PluginSubscription "json:\"subscriptions\""
 field Plugin.Tier PluginTier "json:\"tier\""
 field Plugin.TrippedAt *time.Time "json:\"tripped_at\""
 field Plugin.TrippedUntil *time.Time "json:\"tripped_until\""
@@ -991,14 +1032,14 @@ field Plugin.UpdatedAt Timestamp "json:\"updated_at\""
 field Plugin.UpdatedBy *Id "json:\"updated_by\""
 field Plugin.Version int64 "json:\"version\""
 field Plugin.VersionInstalled string "json:\"version_installed\""
-field Plugin.Violations *[]struct{Kind string "json:\"kind\""; Value string "json:\"value\""} "json:\"violations,omitempty\""
+field Plugin.Violations *[]PluginViolation "json:\"violations,omitempty\""
 field PluginCapabilities.AuditActions []string "json:\"audit_actions\""
 field PluginCapabilities.CoreRead []string "json:\"core_read\""
 field PluginCapabilities.CoreReferences *[]PluginCapabilitiesCoreReferences "json:\"core_references,omitempty\""
 field PluginCapabilities.CsvExports []string "json:\"csv_exports\""
 field PluginCapabilities.Datasets *[]string "json:\"datasets,omitempty\""
 field PluginCapabilities.DatasetsRead *[]string "json:\"datasets_read,omitempty\""
-field PluginCapabilities.Egress []struct{Host string "json:\"host\""; Ports []int "json:\"ports\""} "json:\"egress\""
+field PluginCapabilities.Egress []PluginCapabilitiesEgress "json:\"egress\""
 field PluginCapabilities.EventsPublish []string "json:\"events_publish\""
 field PluginCapabilities.EventsSubscribe []string "json:\"events_subscribe\""
 field PluginCapabilities.Exports *[]string "json:\"exports,omitempty\""
@@ -1011,7 +1052,7 @@ field PluginCapabilities.Notify bool "json:\"notify\""
 field PluginCapabilities.Permissions []string "json:\"permissions\""
 field PluginCapabilities.PersonalData bool "json:\"personal_data\""
 field PluginCapabilities.PluginRead *[]string "json:\"plugin_read,omitempty\""
-field PluginCapabilities.PublicRoutes []struct{Method string "json:\"method\""; Path string "json:\"path\""; Reason string "json:\"reason\""} "json:\"public_routes\""
+field PluginCapabilities.PublicRoutes []PluginCapabilitiesPublicRoute "json:\"public_routes\""
 field PluginCapabilities.Resources []string "json:\"resources\""
 field PluginCapabilities.Routes []string "json:\"routes\""
 field PluginCapabilities.SavedFilters []string "json:\"saved_filters\""
@@ -1019,9 +1060,38 @@ field PluginCapabilities.Search bool "json:\"search\""
 field PluginCapabilities.Secrets []string "json:\"secrets\""
 field PluginCapabilities.Settings []string "json:\"settings\""
 field PluginCapabilities.Slots []string "json:\"slots\""
-field PluginCapabilities.Storage *struct{MaxObjectMb int64 "json:\"max_object_mb\""; MaxObjects int64 "json:\"max_objects\""; QuotaMb int64 "json:\"quota_mb\""} "json:\"storage,omitempty\""
+field PluginCapabilities.Storage *PluginCapabilitiesStorage "json:\"storage,omitempty\""
+field PluginCapabilitiesEgress.Host string "json:\"host\""
+field PluginCapabilitiesEgress.Ports []int "json:\"ports\""
+field PluginCapabilitiesPublicRoute.Method string "json:\"method\""
+field PluginCapabilitiesPublicRoute.Path string "json:\"path\""
+field PluginCapabilitiesPublicRoute.Reason string "json:\"reason\""
+field PluginCapabilitiesStorage.MaxObjectMb int64 "json:\"max_object_mb\""
+field PluginCapabilitiesStorage.MaxObjects int64 "json:\"max_objects\""
+field PluginCapabilitiesStorage.QuotaMb int64 "json:\"quota_mb\""
+field PluginJob.Kind string "json:\"kind\""
+field PluginJob.Schedule string "json:\"schedule\""
+field PluginLimits.Burst int "json:\"burst\""
+field PluginLimits.Concurrency int "json:\"concurrency\""
+field PluginLimits.DbPool int "json:\"db_pool\""
+field PluginLimits.JobWorkers int "json:\"job_workers\""
+field PluginLimits.RateLimit float32 "json:\"rate_limit\""
+field PluginLimits.Tier PluginLimitsTier "json:\"tier\""
+field PluginLimits.TimeoutMs int64 "json:\"timeout_ms\""
+field PluginPermission.Code string "json:\"code\""
+field PluginPermission.Description map[string]string "json:\"description\""
+field PluginPermission.IsPluginDisabled bool "json:\"is_plugin_disabled\""
+field PluginRoute.IsAuthenticated bool "json:\"is_authenticated\""
+field PluginRoute.IsPublic bool "json:\"is_public\""
+field PluginRoute.Method string "json:\"method\""
+field PluginRoute.Path string "json:\"path\""
+field PluginRoute.Permissions []string "json:\"permissions\""
 field PluginSettings.Values map[string]any "json:\"values\""
 field PluginSettings.Version int64 "json:\"version\""
+field PluginSubscription.Event string "json:\"event\""
+field PluginSubscription.Name string "json:\"name\""
+field PluginViolation.Kind string "json:\"kind\""
+field PluginViolation.Value string "json:\"value\""
 field PreviewReportJSONBody.Definition ReportDefinition "json:\"definition\""
 field PreviewReportJSONBody.Filters *[]DashboardFilter "json:\"filters,omitempty\""
 field PreviewReportJSONRequestBody.Definition ReportDefinition "json:\"definition\""
@@ -1099,13 +1169,21 @@ field ReportSource.HasPreviousPeriod *bool "json:\"has_previous_period,omitempty
 field ReportSource.Layout *WidgetLayout "json:\"layout,omitempty\""
 field ReportSource.Query DatasetQuery "json:\"query\""
 field ReportSource.Title *string "json:\"title,omitempty\""
-field ReportSourceResult.Columns *[]struct{Name string "json:\"name\""; Role ReportSourceResultColumnsRole "json:\"role\""; Type DatasetFieldType "json:\"type\""} "json:\"columns,omitempty\""
+field ReportSourceError.Code ReportSourceErrorCode "json:\"code\""
+field ReportSourceError.Detail *string "json:\"detail,omitempty\""
+field ReportSourceError.RequiredPermission *string "json:\"required_permission,omitempty\""
+field ReportSourcePreviousResult.Columns []DatasetColumn "json:\"columns\""
+field ReportSourcePreviousResult.EndAt time.Time "json:\"end_at\""
+field ReportSourcePreviousResult.IsTruncated bool "json:\"is_truncated\""
+field ReportSourcePreviousResult.Rows [][]*any "json:\"rows\""
+field ReportSourcePreviousResult.StartAt time.Time "json:\"start_at\""
+field ReportSourceResult.Columns *[]DatasetColumn "json:\"columns,omitempty\""
 field ReportSourceResult.DatasetId string "json:\"dataset_id\""
 field ReportSourceResult.EndAt *time.Time "json:\"end_at,omitempty\""
-field ReportSourceResult.Error *struct{Code ReportSourceResultErrorCode "json:\"code\""; Detail *string "json:\"detail,omitempty\""; RequiredPermission *string "json:\"required_permission,omitempty\""} "json:\"error,omitempty\""
+field ReportSourceResult.Error *ReportSourceError "json:\"error,omitempty\""
 field ReportSourceResult.IgnoredFilters *[]string "json:\"ignored_filters,omitempty\""
 field ReportSourceResult.IsTruncated *bool "json:\"is_truncated,omitempty\""
-field ReportSourceResult.Previous *struct{Columns []struct{Name string "json:\"name\""; Role ReportSourceResultPreviousColumnsRole "json:\"role\""; Type DatasetFieldType "json:\"type\""} "json:\"columns\""; EndAt time.Time "json:\"end_at\""; IsTruncated bool "json:\"is_truncated\""; Rows [][]*any "json:\"rows\""; StartAt time.Time "json:\"start_at\""} "json:\"previous,omitempty\""
+field ReportSourceResult.Previous *ReportSourcePreviousResult "json:\"previous,omitempty\""
 field ReportSourceResult.Rows *[][]*any "json:\"rows,omitempty\""
 field ReportSourceResult.StartAt *time.Time "json:\"start_at,omitempty\""
 field ReportSourceResult.Title *I18n "json:\"title,omitempty\""
@@ -1218,7 +1296,7 @@ field SessionItem.LastSeenAt Timestamp "json:\"last_seen_at\""
 field SessionItem.UserAgent string "json:\"user_agent\""
 field Settings.Sections Settings_Sections "json:\"sections\""
 field Settings.Version int64 "json:\"version\""
-field Settings.Warnings []struct{Code string "json:\"code\""; Message I18n "json:\"message\""; Setting string "json:\"setting\""} "json:\"warnings\""
+field Settings.Warnings []SettingsWarning "json:\"warnings\""
 field SettingsAudit.Forward bool "json:\"forward\""
 field SettingsAudit.RetentionMonths int "json:\"retention_months\""
 field SettingsAudit.TamperEvidence bool "json:\"tamper_evidence\""
@@ -1295,6 +1373,9 @@ field SettingsSmtpPatch.Host *string "json:\"host,omitempty\""
 field SettingsSmtpPatch.Port *int "json:\"port,omitempty\""
 field SettingsSmtpPatch.TlsMode *SettingsSmtpPatchTlsMode "json:\"tls_mode,omitempty\""
 field SettingsSmtpPatch.Username *string "json:\"username,omitempty\""
+field SettingsWarning.Code string "json:\"code\""
+field SettingsWarning.Message I18n "json:\"message\""
+field SettingsWarning.Setting string "json:\"setting\""
 field Settings_Sections.AdditionalProperties map[string]map[string]any "json:\"-\""
 field Settings_Sections.Core SettingsCore "json:\"core\""
 field Settings_Sections.Policies *SettingsPolicies "json:\"policies,omitempty\""
@@ -1384,7 +1465,7 @@ field User.AuthMethods *[]string "json:\"auth_methods,omitempty\""
 field User.CreatedAt Timestamp "json:\"created_at\""
 field User.DisableAt *Timestamp "json:\"disable_at,omitempty\""
 field User.Email github.com/oapi-codegen/runtime/types.Email "json:\"email\""
-field User.Groups *[]struct{Id Id "json:\"id\""; Name string "json:\"name\""} "json:\"groups,omitempty\""
+field User.Groups *[]UserGroupRef "json:\"groups,omitempty\""
 field User.Id Id "json:\"id\""
 field User.IsMfaEnrolled bool "json:\"is_mfa_enrolled\""
 field User.LastLoginAt *Timestamp "json:\"last_login_at,omitempty\""
@@ -1403,11 +1484,15 @@ field UserApiToken.Prefix string "json:\"prefix\""
 field UserApiToken.ScopeId *Id "json:\"scope_id,omitempty\""
 field UserApiToken.ScopeModule *string "json:\"scope_module,omitempty\""
 field UserApiToken.Version int64 "json:\"version\""
+field UserGroupRef.Id Id "json:\"id\""
+field UserGroupRef.Name string "json:\"name\""
 field UserInviteRequest.Email github.com/oapi-codegen/runtime/types.Email "json:\"email\""
 field UserInviteRequest.GroupIds *[]Id "json:\"group_ids,omitempty\""
 field UserInviteRequest.Locale *UserInviteRequestLocale "json:\"locale,omitempty\""
 field UserInviteRequest.Name string "json:\"name\""
-field UserInviteRequest.RoleBindings *[]struct{RoleId Id "json:\"role_id\""; Scope *string "json:\"scope,omitempty\""} "json:\"role_bindings,omitempty\""
+field UserInviteRequest.RoleBindings *[]UserInviteRoleBinding "json:\"role_bindings,omitempty\""
+field UserInviteRoleBinding.RoleId Id "json:\"role_id\""
+field UserInviteRoleBinding.Scope *string "json:\"scope,omitempty\""
 field UserPreferences.DateFormat UserPreferencesDateFormat "json:\"date_format\""
 field UserPreferences.HiddenReports []Id "json:\"hidden_reports\""
 field UserPreferences.IsSidebarCollapsed bool "json:\"is_sidebar_collapsed\""
@@ -1513,12 +1598,12 @@ method (CreateExportJSONBodyFormat) Valid() bool
 method (CreateImportMultipartBodyMode) Valid() bool
 method (CreateMyMfaFactorJSONBodyType) Valid() bool
 method (CreateRoleBindingJSONBodySubjectType) Valid() bool
+method (DatasetColumnRole) Valid() bool
 method (DatasetFieldType) Valid() bool
-method (DatasetFiltersOps) Valid() bool
-method (DatasetMetricsAggregation) Valid() bool
-method (DatasetMetricsType) Valid() bool
-method (DatasetQueryFiltersOp) Valid() bool
-method (DatasetResultColumnsRole) Valid() bool
+method (DatasetFilterOps) Valid() bool
+method (DatasetMetricAggregation) Valid() bool
+method (DatasetMetricType) Valid() bool
+method (DatasetQueryFilterOp) Valid() bool
 method (ErrorCode) Valid() bool
 method (ExportFormat) Valid() bool
 method (FieldErrorCode) Valid() bool
@@ -1564,9 +1649,7 @@ method (PluginTier) Valid() bool
 method (Problem) Get(string) (any, bool)
 method (Problem) MarshalJSON() ([]byte, error)
 method (PutEmailTemplateParamsLocale) Valid() bool
-method (ReportSourceResultColumnsRole) Valid() bool
-method (ReportSourceResultErrorCode) Valid() bool
-method (ReportSourceResultPreviousColumnsRole) Valid() bool
+method (ReportSourceErrorCode) Valid() bool
 method (RoleBindingSubjectType) Valid() bool
 method (ServiceAccountStatus) Valid() bool
 method (SessionMfaTypes) Valid() bool
@@ -1758,15 +1841,22 @@ type CreateWebauthnChallengeJSONBody = map[string]any
 type CreateWebauthnChallengeJSONRequestBody = map[string]any
 type DashboardFilter struct
 type Dataset struct
+type DatasetColumn comparable struct
+type DatasetColumnRole string
+type DatasetDimension comparable struct
 type DatasetDrillDown struct
+type DatasetDrillDownParam comparable struct
 type DatasetFieldType string
-type DatasetFiltersOps string
-type DatasetMetricsAggregation string
-type DatasetMetricsType string
+type DatasetFilter comparable struct
+type DatasetFilterOps string
+type DatasetMetric comparable struct
+type DatasetMetricAggregation string
+type DatasetMetricType string
 type DatasetQuery comparable struct
-type DatasetQueryFiltersOp string
+type DatasetQueryFilter struct
+type DatasetQueryFilterOp string
+type DatasetQueryOrderBy comparable struct
 type DatasetResult struct
-type DatasetResultColumnsRole string
 type DeleteGroupParams comparable struct
 type DeleteMySavedFilterParams comparable struct
 type DeleteReportParams comparable struct
@@ -1833,22 +1923,27 @@ type Import comparable struct
 type ImportId = github.com/google/uuid.UUID
 type ImportMode string
 type ImportRow struct
+type ImportRowChange comparable struct
 type ImportRowStatus string
 type ImportStatus string
+type ImportSummary comparable struct
 type IncludeHiddenCount = bool
 type IncludeTotal = bool
 type IntegrationId = string
 type IntegrationPolicy struct
+type IntegrationPolicyAuth comparable struct
 type IntegrationPolicyAuthType string
 type IntegrationPolicyChange comparable struct
 type IntegrationPolicyChangeField string
 type IntegrationPolicyChangeKind string
+type IntegrationPolicyHost struct
 type IntegrationPolicyStatus struct
 type IntegrationPolicyStatusStatus string
 type InviteUserJSONRequestBody = UserInviteRequest
 type InviteUserParams comparable struct
 type Job comparable struct
 type JobId = github.com/google/uuid.UUID
+type JobProgress comparable struct
 type JobStatus string
 type Labels map[string]string
 type ListAuditActionsParams comparable struct
@@ -1911,6 +2006,7 @@ type MeLocale string
 type MeStatus string
 type Meta struct
 type MetaBanners comparable struct
+type MetaBannersNotice comparable struct
 type MetaBannersNoticeLevel string
 type MetaKind comparable struct
 type MetaLocales string
@@ -1933,19 +2029,29 @@ type PatchScimUserApplicationScimPlusJSONRequestBody map[string]any
 type PayloadTooLarge = Problem
 type Permission comparable struct
 type PermissionSource struct
+type PermissionSourceRole comparable struct
 type PermissionSourceViaType string
 type PermissionSource_Via struct
 type Plugin struct
 type PluginApprovalMode string
 type PluginCapabilities struct
 type PluginCapabilitiesCoreReferences string
+type PluginCapabilitiesEgress struct
+type PluginCapabilitiesPublicRoute comparable struct
+type PluginCapabilitiesStorage comparable struct
 type PluginId = string
 type PluginIsolation string
+type PluginJob comparable struct
+type PluginLimits comparable struct
 type PluginLimitsTier string
+type PluginPermission struct
+type PluginRoute struct
 type PluginSettings struct
 type PluginState string
 type PluginStateReason string
+type PluginSubscription comparable struct
 type PluginTier string
+type PluginViolation comparable struct
 type PreconditionFailed = Problem
 type PreconditionRequired = Problem
 type PreviewReportJSONBody struct
@@ -1979,10 +2085,10 @@ type ReportCreate struct
 type ReportDefinition struct
 type ReportRun struct
 type ReportSource comparable struct
+type ReportSourceError comparable struct
+type ReportSourceErrorCode string
+type ReportSourcePreviousResult struct
 type ReportSourceResult comparable struct
-type ReportSourceResultColumnsRole string
-type ReportSourceResultErrorCode string
-type ReportSourceResultPreviousColumnsRole string
 type RequestEmailChangeJSONBody comparable struct
 type RequestEmailChangeJSONRequestBody comparable struct
 type RequestPasswordResetJSONBody comparable struct
@@ -2067,6 +2173,7 @@ type SettingsSmtpPatchTlsMode string
 type SettingsSmtpPatch_From struct
 type SettingsSmtpTlsMode string
 type SettingsSmtp_From struct
+type SettingsWarning comparable struct
 type Settings_Sections struct
 type SsoProvider comparable struct
 type SsoProviderStatus string
@@ -2124,9 +2231,11 @@ type UpdateUserParams comparable struct
 type Url = string
 type User comparable struct
 type UserApiToken struct
+type UserGroupRef comparable struct
 type UserId = github.com/google/uuid.UUID
 type UserInviteRequest comparable struct
 type UserInviteRequestLocale string
+type UserInviteRoleBinding comparable struct
 type UserLocale string
 type UserPreferences struct
 type UserPreferencesDateFormat string

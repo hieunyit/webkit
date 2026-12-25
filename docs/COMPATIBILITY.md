@@ -118,6 +118,10 @@ Theo `docs/guides/public-api.md`:
   Xoá hoặc đổi phải đánh dấu `// Deprecated:` ít nhất một bản MINOR trước và ghi vào `docs/DECISIONS.md`.
 - Mã lỗi `apierr.Code*` / `Field*` và JSON problem+json là hợp đồng API, không đổi trong một MAJOR.
 - `go/internal/...` không có cam kết nào, có thể đổi bất kỳ lúc nào.
+- `go/api/coreapi` sinh từ `api/core.openapi.yaml`: mọi object lồng nhau (property kiểu object, phần tử mảng là object)
+  phải là schema có tên trong `components/schemas`, tham chiếu bằng `$ref`. Nhờ vậy thêm trường tuỳ chọn vào object đó
+  chỉ thêm field vào kiểu Go có tên, không đổi danh tính của struct ẩn danh. Test
+  `TestGeneratedModelsHaveNoAnonymousStructs` (`go/api/coreapi`) từ chối struct ẩn danh trong model sinh ra.
 - Gói public mới phải khai báo trong `go/internal/apisurface/apisurface_test.go`, `docs/guides/public-api.md` và
   `docs/DECISIONS.md`.
 - Với npm: chỉ những gì export từ entry của mỗi gói (`src/index.ts`, `src/index.tsx` với testkit) là public; import sâu vào `dist/...` không được cam kết.

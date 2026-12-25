@@ -206,9 +206,16 @@ const CreateServiceAccountTokenBodySchema: z.ZodObject<{ name: z.ZodString; perm
 const CreateSessionBodySchema: z.ZodObject<{ email: z.ZodEmail; password: z.ZodString; }, z.core.$strict>
 const CreateSsoGroupMappingBodySchema: z.ZodObject<{ provider_id: z.ZodString; idp_group: z.ZodString; group_id: z.ZodUUID; }, z.core.$strict>
 const DashboardFilterSchema: z.ZodObject<{ field: z.ZodString; values: z.ZodArray<z.ZodString>; }, z.core.$strict>
+const DatasetColumnSchema: z.ZodObject<…>
+const DatasetDimensionSchema: z.ZodObject<…>
+const DatasetDrillDownParamSchema: z.ZodObject<{ param: z.ZodString; dimension: z.ZodString; }, z.core.$strict>
 const DatasetDrillDownSchema: z.ZodObject<…>
 const DatasetFieldTypeSchema: z.ZodEnum<{ string: "string"; number: "number"; boolean: "boolean"; uuid: "uuid"; date: "date"; integer: "integer"; }>
+const DatasetFilterSchema: z.ZodObject<…>
 const DatasetInputSchema: z.ZodObject<…>
+const DatasetMetricSchema: z.ZodObject<…>
+const DatasetQueryFilterSchema: z.ZodObject<{ field: z.ZodString; op: z.ZodOptional<z.ZodEnum<{ in: "in"; eq: "eq"; ne: "ne"; gte: "gte"; lte: "lte"; }>>; values: z.ZodArray<z.ZodString>; }, z.core.$strict>
+const DatasetQueryOrderBySchema: z.ZodObject<{ field: z.ZodString; is_desc: z.ZodOptional<z.ZodBoolean>; }, z.core.$strict>
 const DatasetQuerySchema: z.ZodObject<…>
 const DatasetResultSchema: z.ZodObject<…>
 const DatasetSchema: z.ZodObject<…>
@@ -293,13 +300,18 @@ type IdpGroupMapping = S['IdpGroupMapping']
 const IdpGroupMappingInputSchema: z.ZodObject<{ group_id: z.ZodUUID; provider_id: z.ZodString; idp_group: z.ZodString; }, z.core.$strict>
 const IdpGroupMappingSchema: z.ZodObject<{ version: z.ZodOptional<z.ZodInt>; id: z.ZodUUID; provider_id: z.ZodString; idp_group: z.ZodString; group_id: z.ZodUUID; created_by: z.ZodUUID; created_at: z.ZodISODateTime; }, z.core.$strict>
 type ImportRow = S['ImportRow']
+const ImportRowChangeSchema: z.ZodObject<{ field: z.ZodString; before: z.ZodOptional<z.ZodUnknown>; after: z.ZodOptional<z.ZodUnknown>; }, z.core.$strip>
 const ImportRowSchema: z.ZodObject<…>
 const ImportSchema: z.ZodObject<…>
 type ImportSession = S['Import']
+const ImportSummarySchema: z.ZodObject<{ to_create: z.ZodInt; to_update: z.ZodInt; unchanged: z.ZodInt; errors: z.ZodInt; }, z.core.$strict>
+const IntegrationPolicyAuthSchema: z.ZodObject<{ type: z.ZodEnum<{ bearer: "bearer"; basic: "basic"; header: "header"; }>; secret_ref: z.ZodString; header: z.ZodOptional<z.ZodString>; username: z.ZodOptional<z.ZodString>; }, z.core.$strict>
 const IntegrationPolicyChangeSchema: z.ZodObject<…>
+const IntegrationPolicyHostSchema: z.ZodObject<{ host: z.ZodString; ports: z.ZodArray<z.ZodInt>; }, z.core.$strict>
 const IntegrationPolicySchema: z.ZodObject<…>
 const IntegrationPolicyStatusSchema: z.ZodObject<…>
 type JobItem = S['Job']
+const JobProgressSchema: z.ZodObject<{ total: z.ZodInt; processed: z.ZodInt; }, z.core.$strict>
 const JobSchema: z.ZodObject<…>
 const JobStatusSchema: z.ZodEnum<{ succeeded: "succeeded"; failed: "failed"; queued: "queued"; running: "running"; cancelled: "cancelled"; expired: "expired"; }>
 const LabelsSchema: z.ZodRecord<z.ZodString, z.ZodString>
@@ -327,6 +339,7 @@ const MarkMyNotificationsReadBodySchema: z.ZodObject<{ ids: z.ZodOptional<z.ZodA
 const MeInputSchema: z.ZodObject<{ name: z.ZodString; locale: z.ZodEnum<{ vi: "vi"; en: "en"; }>; disable_at: z.ZodOptional<z.ZodISODateTime>; }, z.core.$strict>
 const MeSchema: z.ZodObject<…>
 type MetaBanners = S['MetaBanners']
+const MetaBannersNoticeSchema: z.ZodObject<{ level: z.ZodEnum<{ info: "info"; warning: "warning"; critical: "critical"; }>; message: z.ZodObject<{ vi: z.ZodString; en: z.ZodString; }, z.core.$strict>; }, z.core.$strict>
 const MetaBannersSchema: z.ZodObject<…>
 const MetaKindSchema: z.ZodObject<{ kind: z.ZodString; label: z.ZodObject<{ vi: z.ZodString; en: z.ZodString; }, z.core.$strict>; permission: z.ZodString; }, z.core.$strict>
 const MetaModuleSchema: z.ZodObject<{ name: z.ZodString; version: z.ZodString; }, z.core.$strict>
@@ -396,8 +409,12 @@ member PermissionProviderProps initialScopedPermissions?: Record<string, string[
 member PermissionProviderProps skipInitialFetch?: boolean
 const PermissionSchema: z.ZodObject<…>
 type PermissionSource = S['PermissionSource']
+const PermissionSourceRoleSchema: z.ZodObject<{ id: z.ZodUUID; code: z.ZodOptional<z.ZodString>; name: z.ZodString; is_system: z.ZodBoolean; }, z.core.$strict>
 const PermissionSourceSchema: z.ZodObject<…>
+const PluginCapabilitiesEgressSchema: z.ZodObject<{ host: z.ZodString; ports: z.ZodArray<z.ZodInt>; }, z.core.$strict>
+const PluginCapabilitiesPublicRouteSchema: z.ZodObject<{ method: z.ZodString; path: z.ZodString; reason: z.ZodString; }, z.core.$strict>
 const PluginCapabilitiesSchema: z.ZodObject<…>
+const PluginCapabilitiesStorageSchema: z.ZodObject<{ quota_mb: z.ZodInt; max_object_mb: z.ZodInt; max_objects: z.ZodInt; }, z.core.$strict>
 interface PluginCrashInfo
 member PluginCrashInfo pluginId: string
 member PluginCrashInfo requestId?: string
@@ -415,7 +432,11 @@ member PluginErrorBoundaryProps onError?: (error: unknown, pluginId: string) => 
 member PluginErrorBoundaryProps onRetry?: () => void
 member PluginErrorBoundaryProps pluginId: string
 const PluginInputSchema: z.ZodObject<…>
+const PluginJobSchema: z.ZodObject<{ kind: z.ZodString; schedule: z.ZodString; }, z.core.$strict>
+const PluginLimitsSchema: z.ZodObject<{ tier: z.ZodEnum<{ light: "light"; standard: "standard"; heavy: "heavy"; }>; concurrency: z.ZodInt; timeout_ms: z.ZodInt; db_pool: z.ZodInt; job_workers: z.ZodInt; rate_limit: z.ZodNumber; burst: z.ZodInt; }, z.core.$strict>
 type PluginLoader = () => Promise<{ default: WebkitModule; }>
+const PluginPermissionSchema: z.ZodObject<{ code: z.ZodString; description: z.ZodRecord<z.ZodString, z.ZodString>; is_plugin_disabled: z.ZodBoolean; }, z.core.$strict>
+const PluginRouteSchema: z.ZodObject<{ method: z.ZodString; path: z.ZodString; permissions: z.ZodArray<z.ZodString>; is_public: z.ZodBoolean; is_authenticated: z.ZodBoolean; }, z.core.$strict>
 const PluginSchema: z.ZodObject<…>
 function PluginScope(_: {…}): React.JSX.Element
 params PluginScope#0
@@ -426,6 +447,7 @@ interface PluginScopeValue
 member PluginScopeValue Wrapper: React.ComponentType<{ pluginId: string; children: React.ReactNode; }>
 member PluginScopeValue isPlugin: (id: string) => boolean
 const PluginSettingsSchema: z.ZodObject<{ values: z.ZodRecord<z.ZodString, z.ZodUnknown>; version: z.ZodInt; }, z.core.$strict>
+const PluginSubscriptionSchema: z.ZodObject<{ name: z.ZodString; event: z.ZodString; }, z.core.$strict>
 function PluginSurface(_: {…}): React.JSX.Element
 params PluginSurface#0
 member PluginSurface#0 crash?: PluginErrorBoundaryProps['fallback']
@@ -434,6 +456,7 @@ member PluginSurface#0 loader: LazyComponentLoader<any>
 member PluginSurface#0 onError?: PluginErrorBoundaryProps['onError']
 member PluginSurface#0 pluginId: string
 member PluginSurface#0 props?: Record<string, unknown>
+const PluginViolationSchema: z.ZodObject<{ kind: z.ZodString; value: z.ZodString; }, z.core.$strict>
 type PreferencesSeed = Partial<UserPreferences>
 function PreferencesSync(): null
 const PreviewReportBodySchema: z.ZodObject<…>
@@ -461,6 +484,8 @@ const ReportDefinitionSchema: z.ZodObject<…>
 const ReportInputSchema: z.ZodObject<…>
 const ReportRunSchema: z.ZodObject<…>
 const ReportSchema: z.ZodObject<…>
+const ReportSourceErrorSchema: z.ZodObject<…>
+const ReportSourcePreviousResultSchema: z.ZodObject<…>
 const ReportSourceResultSchema: z.ZodObject<…>
 const ReportSourceSchema: z.ZodObject<…>
 const RequestEmailChangeBodySchema: z.ZodObject<{ new_email: z.ZodEmail; }, z.core.$strict>
@@ -537,6 +562,7 @@ const SettingsSessionSchema: z.ZodObject<{ idle_timeout_seconds: z.ZodInt; absol
 const SettingsSmtpInputSchema: z.ZodObject<{ host: z.ZodString; username: z.ZodString; port: z.ZodInt; from: z.ZodUnion<readonly [ z.ZodEmail, z.ZodString ]>; tls_mode: z.ZodEnum<{ starttls: "starttls"; tls: "tls"; none: "none"; }>; }, z.core.$strict>
 const SettingsSmtpPatchSchema: z.ZodNullable<…>
 const SettingsSmtpSchema: z.ZodObject<…>
+const SettingsWarningSchema: z.ZodObject<{ code: z.ZodString; setting: z.ZodString; message: z.ZodObject<{ vi: z.ZodString; en: z.ZodString; }, z.core.$strict>; }, z.core.$strict>
 function Slot(_: SlotProps): React.JSX.Element | null
 interface SlotContribution
 member SlotContribution component: LazyComponentLoader<any>
@@ -624,9 +650,11 @@ type User = S['User']
 type UserApiToken = S['UserApiToken']
 const UserApiTokenInputSchema: z.ZodObject<{ expires_at: z.ZodISODateTime; name: z.ZodString; scope_id: z.ZodOptional<z.ZodUUID>; permissions: z.ZodArray<z.ZodString>; scope_module: z.ZodOptional<z.ZodString>; }, z.core.$strict>
 const UserApiTokenSchema: z.ZodObject<…>
+const UserGroupRefSchema: z.ZodObject<{ id: z.ZodUUID; name: z.ZodString; }, z.core.$strict>
 type UserIdentity = S['Identity']
 const UserInputSchema: z.ZodObject<{ name: z.ZodString; locale: z.ZodEnum<{ vi: "vi"; en: "en"; }>; disable_at: z.ZodOptional<z.ZodISODateTime>; }, z.core.$strict>
 const UserInviteRequestSchema: z.ZodObject<…>
+const UserInviteRoleBindingSchema: z.ZodObject<{ role_id: z.ZodUUID; scope: z.ZodOptional<z.ZodString>; }, z.core.$strict>
 type UserPreferences = S['UserPreferences']
 const UserPreferencesInputSchema: z.ZodObject<…>
 type UserPreferencesPatch = S['UserPreferencesPatch']
