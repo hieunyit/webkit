@@ -344,31 +344,3 @@ func publishPluginRecorded(ctx context.Context, tx pgx.Tx, r store.AppendChained
 		r.ID, r.Action, r.OccurredAt, r.Result)
 	return err
 }
-
-// RunPluginDrain chains queued plugin entries every interval (and when woken), until ctx ends. Errors are logged by
-// the caller through onErr.
-func (s *Service) RunPluginDrain(ctx context.Context, interval time.Duration, wake <-chan struct{}, onErr func(error)) {
-	if s.DB == nil {
-		return
-	}
-	if interval <= 0 {
-		interval = time.Second
-	}
-	t := time.NewTicker(interval)
-	defer t.Stop()
-	for {
-		if _, err := s.DrainPlugin(ctx); err != nil && !errors.Is(err, context.Canceled) && onErr != nil {
-			onErr(err)
-		}
-		var n int64
-		if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM core.audit_plugin_pending`).Scan(&n); err == nil {
-			metrics.AuditPluginPending.Set(float64(n))
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		case <-wake:
-		}
-	}
-}

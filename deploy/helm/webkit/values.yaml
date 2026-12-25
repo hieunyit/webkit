@@ -303,6 +303,9 @@ metrics:
       dbConnectionBudgetRatio: 0.8
       # P1: pending events + queued jobs of a plugin that is not enabled (WebkitPluginBacklog, 30m).
       pluginBacklog: 1000
+      # Plugin audit entries queued and not chained yet, all plugins (WebkitAuditPluginPending, 10m). A plugin's audited
+      # writes are refused at core.plugin_grants.audit_max_pending (10000 by default); keep this well below it.
+      auditPluginPending: 2000
     # SEC-27 / spec 9.4: security alerts over webkit_security_events_total{action} (for: 0m, fire on the event itself)
     # and the audit forwarder (gap #3). Runbook: docs/runbook.md section 10; SIEM equivalents: docs/guides/siem.md.
     securityAlerts:

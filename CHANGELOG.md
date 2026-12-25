@@ -11,6 +11,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Added
 
+- Alert `WebkitAuditPluginPending` (warning): plugin audit entries queued and not chained for 10 minutes above `metrics.prometheusRule.thresholds.auditPluginPending` (default 2000; a plugin's audited writes are refused at 10000). The gauge `webkit_audit_plugin_pending` is now updated by the plugin audit drain loop at least every 15 seconds; before, nothing in the server set it. Runbook: "Plugin bị ngắt hoặc lỗi".
 - CI: the OpenAPI breaking-change check now fails on a breaking change of `api/core.openapi.yaml` (it never did before). Added response fields and enum values only warn; an intended break needs the label `api-break-approved` and a `docs/DECISIONS.md` section.
 
 - Jobs: the claim lease of a run is configurable. `JobHandler.Lease` sets it per job kind, and `jobs.lease_duration` sets the default (5m, unchanged). The lease is renewed every third of it while the handler runs, so a short lease (e.g. 20s) lets another worker take over a job whose replica stopped within seconds instead of minutes. Values under 5s are raised to 5s.
@@ -115,6 +116,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Changed
 
+- Docs: `Machines.RequireInTx` (experimental) must be called on the transaction `Deps.Tx.WithTx` passed in, not inside a savepoint that may be rolled back; rolling back that savepoint undoes the check and releases the credential lock before the commit. The architecture document no longer says the lock is held through commit in every case.
 - Tests and CI: the rolling-upgrade check compares with a recent baseline and also covers a machine credential request, job lease takeover and an idempotent retry of a secret-returning route across old and new pods; the mock e2e suite keeps a trace and a screenshot on failure.
 - CI: on a release tag the image is pushed to `ghcr.io` only after the Trivy scan passed (it was pushed first).
 - Web packages: Radix UI primitives (dialog, dropdown-menu, tabs, toast, tooltip) are on their latest minor releases, and the plugin client has a read-only accessor for the configured API base URL.
@@ -191,6 +193,9 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Fixed
 
+- Plugin audit backpressure: a runner request that finds the drain loop more than 200 entries behind now waits for the drain pass in flight on its pod, and retries for up to one second while another pod's drain holds the oldest entries. Before, its own drain skipped the rows that drain held and returned at once, so the request was not slowed down.
+- Plugin audit read-your-writes: the audit entries of an isolated plugin's batch (`platform/batch`, e.g. `resources:batchUpdate`), and entries a plugin writes on a savepoint of the host transaction, are again chained into `core.audit_events` before the response, instead of up to a second later by the drain loop.
+- Plugin audit backpressure: the host's estimate of the plugin audit backlog now counts queued entries instead of transactions, so runner requests that write two or more audit entries per transaction wait for a drain once 200 entries are behind, as documented.
 - Jobs: the claim lease of a running job is now set and checked with the database clock, so clock differences between replicas no longer make one take over a job that another is still running.
 - `Idempotency-Key`: a failure to record how a request ended (complete or release of the key) is logged at Warn and counted in `webkit_best_effort_failures_total{op="idempotency.complete"|"idempotency.abort"}` instead of being dropped.
 - `Idempotency-Key`: a 412 or 428 (precondition) response is no longer stored, so a retry with the same key and the current `If-Match` runs instead of replaying the old error for 24 hours.

@@ -789,8 +789,9 @@ hợp đồng `machine_tx`, nên không bỏ. Đã làm thêm:
   `pg_notify` trong transaction: 2 174 / 2 099 tps, trễ 7,4-7,6 ms. Dòng xếp qua `Deps.Tx` vẫn được nối ngay sau commit
   (read-your-writes), dòng khác trong vòng một giây (vòng drain); MAC, hash chain, cách ly khoá giữ nguyên.
 - `DrainingTx` chỉ drain khi transaction đã xếp dòng qua `Deps.Audit` (`auditport.NoteQueued`); test
-  `TestDrainingTxDrainsOnlyAfterQueuedEntries`. Dòng xếp trên transaction không theo dõi được (savepoint lồng, transaction
-  riêng của plugin) do vòng drain nối trong vòng một giây.
+  `TestDrainingTxDrainsOnlyAfterQueuedEntries`. Dòng được đánh dấu ngay chỗ xếp hàng (`audit.Service.appendPlugin`, nên
+  gồm cả dòng batch ghi cuối lô) và theo connection của transaction, nên savepoint của transaction host cũng tính. Dòng
+  xếp trên transaction riêng của plugin do vòng drain nối trong vòng một giây.
 - Không đổi: chặn tràn hàng đợi đếm tối đa `audit_max_pending` dòng của plugin mỗi lần append (`EXPLAIN ANALYZE`: 1,07 ms
   ở 1 053 dòng chờ, ~1 µs mỗi dòng). Khi drain theo kịp, hàng đợi ngắn; một bộ đếm chính xác O(1) cần một dòng nóng (khoá
   tranh chấp), một phép đếm ước lượng thì nới giới hạn. Ghi lại để đo dưới tải thật.
@@ -847,9 +848,13 @@ Load test CronHub đo 7,4 commit mỗi request; phần còn lại là đọc c�
    request; request khác giữ read-your-writes. Khi không có vòng drain (harness không chạy `Run`) vẫn drain ngay như cũ.
    Vòng drain đo hàng đợi sau lượt còn để ước lượng dương (`audit.Service.PluginPending`, một `count(*)` trên core) và chạy tiếp ngay khi
    còn dòng chờ (một lượt `DrainPlugin` chỉ nối tối đa 200 dòng mỗi plugin). Khi ước lượng vượt `machineDrainLag` (200
-   dòng), request máy chờ một lượt drain thay vì đánh thức (`drainBehind`): một request chạy drain, các request khác chờ
-   nó xong thay vì xếp hàng trên khoá đầu chuỗi, mỗi cái một lô riêng (bản đầu không có bước này: hàng đợi tăng đều ~100
-   dòng/giây ở tải bão hoà, rồi p99 3 s khi mọi request cùng drain).
+   dòng; ước lượng cộng số dòng audit mỗi transaction đã xếp, cùng đơn vị với số dòng một lượt drain trừ đi), request
+   máy chờ một lượt drain thay vì đánh thức (`drainBehind`). Request chờ lượt drain đang chạy trên pod (của vòng drain
+   hoặc của request khác) hoặc tự chạy một lượt, không xếp hàng trên khoá đầu chuỗi, mỗi cái một lô riêng (bản đầu không
+   có bước này: hàng đợi tăng đều ~100 dòng/giây ở tải bão hoà, rồi p99 3 s khi mọi request cùng drain). Lượt drain không
+   nối được dòng nào trong khi ước lượng vẫn vượt ngưỡng (dòng cũ nhất đang bị drain của pod khác giữ, `SKIP LOCKED` trả
+   về ngay) thì request nghỉ 50 ms rồi thử lại, tổng thời gian chờ tối đa 1 s mỗi request. Chờ trên channel trong
+   process, không chờ khoá DB, nên không tạo vòng chờ với vòng drain.
 
 Thêm: vé không được transaction nào lấy thì bị xoá khi request kết thúc (middleware), vé của transaction không commit bị
 xoá ngay sau rollback (`OnAbort`). Cả hai chỉ chạy ở đường lỗi.
@@ -949,12 +954,18 @@ Thông lượng ở đây bị giới hạn bởi pool plugin 4 kết nối và 
 
 - Vé là bearer cho role plugin trong tối đa 15 s nếu id lộ (xem trên); id không bao giờ ra khỏi host trừ dạng tham số bind
   (câu `machine_require` luôn dùng `QueryExecModeExec`, kể cả khi `db.query_exec_mode` là `simple_protocol`).
-- Rollback một savepoint bao quanh `RequireInTx` có thể nhả khoá credential sớm, trên cả hai đường (vé và proof gắn
-  transaction id); theo dõi riêng.
+- Rollback một savepoint bao quanh `RequireInTx` nhả khoá credential trước commit, trên cả hai đường (vé và proof gắn
+  transaction id), và trả lại vé đã tiêu thụ. Hợp đồng (`module.Machines`, docs/architecture/human-transaction-authorization.md)
+  yêu cầu gọi `RequireInTx` trên chính transaction, không trong savepoint có thể rollback. Vé trả lại không ai dùng được
+  (host đã đánh dấu đã dùng, id không ra khỏi host), hết hạn sau 15 s và job dọn xoá. Không xoá vé đó ngay sau commit:
+  mọi request máy sẽ tốn thêm một câu trên pool lõi. Test `TestMachineRequireInsideRolledBackSavepoint`.
 - Vé ghi cho mọi request máy đã xác thực, kể cả request không tới `RequireInTx`; middleware xoá vé đó lúc request kết thúc
   (một câu, chỉ ở đường lỗi), phần còn sót (process chết) hết hạn sau 15 s và job dọn mỗi 15 phút.
 - Drain của request máy không còn read-your-writes: dòng audit của runner vào `core.audit_events` sau commit, khi vòng
   drain chạy (đo: hàng đợi 100 đến 150 dòng ở tải bão hoà, kể cả lượt 40 s, nối hết trong 0,2 đến 0,4 s sau tải).
-  Ước lượng độ trễ của vòng drain là theo pod; nhiều pod cùng drain thì mỗi pod đo cả hàng đợi chung, nên chỉ có thể
-  vào chế độ chờ sớm hơn, không muộn hơn.
+  Ước lượng độ trễ của vòng drain là theo pod, và có thể lệch:
+  - Lệch thấp khi nhiều pod: mỗi pod chỉ cộng dòng do commit của chính nó, nhưng trừ mọi dòng nó nối (cả của pod khác),
+    kẹp ở 0 và đo lại ít nhất mỗi 15 s, nên backpressure có thể bật trễ tới 15 s.
+  - Lệch cao sau một savepoint bị rollback (dòng đã đếm nhưng không commit); vòng drain đo lại sau mỗi lượt khi ước lượng
+    còn dương, nên chỉ kéo dài tới lượt kế tiếp.
 - Handler chạy quá 10 s trước `RequireInTx` đi đường cũ (thêm một transaction host).

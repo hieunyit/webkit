@@ -32,7 +32,15 @@ func (m *Manager) SetAuditDrain(drain func(context.Context) (int, error)) {
 
 // drainAudit chains queued plugin audit entries now (no-op without SetAuditDrain). Errors are logged: the entries
 // stay queued and the loop retries.
-func (m *Manager) drainAudit(ctx context.Context) (chained int) {
+func (m *Manager) drainAudit(ctx context.Context) {
+	m.drainAuditWithin(ctx, drainTimeout)
+}
+
+// drainTimeout bounds one drain started by drainAudit (a request's read-your-writes drain, a drain loop pass).
+const drainTimeout = 3 * time.Second
+
+// drainAuditWithin is drainAudit with the drain bounded by limit instead of drainTimeout.
+func (m *Manager) drainAuditWithin(ctx context.Context, limit time.Duration) (chained int) {
 	m.auditMu.RLock()
 	d := m.auditDrain
 	m.auditMu.RUnlock()
@@ -41,7 +49,7 @@ func (m *Manager) drainAudit(ctx context.Context) (chained int) {
 	}
 	// Bounded: a drain that waits (the head is locked by a long core transaction) never stalls the plugin request;
 	// the entries stay queued and the loop chains them.
-	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 	defer cancel()
 	n, err := d(dctx)
 	if n > 0 {
@@ -58,29 +66,72 @@ func (m *Manager) drainAudit(ctx context.Context) (chained int) {
 	return n
 }
 
-// drainBehind runs one drain on behalf of the machine requests that found the drain loop behind, and makes the others
-// wait for it rather than start their own: concurrent drains would only queue on the chain head lock, each with its
-// own batch.
-func (m *Manager) drainBehind(ctx context.Context) {
+// drainFlight is the drain in flight on this pod (drainShared): the drain loop's pass or a drainBehind.
+type drainFlight struct {
+	done    chan struct{}
+	chained int // set before done is closed
+}
+
+// drainShared runs one drain, or waits for the one in flight on this pod and returns what that one chained. The
+// drain loop and the machine requests that found it behind (drainBehind) share it: concurrent drains on one pod would
+// only skip each other's rows (DrainPlugin claims them with SKIP LOCKED) or queue on the chain head lock. Waiting on a
+// channel, not on a database lock, cannot deadlock with the drain loop. A drain it starts is bounded by limit.
+func (m *Manager) drainShared(ctx context.Context, limit time.Duration) int {
 	m.auditMu.Lock()
 	if f := m.auditFlight; f != nil {
 		m.auditMu.Unlock()
 		select {
-		case <-f:
+		case <-f.done:
+			return f.chained
 		case <-ctx.Done():
+			return 0
 		}
-		return
 	}
-	f := make(chan struct{})
+	f := &drainFlight{done: make(chan struct{})}
 	m.auditFlight = f
 	m.auditMu.Unlock()
 	defer func() {
 		m.auditMu.Lock()
 		m.auditFlight = nil
 		m.auditMu.Unlock()
-		close(f)
+		close(f.done)
 	}()
-	m.drainAudit(ctx)
+	f.chained = m.drainAuditWithin(ctx, limit)
+	return f.chained
+}
+
+// drainBehindWait bounds how long one machine request waits in drainBehind, and drainBehindRetry the pause between
+// two tries when a drain chained nothing.
+const (
+	drainBehindWait  = time.Second
+	drainBehindRetry = 50 * time.Millisecond
+)
+
+// drainBehind holds back a machine request that found the drain loop behind (P4-02): it waits for the drain in flight
+// on this pod (usually the loop's pass) or runs one (drainShared). A drain that chained nothing while the estimate is
+// still above machineDrainLag found the oldest rows claimed by a drain on another pod (SKIP LOCKED returns at once):
+// the request pauses and tries again rather than go on as if the queue had moved. The wait is bounded by
+// drainBehindWait (about one drain loop tick), including a drain the request starts itself, so a stale estimate costs
+// a request at most that much; the loop measures the queue and corrects the estimate.
+func (m *Manager) drainBehind(ctx context.Context) {
+	wctx, cancel := context.WithTimeout(ctx, drainBehindWait)
+	defer cancel()
+	deadline, _ := wctx.Deadline()
+	for {
+		// A drain this request starts gets what is left of the budget, not drainTimeout: the bound holds either way.
+		left := time.Until(deadline)
+		if left < drainBehindRetry {
+			return
+		}
+		if m.drainShared(wctx, min(left, drainTimeout)) != 0 || m.auditBehind.Load() <= machineDrainLag {
+			return
+		}
+		select {
+		case <-wctx.Done():
+			return
+		case <-time.After(drainBehindRetry):
+		}
+	}
 }
 
 // machineDrainLag bounds the entries machine requests leave to the drain loop (DrainingTx, an estimate per pod) before
@@ -88,14 +139,16 @@ func (m *Manager) drainBehind(ctx context.Context) {
 const machineDrainLag = 200
 
 // SetAuditPending wires the count of queued plugin audit entries (audit.Service.PluginPending): the drain loop sets
-// its estimate of how far behind it is (machineDrainLag) from it after a pass that did not bring the estimate to 0.
+// its estimate of how far behind it is (machineDrainLag) from it after a pass that did not bring the estimate to 0,
+// and at least every auditMeasureEvery, and publishes it as webkit_audit_plugin_pending.
 func (m *Manager) SetAuditPending(pending func(context.Context) (int, error)) {
 	m.auditMu.Lock()
 	m.auditPending = pending
 	m.auditMu.Unlock()
 }
 
-// measureAuditBehind sets the drain loop's backlog estimate from the queue (no-op without SetAuditPending).
+// measureAuditBehind sets the drain loop's backlog estimate from the queue and publishes the count as
+// webkit_audit_plugin_pending (no-op without SetAuditPending).
 func (m *Manager) measureAuditBehind(ctx context.Context) {
 	m.auditMu.RLock()
 	p := m.auditPending
@@ -107,8 +160,14 @@ func (m *Manager) measureAuditBehind(ctx context.Context) {
 	defer cancel()
 	if n, err := p(pctx); err == nil {
 		m.auditBehind.Store(int64(n))
+		metrics.AuditPluginPending.Set(float64(n))
 	}
 }
+
+// auditMeasureEvery bounds the time between two measures of the queue by the drain loop when its estimate is 0: the
+// gauge stays fresh for the WebkitAuditPluginPending alert, and an estimate that drifted (entries queued outside a
+// tracked machine transaction, other pods) is corrected. One count(*) per pod per interval.
+const auditMeasureEvery = 15 * time.Second
 
 // SetWatchdog configures the DB watchdog started by Run (P7).
 func (m *Manager) SetWatchdog(cfg WatchdogConfig) { m.watchdog = cfg }
@@ -120,10 +179,13 @@ func (m *Manager) RunAuditLoop(ctx context.Context) {
 	defer m.auditLoopOn.Store(false)
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
+	var measured time.Time
 	for {
-		n := m.drainAudit(ctx)
-		if m.auditBehind.Load() > 0 { // what this pass chained did not cover the estimate: measure the queue
+		n := m.drainShared(ctx, drainTimeout)
+		// What this pass chained did not cover the estimate, or the last measure is old: measure the queue.
+		if m.auditBehind.Load() > 0 || time.Since(measured) >= auditMeasureEvery {
 			m.measureAuditBehind(ctx)
+			measured = time.Now()
 		}
 		if n > 0 && m.auditBehind.Load() > 0 && ctx.Err() == nil {
 			continue // behind (a drain chains at most a batch share per plugin): go on at once

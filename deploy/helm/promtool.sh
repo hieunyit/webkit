@@ -12,6 +12,7 @@ trap 'rm -rf "$work"' EXIT
 # default in values.yaml does not move the tests. The namespace is pinned because the certificate rules select on it.
 pins=metrics.prometheusRule.thresholds.error5xxRate=0.01,metrics.prometheusRule.thresholds.p95LatencySeconds=0.3
 pins+=,metrics.prometheusRule.thresholds.jobQueueBacklog=500,metrics.prometheusRule.thresholds.failedLoginsPer5m=50
+pins+=,metrics.prometheusRule.thresholds.auditPluginPending=2000
 pins+=,metrics.prometheusRule.slo.availability=0.995
 pins+=,monitoring.certManagerAlerts.warnDays=21,monitoring.certManagerAlerts.criticalDays=7
 # shellcheck disable=SC2086 # HELM may be a docker run prefix

@@ -318,7 +318,7 @@ Bật bằng `metrics.prometheusRule.enabled=true`.
 | WebkitDBConnectionBudgetHigh | warning | Kế hoạch kết nối (replica × (max_conns + LISTEN + pool privacy + Σ pool plugin) + dự phòng) vượt 80% `max_connections` hoặc CONNECTION LIMIT của role app. Trên 100% pod không khởi động (log "db connection budget exceeded"). Xem mục 10.1. |
 | WebkitRedisFailing | warning | Redis lỗi liên tục 10 phút. App vẫn chạy bằng PostgreSQL nhưng chậm hơn; khoá tài khoản hay thu hồi quyền có thể trễ tối đa 5 giây với request đọc. Xem docs/guides/redis.md. |
 | WebkitPluginTripped (warning) / WebkitPluginTrippedRepeatedly, WebkitPluginBreakerExhausted (critical) / WebkitPluginFailed / WebkitPluginBacklog | critical / warning / warning | Plugin bị ngắt cầu dao, lỗi lúc khởi động, hoặc tồn đọng event/job khi tắt. Xem mục "Plugin bị ngắt hoặc lỗi". |
-| WebkitPluginWatchdogTerminations / WebkitAuditPluginForged | warning / critical | Watchdog ngắt phiên DB của plugin; audit plugin có MAC sai. Xem mục "Plugin bị ngắt hoặc lỗi". |
+| WebkitPluginWatchdogTerminations / WebkitAuditPluginForged / WebkitAuditPluginPending | warning / critical / warning | Watchdog ngắt phiên DB của plugin; audit plugin có MAC sai; hàng đợi audit của plugin tồn đọng. Xem mục "Plugin bị ngắt hoặc lỗi". |
 | WebkitBreakGlassUsed | critical | Có người dùng tài khoản khẩn cấp. Xem mục 10.3. |
 | WebkitSuperAdminGranted | warning | Vừa gán vai trò super_admin. Xem mục 10.4. |
 | WebkitMFADisabled | warning | MFA của một tài khoản bị tắt hoặc reset. Xem mục 10.5. |
@@ -372,6 +372,11 @@ Trạng thái plugin xem ở trang Quản trị › Hệ thống › Plugin, ho�
 - **WebkitPluginWatchdogTerminations**: watchdog đã ngắt phiên DB của plugin; nhãn `reason` là `idle_in_transaction`, `statement_timeout`, `advisory_lock` hoặc `blocking_core`. Mỗi lần ngắt cũng tính vào cầu dao. Tìm log `plugin watchdog terminated a DB backend` với `plugin=<id>`; lặp lại thì tắt plugin và báo tác giả (giữ transaction mở, tự gỡ guard bằng `SET`).
 - **WebkitAuditPluginQuarantined**: dòng audit plugin bị cách ly vì trùng id (replay/gửi hai lần) hoặc ghi lỗi. Xem `SELECT quarantine_reason, count(*) FROM core.audit_plugin_quarantine GROUP BY 1`; replay là dấu hiệu plugin cố ý, xử lý như sự cố bảo mật.
 - **WebkitAuditPluginForged** (critical): có dòng audit của plugin xếp hàng bằng SQL thô với MAC sai (không qua `Deps.Audit`). Dòng đó bị cách ly ở `core.audit_plugin_quarantine`, không vào chuỗi. Nếu đang xoay khoá mà pod chưa có `WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS` thì đây là báo động giả: thêm khoá cũ. Coi là sự cố bảo mật (mục 5): tắt plugin, rà soát code và dependency của nó.
+- **WebkitAuditPluginPending:** `webkit_audit_plugin_pending` (số dòng ở `core.audit_plugin_pending` chưa được nối vào chuỗi, mọi plugin; vòng drain đo ít nhất mỗi 15 giây) vượt `thresholds.auditPluginPending` (mặc định 2000) trong 10 phút. Khi một plugin chạm `core.plugin_grants.audit_max_pending` (mặc định 10000) thì mọi thao tác ghi có audit của plugin đó bị từ chối cho tới khi hàng đợi giảm. Không mất dữ liệu: dòng còn trong hàng đợi được nối ở lượt sau.
+  1. Xem plugin nào đang dồn: `SELECT plugin_id, count(*), min(queued_at) FROM core.audit_plugin_pending GROUP BY 1 ORDER BY 2 DESC`.
+  2. Tìm log `plugin audit entries not chained yet` (lỗi của lượt drain: khoá đầu chuỗi bị giữ, DB chậm, pool lõi cạn). Kiểm `pg_stat_activity` cho transaction lõi giữ lâu và `WebkitDBPoolWaiting`.
+  3. Nếu không có lỗi mà hàng đợi vẫn tăng: plugin ghi audit nhanh hơn tốc độ nối chuỗi (một lượt nối tối đa 200 dòng mỗi plugin). Request runner của plugin đó đã tự chậm lại khi tồn quá 200 dòng; giảm tải của plugin (số runner, tần suất) hoặc thêm replica.
+  4. Dòng bị cách ly không nằm trong số này; xem `WebkitAuditPluginQuarantined`.
 - **WebkitPluginBacklog:** event và job của plugin đang tắt vượt `thresholds.pluginBacklog`. Bật lại plugin để xử lý hết. Nếu muốn bỏ hẳn plugin thì dọn các delivery `pending` của subscription đó.
 - **pending_approval:** năng lực trong manifest đổi so với lần duyệt trước. Super admin xem phần khác biệt trên trang Plugin rồi duyệt (`:approveCapabilities`).
 

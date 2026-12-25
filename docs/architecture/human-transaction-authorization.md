@@ -136,10 +136,14 @@ certificate and matching `wkmt_` bearer as one generation before using it.
 Register machine POSTs with `module.MachineOnly("<plugin>:runner")`. After locking the target records and
 writing the domain audit entry, call `Deps.Machines.RequireInTx` with the exact runner, scope, environment and
 protocol as the final gate. The host checks the TLS leaf and bearer together. `core_api.machine_require` locks the
-credential row through commit and reads the plugin, IAM and permission rows after taking that lock; every change that
-would refuse the credential (revocation, disabled account or owner, binding, role permission, permission, grant or
-plugin state) locks or revokes that credential row through a trigger, so it waits for the open transaction, or the
-transaction sees it. A machine endpoint always processes duplicates through its transaction.
+credential row until the transaction ends and reads the plugin, IAM and permission rows after taking that lock; every
+change that would refuse the credential (revocation, disabled account or owner, binding, role permission, permission,
+grant or plugin state) locks or revokes that credential row through a trigger, so it waits for the open transaction,
+or the transaction sees it. This holds when `RequireInTx` runs on the transaction itself. Inside a savepoint
+(`tx.Begin` or SQL `SAVEPOINT`) that is later rolled back, PostgreSQL undoes the check with the savepoint: the
+credential lock is released before the commit, and a request ticket it consumed is restored (the host has marked it
+used and never sends it again; it expires after 15 seconds and the proof cleanup removes it). Do not call
+`RequireInTx` inside a savepoint that may be rolled back; call it again after such a rollback if writes follow. A machine endpoint always processes duplicates through its transaction.
 
 The authentication query of a runner request also writes its request ticket: a `core.machine_tx_proofs` row without
 a transaction id, for that credential, generation and scope, valid for 15 seconds. When the plugin calls

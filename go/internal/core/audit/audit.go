@@ -702,7 +702,8 @@ func (s *Service) pluginFields(e module.AuditEntry) []string {
 
 // appendPlugin queues r through core_api.audit_append in the plugin's transaction (P2, P7). The plugin never locks
 // the chain head: the core chains the entry later on its own pool (DrainPlugin), after checking the entry MAC
-// computed here with a key derived from the audit HMAC key, which never leaves this service.
+// computed here with a key derived from the audit HMAC key, which never leaves this service. It notes the entry
+// (auditport.NoteQueued) here, where it is queued, whether it comes from InTxPlugin or from a batch's WriteDeferred.
 func (s *Service) appendPlugin(ctx context.Context, tx pgx.Tx, plugin string, r store.AppendChainedEventParams) error {
 	forward := s.ForwardEvents && r.Action != "audit.forward"
 	r.Module = plugin
@@ -717,6 +718,7 @@ func (s *Service) appendPlugin(ctx context.Context, tx pgx.Tx, plugin string, r 
 		r.Ip, r.UserAgent, r.ActorName, r.ActorEmail, forward, mac); err != nil {
 		return fmt.Errorf("core_api.audit_append: %w", err)
 	}
+	auditport.NoteQueued(tx) // the host transaction (plugins.Manager.DrainingTx) chains it after the commit
 	return nil
 }
 
