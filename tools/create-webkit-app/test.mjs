@@ -154,7 +154,7 @@ test('generated project compiles against the real webkit API (go build) and its 
   assert.match(main, /app\.Use\(orders\.Module\(\)\)/);
   assert.equal(fs.existsSync(path.join(target, 'go', 'webkit')), false);
 
-  const goCmd = 'go mod tidy && go build -o /dev/null ./... && go vet ./...';
+  const goCmd = 'go mod tidy && go build -o /dev/null ./... && go vet ./... && go test ./modules/...';
   if (hasCmd('go')) {
     execFileSync('sh', ['-c', goCmd], { cwd: target, stdio: 'inherit' });
   } else if (hasCmd('docker')) {
@@ -328,4 +328,18 @@ test('N-03: --webkit-ref without published npm packages is refused unless --allo
   assert.match(allowed.warnings[0], /npm install in web\/ will fail/);
   assert.deepEqual(releaseGate(opts, false, true), { ok: true, warnings: [] });
   assert.deepEqual(releaseGate({ webkitVersion: NO_TAG, webkitPath: '/x' }, false, false), { ok: true, warnings: [] });
+});
+
+test('DX4-01: the generated README lists the setup its dependency source needs', () => {
+  const dir = path.join(tmpRoot, 'readme-app');
+  const local = buildFiles(parseArgs(['readme-app', '--dir', dir, '--webkit-path', wsRoot]))['README.md'];
+  const rel = path.relative(dir, wsRoot).split(path.sep).join('/');
+  assert.ok(local.includes(`(cd ${rel}/web && npm ci && npm run build:libs)`), local);
+  assert.ok(local.includes(`npm ci --prefix ${rel}/tools/webkit-plugin --ignore-scripts`));
+  assert.doesNotMatch(local, /read:packages|GOPRIVATE|\\/);
+  const release = buildFiles(parseArgs(['readme-app', '--dir', dir]))['README.md'];
+  assert.match(release, /read:packages/);
+  assert.doesNotMatch(release, /build:libs/);
+  const byRef = buildFiles(parseArgs(['readme-app', '--dir', dir, '--webkit-ref', 'abc1234']))['README.md'];
+  assert.match(byRef, /go get github\.com\/hieunyit\/webkit@abc1234/);
 });
