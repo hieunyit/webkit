@@ -1,6 +1,6 @@
 # Đóng góp cho webkit
 
-Repo [chưa được cấp phép](README.md#giấy-phép). Lỗ hổng bảo mật báo theo [SECURITY.md](SECURITY.md), không mở issue.
+Repo phát hành theo giấy phép [MIT](LICENSE); đóng góp của bạn được phát hành theo cùng giấy phép. Lỗ hổng bảo mật báo theo [SECURITY.md](SECURITY.md), không mở issue.
 
 ## Chuẩn bị
 

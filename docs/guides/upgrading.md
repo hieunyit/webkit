@@ -14,7 +14,7 @@ Tài liệu này dành cho người đang chạy webkit từ một commit `maste
 - [ ] `app.deploy_env` là một giá trị hợp lệ; `policies.inactive_lock_days` là `0` hoặc từ `8` ([mục 3](#3-appdeploy_env-chỉ-nhận-giá-trị-trong-danh-sách), [mục 4](#4-policiesinactive_lock_days-là-0-hoặc-từ-8)).
 - [ ] Đã chạy `webkit-plugin sync`, commit kết quả, và biết plugin nào cần duyệt ([mục 5](#5-plugin-lần-cài-đầu-cần-được-duyệt), [mục 6](#6-plugin-role-migration-và-giới-hạn-mặc-định)).
 - [ ] Đã sửa script gọi `anonymize-copy`, `rotate-keys` và `create-webkit-app` ([mục 7](#7-anonymize-copy-bắt-buộc---confirm-database), [mục 8](#8-rotate-keys-thoát-khác-0-khi-còn-dòng-không-giải-mã-được), [mục 9](#9-create-webkit-app-từ-chối-khi-chưa-có-bản-phát-hành)).
-- [ ] Đã sửa code plugin, client API và giao diện dùng các API đã đổi ([mục 10](#10-code-plugin-client-api-và-giao-diện)).
+- [ ] Đã sửa code plugin, client API và giao diện dùng các API đã đổi ([mục 10](#10-code-plugin-client-api-và-giao-diện), [mục 14](#14-go-api-platformconfig-xoá-hai-field-đặt-tên-struct-observability)).
 - [ ] Đã kiểm quyền của job ẩn danh audit ([Thay đổi hành vi](#thay-đổi-hành-vi-cần-kiểm)).
 - [ ] Bản đang chạy không còn cảnh báo `config <key>:` (thử bằng `WEBKIT_CONFIG_STRICT=true`), vì `config.strict` nay mặc định `true` ([mục 13](#13-configstrict-mặc-định-true)).
 
@@ -34,9 +34,16 @@ Tài liệu này dành cho người đang chạy webkit từ một commit `maste
 | `202612281400` | Migrate job báo lỗi nếu có hàm `core_api` nạp chồng chưa khai báo. |
 | `202612290505` (`machine_tx`, thử nghiệm) | Phải chạy trước binary mới. File này đã được sửa tại chỗ khi chưa phát hành, và goose không chạy lại migration đã áp dụng: database dev hoặc staging đã chạy bản cũ của file thì tạo lại từ đầu. |
 | `202612290506` | Thay thân hàm `core_api.machine_require`, giữ nguyên chữ ký, khoá và lỗi trả về. Chạy sau `202612290505` trong cùng lần `migrate`; không cần thao tác gì thêm. |
+| `202612290601` | Thêm cột `tripped_until`, `trip_streak`, `recovered_at` cho cầu dao plugin. |
+| `202612290701` | Chỉ thay thân `core_api.human_require` (giữ chữ ký và quyền); an toàn khi rolling deploy. |
+| `202612290702` | Chỉ thay thân `core.plugin_approved_list` bằng plpgsql (giữ chữ ký, kết quả, quyền). |
+| `202612290703` | `core.machine_tx_proofs` thành UNLOGGED: cần khoá ACCESS EXCLUSIVE ngắn trên bảng nhỏ. Thời gian chờ khoá bị chặn bởi `db.migrate_lock_timeout` (mặc định 5s); giữ timeout này. Nếu lỗi `55P03`, chạy lại. Sau crash hoặc failover bảng rỗng: request máy đang chạy lúc đó bị từ chối. |
+| `202612290800` | `ALTER FUNCTION ... SET plan_cache_mode` cho `core_api.stats_logins_range` và `stats_audit_range`; không khoá bảng. |
 | `202612290930` | `core_api.machine_require` (action `require`) chỉ khoá dòng credential; thêm trigger `fence_machine_*` trên `core.plugins`, `core.plugin_grants`, `core.permissions`, `core.role_permissions`, `core.role_bindings` để mọi thay đổi làm credential mất hiệu lực khoá dòng credential đó. Giữ chữ ký và lỗi trả về. Thay đổi trạng thái plugin, binding của service account hay quyền `<plugin>:runner` chờ transaction máy đang mở như trước. |
 | `202612290931` | `core_api.audit_append` thôi gửi NOTIFY `webkit_audit_pending`. Host cũ vẫn chạy đúng: dòng audit của plugin được nối chuỗi sau commit `Deps.Tx` hoặc trong vòng một giây. |
 | `202612291000` | `core.machine_tx_proofs.transaction_id` cho phép NULL (chỉ cho vé request `require`, ràng buộc `CHECK` mới) và thay thân `core_api.machine_require`: nhận thêm vé request mà host ghi cùng câu xác thực, và tự từ chối transaction không phải `READ COMMITTED`. Giữ chữ ký, quyền và lỗi trả về; binary cũ vẫn chạy đúng (vẫn ghi proof gắn transaction id). `ADD CONSTRAINT` cần khoá ACCESS EXCLUSIVE ngắn trên bảng nhỏ, thời gian chờ chặn bởi `db.migrate_lock_timeout`. Hạ cấp xoá các vé đang sống: request máy đang chạy lúc đó bị từ chối. |
+
+Sau PgBouncer: nếu bạn đã cấu hình theo bản cũ của [pgbouncer.md](pgbouncer.md), chạy `ALTER ROLE <app role> RESET plan_cache_mode;` để bỏ `force_custom_plan` trên role của app.
 
 Migration dài: tăng `helm upgrade --timeout` (mặc định 5 phút) và xem `migrate.activeDeadlineSeconds` ([runbook mục 2](../runbook.md#2-triển-khai-và-rollback)).
 
@@ -188,6 +195,13 @@ Thông báo trước đây hẹn thay đổi này cho bản major sau; nó có h
 - **Đường lùi tạm thời:** `config.strict: false` (env `WEBKIT_CONFIG_STRICT=false`) trở lại hành vi cũ, chỉ ghi cảnh báo. Đây là lối thoát cho giai đoạn chuyển, không phải cấu hình lâu dài.
 - **Rollback:** đặt `WEBKIT_CONFIG_STRICT=false`, hoặc quay về binary cũ. Không có dữ liệu bị ảnh hưởng.
 
+### 14. Go API `platform/config`: xoá hai field, đặt tên struct observability
+
+- **Trước:** `config.Config` có `HTTP.MaxBodyBytes` và `Seed.Roles`; `Config.Observability` là struct ẩn danh.
+- **Sau:** hai field bị xoá (khoá tương ứng vốn không có tác dụng; giới hạn body JSON cố định 1 MiB, role không được seed từ cấu hình). `Config.Observability` có kiểu tên `config.ObservabilityConfig`, cùng các field.
+- **Việc cần làm:** bỏ các chỗ đọc hai field. Code dùng reflection, type assertion hoặc type switch trên struct observability ẩn danh cần đổi sang `config.ObservabilityConfig`; truy cập field và literal không đổi.
+- **Rollback:** revert code cùng lúc với phiên bản webkit.
+
 ## Thay đổi hành vi cần kiểm
 
 Các thay đổi này không nằm trong `### Breaking` nhưng có thể ảnh hưởng tới bản đang chạy.
@@ -202,6 +216,10 @@ Các thay đổi này không nằm trong `### Breaking` nhưng có thể ảnh h
 | `plugins.workspace.dir` chứa dữ liệu không do webkit tạo làm app từ chối khởi động. | Trỏ tới thư mục riêng. |
 | Helm đặt `GOMEMLIMIT` bằng 80% `resources.limits.memory` (409MiB với 512Mi). Tỷ lệ chưa đo dưới tải. | Theo dõi CPU do GC. Đổi bằng `runtime.goMemLimit`, tắt bằng `off`; `GOMEMLIMIT` trong `extraEnv` được giữ. Rollback chart bỏ biến này. |
 | Handler job và subscriber event có thể đặt timeout. Mặc định vẫn không có. `jobs.handler_timeout` áp cho mọi handler không tự khai, kể cả job dài của lõi (export, import, dọn dữ liệu); quá hạn thì handler bị huỷ context. | Trước khi đặt, kiểm thời gian chạy thật của các job ([cách chọn](module-authoring.md#timeout-cho-job-và-subscriber)). Bỏ cấu hình để về hành vi cũ. |
+| Route cấp secret (`POST /me/api-tokens`, `/me/mfa-factors`, `/me/recovery-codes:regenerate`, `/scim-tokens`, `/service-accounts/{service_account_id}/tokens`): gửi lại cùng `Idempotency-Key` sau khi đã thành công trả 422 `idempotency_key_reused`, không cấp secret mới. | Client retry xử lý mã này; muốn cấp secret khác thì gửi key mới. |
+| `GET /me/personal-data` trả 500 và bật hoặc thêm MFA thất bại khi không ghi được audit. | Giám sát đường ghi audit. |
+| `Build` dừng khi app có component audit lõi mà `Deps.Audit` bị bọc bởi lớp không chuyển tiếp đủ method. | Wrapper audit phải chuyển tiếp `RecordOutcome` và `RecordDenied`. |
+| Đang bảo trì thì super admin vẫn đăng nhập được; có thêm lệnh `webkit maintenance on\|off\|status` ([runbook](../runbook.md)). | Không cần. |
 | `human_tx`, `machine_tx`, `CoreStats` là Experimental. | Không dựa vào chúng ổn định qua các bản MINOR ([public-api.md](public-api.md)). |
 | Test tích hợp từ chối xoá schema `core`, và `testkit` (`ResetModuleSchema`, `NewWithDB`) từ chối xoá schema module, trên database có tên không giống DB test. | Đổi tên DB test, hoặc đặt `WEBKIT_TEST_ALLOW_DROP=1`. Dùng `WEBKIT_TEST_DB`. |
 
@@ -209,15 +227,3 @@ Các thay đổi này không nằm trong `### Breaking` nhưng có thể ảnh h
 ## Cấu hình khoá và page token
 
 Bản hiện tại không đổi định dạng khoá. Production bắt buộc `WEBKIT_KEYS_PAGE_TOKEN`; ở mọi môi trường, giá trị ngắn hơn 32 byte làm app từ chối khởi động ([mục 13](#13-configstrict-mặc-định-true)). Khoá này không theo keyring: đổi nó làm cursor phân trang và link tải đã ký hết hiệu lực. Cách xoay: [runbook mục 2.2](../runbook.md#22-xoay-khoá).
-
-## Đang mở PR
-
-Các thay đổi sau **chưa merge** khi viết mục này (2026-12-23). Kiểm trạng thái PR trước khi dựa vào chúng.
-
-| PR | Thay đổi dự kiến | Chuẩn bị |
-|---|---|---|
-| [#121](https://github.com/hieunyit/webkit/pull/121) | Cảnh báo lúc khởi động khi `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte. Từ bản này, khi `config.strict` mặc định `true`, khoá ngắn làm app từ chối khởi động ([mục 13](#13-configstrict-mặc-định-true)). | Dùng `openssl rand -base64 32`. |
-| [#122](https://github.com/hieunyit/webkit/pull/122) | Cảnh báo `config <key>: ...` cho key lạ, biến `WEBKIT_*` lạ, giá trị sai kiểu và key không có tác dụng. Tắt cảnh báo key lạ bằng `config.warn_unknown: false`. | Đọc log sau khi nâng cấp và dọn cấu hình. |
-| [#126](https://github.com/hieunyit/webkit/pull/126) | `Build` dừng khi `Deps.Audit` bị bọc bởi lớp không chuyển tiếp đủ method. | Wrapper audit phải chuyển tiếp `RecordOutcome` và `RecordDenied`. |
-| [#127](https://github.com/hieunyit/webkit/pull/127) | `GET /me/personal-data` và bật MFA thất bại khi không ghi được audit. | Giám sát đường ghi audit. |
-| [#136](https://github.com/hieunyit/webkit/pull/136) | Super admin đăng nhập được khi đang bảo trì; thêm `webkit maintenance on\|off\|status`. | Không cần. |

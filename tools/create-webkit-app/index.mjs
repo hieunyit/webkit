@@ -823,6 +823,29 @@ jobs:
       - run: npx --yes @stoplight/spectral-cli lint api/${mod}.openapi.yaml
 `,
 
+    [`modules/${mod}/module_test.go`]: `package ${mod}_test
+
+import (
+\t"net/http"
+\t"testing"
+
+\t"github.com/hieunyit/webkit/go/testkit"
+
+\t"${opts.goModule}/modules/${mod}"
+)
+
+func TestListPermission(t *testing.T) {
+\tdenied := testkit.New(t, testkit.Allow(), ${mod}.Module())
+\tif w := denied.Do("GET", "/api/v1/${resource}", nil); w.Code != http.StatusForbidden {
+\t\tt.Fatalf("without ${mod}:read: got %d want 403", w.Code)
+\t}
+\tallowed := testkit.New(t, testkit.Allow("${mod}:read"), ${mod}.Module())
+\tif w := allowed.Do("GET", "/api/v1/${resource}", nil); w.Code != http.StatusOK {
+\t\tt.Fatalf("got %d %s", w.Code, w.Body.String())
+\t}
+}
+`,
+
     'README.md': `# ${opts.appName}
 
 Dự án khởi tạo từ \`create-webkit-app\` (webkit 1.0). Không chứa bản sao mã khung.
@@ -838,8 +861,7 @@ Dự án khởi tạo từ \`create-webkit-app\` (webkit 1.0). Không chứa b�
 ## Chạy lần đầu
 
 \`\`\`sh
-(cd web && npm install)          # gói @hieunyit/* ở GitHub Packages: cần token read:packages trong ~/.npmrc
-go mod tidy                      # module riêng: export GOPRIVATE=github.com/hieunyit/*
+${firstRunSetup(opts, appDir)}
 make env db migrate
 make admin EMAIL=ban@example.com # in ra link mời
 make dev-server                  # API ở :8080
@@ -848,8 +870,29 @@ make dev-web                     # terminal khác; mở link mời tại http://
 
 Đổi \`api/*.openapi.yaml\` thì chạy \`make gen-api\`. Nếu đổi cổng 5432, 8080 hay 5173, sửa \`.env\` và
 \`web/vite.config.ts\` cho khớp.
+
+## Giới hạn hiện tại
+
+- Chưa có Dockerfile. \`deploy/values.yaml\` trỏ image \`ghcr.io/hieunyit/${opts.appName}\` mà bạn phải tự build và đẩy lên; chart OCI ghi trong file đó chưa được publish.
+${opts.webkitPath ? '- `go.mod` (`replace`) và `web/package.json` (`file:`) trỏ ra checkout webkit ngoài repo này, nên `.github/workflows/ci.yml` chỉ chạy được khi CI cũng checkout webkit vào đúng đường dẫn đó.\n' : ''}- Test mẫu \`modules/${mod}/module_test.go\` chỉ kiểm quyền của route, không cần database.
 `,
   };
+}
+
+/** The setup commands of the generated README before \`make env\`: they differ between a local checkout and a release. */
+function firstRunSetup(opts, appDir) {
+  if (opts.webkitPath) {
+    const rel = webkitRel(opts, appDir);
+    const q = (p) => (/\s/.test(p) ? `"${p}"` : p);
+    return `# một lần, trong checkout webkit: build gói web (dist/ không được commit) và cài dependency của CLI plugin
+(cd ${q(`${rel}/web`)} && npm ci && npm run build:libs)
+npm ci --prefix ${q(`${rel}/tools/webkit-plugin`)} --ignore-scripts
+(cd web && npm install)
+go mod tidy`;
+  }
+  const get = opts.webkitRef ? `go get github.com/hieunyit/webkit@${opts.webkitRef}\n` : '';
+  return `(cd web && npm install)          # gói @hieunyit/* ở GitHub Packages: cần token read:packages trong ~/.npmrc
+${get}go mod tidy                      # nếu repo webkit là private: export GOPRIVATE=github.com/hieunyit/*`;
 }
 
 export function scaffoldApp(opts) {
