@@ -790,3 +790,7 @@ Chi tiết: plugin-contract.md mục R.
 - **Kiểu đi kèm:** `RotateReport`, `Codec` và `Cursor` không dùng kiểu nội bộ, nhưng sau khi gỡ các hàm trên thì không còn đường public nào trả về báo cáo hay tạo codec dùng được (zero value của `Codec` panic). Giữ lại là phải mang chúng suốt 1.x.
 - **Kiểm:** `go/internal/apisurface/internaltypes_test.go` từ chối kiểu `internal` mới trong chữ ký public.
 
+## 2026-12-25 (API4-01, API4-04): gate oasdiff chặn thật, phản hồi được mở rộng
+- **Quyết định:** job `api-breaking` chạy oasdiff với `fail-on: ERR`, không tải spec lên oasdiff.com (`review: false`), và bỏ qua lỗi theo cùng điều kiện với gate chữ ký (nhãn `api-break-approved` + mục mới ở file này).
+- **Phản hồi:** thêm trường hoặc giá trị enum chỉ là cảnh báo (`docs/spec.md` đã yêu cầu client chịu được cả hai). Xoá trường phản hồi tuỳ chọn, trường request hay tham số là lỗi (`api/oasdiff-severity.txt`).
+- **Chưa làm:** spec của plugin tham chiếu (`plugins/inventory`) chưa qua oasdiff.

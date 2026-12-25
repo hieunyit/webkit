@@ -169,8 +169,13 @@ try {
       const fields = o.fieldsFile ? loadFields(o.fieldsFile) : [];
       const files = newPlugin(root, arg, { name: o.name, isolation: o.isolation, tier: o.tier, crud: o.crud, fields, profile: o.profile });
       console.log(`created plugins/${arg}:\n  ${files.join('\n  ')}`);
-      sync(root, { genApi: !o.noGenApi });
-      console.log(`next: go mod tidy (adds the plugin's Go dependencies to go.mod); (cd web && npm install --no-audit --no-fund) to add the plugin to web/package-lock.json, or doctor reports WEBKIT-GEN-001; webkit-plugin doctor ${arg}; webkit-plugin add capability <bundle> --plugin ${arg}; webkit-plugin preflight ${arg}`);
+      try {
+        sync(root, { genApi: !o.noGenApi });
+      } catch (err) {
+        console.error(`webkit-plugin: plugins/${arg} was created but sync failed; fix the error below, then run \`webkit-plugin sync\` (not \`new\` again)`);
+        throw err;
+      }
+      console.log(`next: go mod tidy (adds the plugin's Go dependencies to go.mod); (cd web && npm install --no-audit --no-fund) to add the plugin to web/package-lock.json, or doctor reports WEBKIT-GEN-001; webkit-plugin doctor ${arg}; webkit-plugin add capability <bundle> --plugin ${arg}; webkit-plugin preflight ${arg}; after deploying, enable the plugin in System › Plugins (default_enabled: false)`);
       break;
     }
     case 'capabilities': {

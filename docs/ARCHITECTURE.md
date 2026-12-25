@@ -7,7 +7,7 @@ Module Go: `github.com/hieunyit/webkit` (go.mod ở gốc). Spec: `docs/spec.md`
 |---|---|
 | `go/module` | Hợp đồng: Module, Router, Require/Public, Permission, Deps + interface dịch vụ, Extensions |
 | `go/webkit` | App: `New(cfg).UseCore(...).Use(...).Run()`; kiểm tra khởi động, migrate, HTTP, dừng êm |
-| `go/platform/{config,crud,db,errors,etag,httpx,idempotency,pagination,query,validate}` | API public cho module (errors/httpx là facade của bản trong `go/internal/platform`) |
+| `go/platform/*` | API public cho module; danh sách gói và tầng ổn định ở [public-api.md](guides/public-api.md) (errors/httpx là facade của bản trong `go/internal/platform`) |
 | `go/internal/platform/*` (middleware, log, metrics, otel, keys, mail, ratelimit, ops...) | nền tảng kỹ thuật, chỉ khung dùng |
 | `go/internal/core/*`, `go/internal/plugins`, `coreExports` | gói lõi, xem [Component lõi](#component-lõi) |
 | `go/internal/migrations` | `embed` cho `core/*.sql` (`migrations.Core()`) |

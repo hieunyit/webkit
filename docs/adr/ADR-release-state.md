@@ -31,6 +31,8 @@ The first tag also freezes the SemVer promise for the public Go API and the ship
    tests that read the version; it is not chosen by default. Switching A to B later is a mechanical change.
 3. **Scaffold.** `create-webkit-app` never defaults to a tag that does not exist. While unreleased it requires
    `--webkit-path` or `--webkit-ref <commit>` and fails with a clear message otherwise (implemented by Code Quality).
+   A git tag does not say the npm packages exist: `WEB_PUBLISHED` in the scaffold stays `false` until the release that
+   publishes them, and until then only `--webkit-path` (or `--allow-unpublished`) generates an app.
 4. **Migrations (ARC-Q3, default = assume applied).** Until the owner confirms that no environment has run a given
    migration, treat every migration as already applied: **in-place edits are forbidden from now on**; fix forward with a
    new migration. After the first tag, every migration contained in the tag is immutable (checksum) and only new
