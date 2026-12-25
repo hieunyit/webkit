@@ -777,4 +777,8 @@ Chi tiết: plugin-contract.md mục R.
 - **Quyết định owner:** đổi mặc định `config.strict` thành `true` ngay trong bản này (trước tag `v1.0.0`), thay cho kế hoạch "bản major sau". Mọi cảnh báo cấu hình, kể cả `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte, là lỗi khởi động ở mọi môi trường.
 - **Đường lùi:** `config.strict: false` (env `WEBKIT_CONFIG_STRICT=false`) giữ hành vi chỉ ghi cảnh báo, dùng tạm trong giai đoạn chuyển. Bản sau có thể bỏ đường lùi này; khi đó ghi lại ở đây và trong CHANGELOG.
 - **Dev:** cấu hình đi kèm repo (`docker-compose.yml`, `webkit.yaml`, Helm `values.yaml`) và template của `create-webkit-app` phải qua strict nguyên trạng; test `TestCOR14_*` và `TestCOR07_ShippedConfigsAreQuiet` giữ điều này. Không nới kiểm tra strict để dev chạy được.
-- **Đã xoá (owner duyệt 2026-12-25, nhãn `api-break-approved`, trước tag v1.0.0):** `Config.HTTP.MaxBodyBytes` và `Config.Seed.Roles` (key `http.max_body_bytes`, `seed.roles` không có tác dụng). Hai key vẫn nằm trong danh sách key chết để báo khi còn đặt.
+- **Field cũ:** xem mục kế tiếp.
+
+## 2026-12-25 (COR-14, owner): xoá `Config.HTTP.MaxBodyBytes` và `Config.Seed.Roles`
+- **Quyết định owner:** xoá hai field (thay đổi không additive của `platform/config`, nhãn `api-break-approved`) trước tag `v1.0.0`, để bản 1.x không phải giữ chúng.
+- Key `http.max_body_bytes`, `seed.roles` không có tác dụng và vẫn nằm trong danh sách key chết: còn đặt thì vẫn bị báo (lỗi khởi động dưới `config.strict` mặc định). Trong repo không còn chỗ đọc hai field này.
