@@ -99,6 +99,11 @@ type JobHandler struct {
 	// counts as a failed attempt (code handler_timeout). Handle must honour its context; Go cannot stop it otherwise.
 	// 0 = the configuration key jobs.handler_timeout (default: no timeout); negative = no timeout even if it is set.
 	Timeout time.Duration
+	// Lease is how long a run keeps the job claimed without a renewal. The worker renews it every Lease/3 while Handle
+	// runs, so a long run keeps it; a run whose replica stopped is taken over by another worker about Lease after its
+	// last renewal. A short lease (e.g. 20s) suits a frequent job that must not wait minutes after a crash.
+	// 0 = the configuration key jobs.lease_duration (default 5m); values under 5s are raised to 5s.
+	Lease time.Duration
 }
 
 // Subscription listens to core/module events. Handlers MUST be idempotent.
