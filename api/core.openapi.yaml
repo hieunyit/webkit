@@ -12,93 +12,93 @@ info:
     - version: 1.0.0
       date: '2026-12-23'
       changes:
-        - 'Plugin: cầu dao tự phục hồi. Plugin bị ngắt (state tripped) có thêm tripped_until (date-time, null khi không tự phục hồi): đến lúc đó plugin tự quay lại phục vụ (enabled), không cần :enable; :enable vẫn phục hồi ngay. state_reason có thêm breaker_exhausted (đã vượt số lần tự phục hồi liên tiếp, chỉ :enable mới gỡ) bên cạnh breaker_tripped (sẽ tự phục hồi). :disable một plugin đang bị ngắt gỡ trạng thái ngắt và để plugin tắt vĩnh viễn. Thêm audit plugin.recovered. Mã lỗi và HTTP status của route plugin trong lúc bị ngắt không đổi (404 plugin_disabled, state tripped).'
-        - 'GET /audit-events nhận thêm occurred_until (tuỳ chọn): cận trên loại trừ (khoảng nửa mở [occurred_after, occurred_until)), không mất phần giây lẻ; không dùng chung với occurred_before. occurred_before giữ nguyên nghĩa (cận trên bao gồm).'
-        - 'PluginCapabilities có thêm human_tx (boolean, tuỳ chọn, thử nghiệm CH05): plugin khai human_tx mới được gắn người dùng của phiên cookie đang sống vào transaction ghi của plugin; chỉ có khi plugin khai, nằm trong approval hash. Xem docs/architecture/human-transaction-authorization.md.'
-        - 'Integration profile (A4): PluginCapabilities có thêm integrations (id profile tích hợp do vận hành cấu hình trong webkit.yaml plugins.integrations.<id>; chỉ có khi plugin khai, nằm trong approval hash). Thêm GET /integration-policies (chính sách hiện tại, đã duyệt, hiệu lực = giao của hai bên, danh sách thay đổi widen/narrow, plugin sử dụng) và POST /integration-policies/{integration_id}:approve (super admin, phiên nâng cấp, policy_hash phải khớp: 409 capability_hash_mismatch; audit plugin.integration_policy_approved). Thay đổi mở rộng (thêm host/port, allow_private, HTTP, đổi credential, tăng timeout/max_response_mb) chờ duyệt; thu hẹp áp dụng ngay.'
-        - 'Dataset có thêm drill_down (DatasetDrillDown, tuỳ chọn): trang trong ứng dụng liệt kê bản ghi gốc của một dòng kết quả, để biểu đồ dashboard bấm vào cột/lát/dòng mở đúng danh sách. Dataset lõi core.plugins tách trạng thái failed khỏi enabled/disabled.'
-        - 'AuditEvent.result và tham số result của GET /audit-events dùng failure (đúng giá trị server lưu và trả về) thay cho failed; failed vẫn được nhận ở tham số lọc và hiểu là failure. Trước đây lọc failed không ra sự kiện nào, lọc failure bị 422.'
-        - 'Dashboard: ReportSource có thêm has_previous_period (chỉ dataset có time_dimension) để chạy thêm khoảng liền trước; ReportSourceResult có thêm start_at, end_at, previous và ignored_filters. GET /reports/{report_id}/results nhận tham số filter (<field>:<value>, lặp lại được) và POST /reports:preview nhận filters (DashboardFilter) làm bộ lọc chung của dashboard; field không nguồn nào hỗ trợ trả 422.'
-        - 'Dataset: mỗi chiều (dimensions[]) có thêm value_labels (tuỳ chọn), nhãn vi/en của từng giá trị trong values, để biểu đồ hiện "Hoạt động" thay vì active. Danh sách audit (GET /audit-events, GET /audit-events/{audit_event_id} và lịch sử của đối tượng): target.name là tên hiện tại của người dùng, nhóm, vai trò, service account, API token hoặc dashboard; đối tượng đã xoá hoặc loại khác vẫn là id.'
-        - 'Problem của lỗi 503 có thêm is_maintenance (true) khi yêu cầu bị chặn vì chế độ bảo trì, để phân biệt với quá tải tạm thời. POST /datasets/{dataset_id}:query chỉ đọc nên không còn bị chặn lúc bảo trì.'
-        - 'ServiceAccount có thêm owner_name (chỉ đọc): tên hiển thị của chủ sở hữu.'
-        - 'RoleBinding có thêm subject_name (chỉ đọc): tên hiển thị của người dùng, nhóm hoặc service account; vắng mặt khi chủ thể không còn.'
-        - 'GET /auth/sso/providers có thêm deploy_env để trang đăng nhập hiện nhãn môi trường; GET /meta vẫn cần đăng nhập.'
-        - 'PluginCapabilities (R2): bổ sung datasets và datasets_read (chỉ có khi plugin khai) để đồng bộ 3 chiều giữa Go manifest, OpenAPI và giao diện duyệt năng lực.'
-        - 'Lưu trữ (R3): GET /files/{token} tải file qua URL ký sẵn do Deps.Storage.PresignGet cấp (không cần phiên; token HMAC ngắn hạn gắn với đúng phiên bản object; 404 khi sai, hết hạn hoặc object đã đổi/xoá; luôn nosniff, CSP sandbox, mặc định attachment). PluginCapabilities có thêm storage {quota_mb, max_object_mb, max_objects} (chỉ có khi plugin khai). ErrorCode thêm storage_quota_exceeded (409), file_type_not_allowed (415), file_infected (422).'
-        - 'POST /users:batchInvite khai thêm phản hồi 409 already_exists (kèm conflicting_id) khi một email trong lô đã có tài khoản. Hành vi không đổi, trước đây chưa ghi trong spec.'
-        - 'Plugin (R1): Plugin có thêm isolation (trusted|isolated|remote), approval_mode (git|ui), tier (light|standard|heavy) và limits.tier; PluginCapabilities có thêm plugin_read, exports, core_references (chỉ có khi plugin khai). Plugin trusted chỉ được duyệt qua deploy (plugins.capabilities.json, CODEOWNERS): :approveCapabilities trả 409 capability_not_approved kèm approval_mode git. Ở approval_mode git, bộ năng lực khớp file đã commit được duyệt lúc khởi động (audit plugin.capabilities_approved với approved_by deploy). violations có thêm kind isolation và plugin_read.'
-        - 'Báo cáo (R2): GET /datasets (danh mục dataset người gọi được truy vấn: chỉ số, chiều, bộ lọc, quyền, giới hạn) và POST /datasets/{dataset_id}:query (metrics + group_by + filters + start_at/end_at + limit + order_by; chỉ trả dữ liệu đã gộp; 403 permission_denied khi thiếu quyền của dataset, 404 dataset không có hoặc plugin không bật, 422 validation_failed với pointer cho tên ngoài allowlist, giá trị sai kiểu, khoảng thời gian hoặc limit vượt trần; 503 khi truy vấn quá thời gian). Dataset lõi: core.users_by_status, core.logins_daily, core.audit_daily (theo phạm vi audit:read), core.jobs, core.plugins.'
-        - 'Báo cáo (R2, rà soát bảo mật): GET /datasets và POST /datasets/{dataset_id}:query dùng chung giới hạn 60 lần/phút mỗi người gọi (GET /datasets thêm phản hồi 429). Mỗi người gọi chạy tối đa 2 truy vấn dataset cùng lúc, truy vấn tiếp theo chờ tới hết thời gian của dataset rồi trả 503. core.audit_daily bỏ các nhóm dưới 5 sự kiện khi người gọi chỉ có audit:read theo phạm vi.'
+        - 'Plugin: self-healing circuit breaker. A tripped plugin (state tripped) also has tripped_until (date-time, null when it does not recover on its own): at that time the plugin goes back to serving by itself (enabled) without :enable; :enable still recovers it immediately. state_reason adds breaker_exhausted (the limit of consecutive automatic recoveries is exceeded; only :enable clears it) alongside breaker_tripped (will recover on its own). :disable on a tripped plugin clears the tripped state and leaves the plugin permanently off. Adds the plugin.recovered audit event. Error codes and HTTP status of plugin routes while tripped are unchanged (404 plugin_disabled, state tripped).'
+        - 'GET /audit-events also accepts occurred_until (optional): an exclusive upper bound (half-open range [occurred_after, occurred_until)) that keeps fractional seconds; it cannot be combined with occurred_before. occurred_before keeps its meaning (inclusive upper bound).'
+        - 'PluginCapabilities adds human_tx (boolean, optional, experiment CH05): only a plugin that declares human_tx gets the user of the live cookie session bound to the plugin''s write transaction; present only when the plugin declares it, part of the approval hash. See docs/architecture/human-transaction-authorization.md.'
+        - 'Integration profile (A4): PluginCapabilities adds integrations (ids of integration profiles the operator configures under webkit.yaml plugins.integrations.<id>; present only when the plugin declares it, part of the approval hash). Adds GET /integration-policies (current policy, approved policy, effective policy = intersection of the two, list of widen/narrow changes, plugins using it) and POST /integration-policies/{integration_id}:approve (super admin, elevated session, policy_hash must match: 409 capability_hash_mismatch; audit plugin.integration_policy_approved). Widening changes (new host/port, allow_private, HTTP, credential change, higher timeout/max_response_mb) wait for approval; narrowing applies immediately.'
+        - 'Dataset adds drill_down (DatasetDrillDown, optional): an in-app page that lists the underlying records of a result row, so clicking a column, slice or row in a dashboard chart opens the matching list. The core dataset core.plugins separates the failed state from enabled/disabled.'
+        - 'AuditEvent.result and the result parameter of GET /audit-events use failure (the value the server actually stores and returns) instead of failed; failed is still accepted as a filter value and treated as failure. Previously filtering by failed returned no events and filtering by failure returned 422.'
+        - 'Dashboard: ReportSource adds has_previous_period (only for datasets with a time_dimension) to also run the preceding period; ReportSourceResult adds start_at, end_at, previous and ignored_filters. GET /reports/{report_id}/results accepts the filter parameter (<field>:<value>, repeatable) and POST /reports:preview accepts filters (DashboardFilter) as dashboard-wide filters; a field that no source supports returns 422.'
+        - 'Dataset: each dimension (dimensions[]) adds value_labels (optional), vi/en labels for each value in values, so charts show a localized label instead of active. Audit lists (GET /audit-events, GET /audit-events/{audit_event_id} and object history): target.name is the current name of the user, group, role, service account, API token or dashboard; deleted objects and other types keep the id.'
+        - 'The Problem of a 503 error adds is_maintenance (true) when the request is blocked by maintenance mode, to tell it apart from temporary overload. POST /datasets/{dataset_id}:query is read-only, so it is no longer blocked during maintenance.'
+        - 'ServiceAccount adds owner_name (read-only): the owner''s display name.'
+        - 'RoleBinding adds subject_name (read-only): display name of the user, group or service account; absent when the subject no longer exists.'
+        - 'GET /auth/sso/providers adds deploy_env so the sign-in page can show an environment label; GET /meta still requires sign-in.'
+        - 'PluginCapabilities (R2): adds datasets and datasets_read (present only when the plugin declares them) to keep the Go manifest, OpenAPI and the capability approval UI in sync.'
+        - 'Storage (R3): GET /files/{token} downloads a file through a signed URL issued by Deps.Storage.PresignGet (no session needed; short-lived HMAC token bound to one exact object version; 404 when invalid, expired or the object has changed or been deleted; always nosniff, CSP sandbox, attachment by default). PluginCapabilities adds storage {quota_mb, max_object_mb, max_objects} (present only when the plugin declares it). ErrorCode adds storage_quota_exceeded (409), file_type_not_allowed (415), file_infected (422).'
+        - 'POST /users:batchInvite now declares the 409 already_exists response (with conflicting_id) returned when an email in the batch already has an account. Behaviour is unchanged; it was not documented in the spec before.'
+        - 'Plugin (R1): Plugin adds isolation (trusted|isolated|remote), approval_mode (git|ui), tier (light|standard|heavy) and limits.tier; PluginCapabilities adds plugin_read, exports, core_references (present only when the plugin declares them). Trusted plugins are approved only through deployment (plugins.capabilities.json, CODEOWNERS): :approveCapabilities returns 409 capability_not_approved with approval_mode git. In approval_mode git, a capability set matching the committed file is approved at startup (audit plugin.capabilities_approved with approved_by deploy). violations adds the kinds isolation and plugin_read.'
+        - 'Reports (R2): GET /datasets (catalog of datasets the caller may query: metrics, dimensions, filters, permissions, limits) and POST /datasets/{dataset_id}:query (metrics + group_by + filters + start_at/end_at + limit + order_by; returns aggregated data only; 403 permission_denied without the dataset''s permission, 404 when the dataset does not exist or its plugin is not enabled, 422 validation_failed with a pointer for names outside the allowlist, wrong value types, or a time range or limit above the maximum; 503 when the query times out). Core datasets: core.users_by_status, core.logins_daily, core.audit_daily (scoped by audit:read), core.jobs, core.plugins.'
+        - 'Reports (R2, security review): GET /datasets and POST /datasets/{dataset_id}:query share a limit of 60 requests per minute per caller (GET /datasets adds a 429 response). Each caller runs at most 2 dataset queries at a time; a further query waits up to the dataset timeout and then returns 503. core.audit_daily drops groups with fewer than 5 events when the caller only has scoped audit:read.'
     - version: 1.0.0
       date: '2026-12-22'
       changes:
-        - 'Plugin (P7): capabilities_hash là sha256v2:<hex>, phủ cả can_disable, critical, security_relevant, default_enabled, requires, provides/requires_services, limits, backend.csv_lists, webkit_compat; đổi một trong các trường này cũng cần duyệt lại. Bản duyệt cũ (sha256:) của cùng bộ năng lực được chuyển sang tự động.'
+        - 'Plugin (P7): capabilities_hash is sha256v2:<hex> and also covers can_disable, critical, security_relevant, default_enabled, requires, provides/requires_services, limits, backend.csv_lists, webkit_compat; changing any of these fields also requires re-approval. Old approvals (sha256:) of the same capability set are migrated automatically.'
     - version: 1.0.0
       date: '2026-12-21'
       changes:
-        - 'POST /plugins/{plugin_id}:approveCapabilities chỉ dành cho super admin (403 permission_denied, required_role super_admin). :enable/:disable kiểm requires/required_by trên các dòng core.plugins khoá trong cùng transaction (không theo cache), theo trạng thái enabled thực tế. Plugin.violations có thêm kind slot (slot giao diện ngoài capabilities.slots).'
+        - 'POST /plugins/{plugin_id}:approveCapabilities is restricted to super admins (403 permission_denied, required_role super_admin). :enable/:disable check requires/required_by on the core.plugins rows locked in the same transaction (not the cache), against the actual enabled state. Plugin.violations adds the kind slot (UI slot outside capabilities.slots).'
     - version: 1.0.0
       date: '2026-12-20'
       changes:
-        - 'Plugin (P1): GET /plugins, GET /plugins/{plugin_id}, POST :enable, :disable, :approveCapabilities (system:manage, phiên nâng cấp, If-Match, audit plugin.*), GET/PATCH /plugins/{plugin_id}/settings (merge-patch, kiểm theo JSON Schema của SettingDef; trường bí mật chỉ đặt qua env, mã trường secret_env_only).'
-        - 'Mã lỗi mới: plugin_disabled (404, route của plugin không bật), plugin_unavailable (503 kèm Retry-After khi plugin vượt trần đồng thời hoặc rate limit), dependency_disabled, plugin_required_by, plugin_cannot_disable, plugin_failed, capability_not_approved, capability_hash_mismatch (409).'
-        - 'GET /meta thêm enabled_plugins[]; import_kinds/export_kinds bỏ loại của plugin không bật. GET /permissions thêm plugin và is_plugin_disabled cho quyền của plugin. Tài liệu gộp đánh dấu thao tác của plugin bằng x-plugin.'
+        - 'Plugin (P1): GET /plugins, GET /plugins/{plugin_id}, POST :enable, :disable, :approveCapabilities (system:manage, elevated session, If-Match, audit plugin.*), GET/PATCH /plugins/{plugin_id}/settings (merge-patch, validated against the SettingDef JSON Schema; secret fields are set only through env, field code secret_env_only).'
+        - 'New error codes: plugin_disabled (404, route of a plugin that is not enabled), plugin_unavailable (503 with Retry-After when the plugin exceeds its concurrency cap or rate limit), dependency_disabled, plugin_required_by, plugin_cannot_disable, plugin_failed, capability_not_approved, capability_hash_mismatch (409).'
+        - 'GET /meta adds enabled_plugins[]; import_kinds/export_kinds leave out kinds of plugins that are not enabled. GET /permissions adds plugin and is_plugin_disabled for plugin permissions. The merged document marks plugin operations with x-plugin.'
     - version: 1.0.0
       date: '2026-12-17'
       changes:
-        - 'API chỉ trả tiếng Anh: title, detail và errors[].message của mọi problem+json là tiếng Anh, không đổi theo Accept-Language; client dịch theo code và pointer/parameter.'
-        - 'Một mã duy nhất cho phiên bản cũ: etag_mismatch (412 của endpoint đơn lẻ và mã từng mục của thao tác hàng loạt); bỏ precondition_failed.'
-        - 'Problem có required_role (403 permission_denied khi thao tác đòi vai trò, hiện chỉ super_admin); required_permission luôn là mã permission.'
-        - 'errors[]: lỗi ở gốc body có pointer "" (RFC 6901); lỗi tham số query dùng parameter (GET /search: parameter q). Chấp nhận lời mời báo lỗi mật khẩu tại /password.'
-        - 'application/merge-patch+json chỉ dùng cho PATCH: mọi PATCH lõi (trừ SCIM) trả 415 với application/json; POST/PUT trả 415 với merge-patch+json.'
-        - 'ID sai định dạng trên path trả 404 not_found ở mọi endpoint, kể cả bước kiểm schema lúc chạy.'
-        - 'Idempotency-Key: dấu vân tay gồm cả query string (cùng khoá, khác query là 422 idempotency_key_reused).'
-        - 'POST /auth/sessions/current:reauthenticate nhận thêm recovery_code và password (password chỉ cho tài khoản chưa có MFA), khớp với handler.'
-        - 'POST /sso-providers/{provider_id}:test trả checks[].{name, status: ok|failed, detail} đúng schema.'
-        - 'GET /me/permissions: scope=<module>.<type>:<id> như mọi endpoint khác (dạng cũ module:type:id vẫn nhận); scope trả về là ScopeRef {module, type, id, name, path?}.'
-        - 'PATCH /role-bindings/{id}: expires_at không gửi là giữ nguyên, null là bỏ hạn (trước đây {} xoá hạn).'
-        - 'ETag trả kèm mọi action trả đối tượng đã sửa (7 action của user, :enable/:disable service account, POST /sso-group-mappings, PUT /privacy-notice). ServiceAccount, SavedFilter, Import có version.'
-        - 'If-Match được kiểm ở PUT /privacy-notice (bắt buộc khi đã có thông báo; GET trả ETag "v<version>") và POST /users/{user_id}:sendPasswordReset.'
-        - 'CSV vượt 5.000 dòng trả 413 payload_too_large kèm max_rows (khai trong spec, cả xuất CSV trực tiếp của dataio); GET /audit-events dạng CSV cần thêm audit:export (x-csv-permission).'
-        - 'Body của thao tác hàng loạt qua bộ decode chung: 415 khi Content-Type sai, giới hạn độ sâu JSON.'
+        - 'The API responds in English only: title, detail and errors[].message of every problem+json are English and do not vary with Accept-Language; clients translate by code and pointer/parameter.'
+        - 'A single code for stale versions: etag_mismatch (412 on single-item endpoints and the per-item code of batch operations); precondition_failed is removed.'
+        - 'Problem adds required_role (403 permission_denied when an operation requires a role, currently only super_admin); required_permission is always a permission code.'
+        - 'errors[]: an error at the body root has pointer "" (RFC 6901); query parameter errors use parameter (GET /search: parameter q). Accepting an invitation reports password errors at /password.'
+        - 'application/merge-patch+json is for PATCH only: every core PATCH (except SCIM) returns 415 for application/json; POST/PUT return 415 for merge-patch+json.'
+        - 'A malformed ID in the path returns 404 not_found on every endpoint, including during runtime schema validation.'
+        - 'Idempotency-Key: the fingerprint includes the query string (same key with a different query is 422 idempotency_key_reused).'
+        - 'POST /auth/sessions/current:reauthenticate also accepts recovery_code and password (password only for accounts without MFA), matching the handler.'
+        - 'POST /sso-providers/{provider_id}:test returns checks[].{name, status: ok|failed, detail} as the schema defines.'
+        - 'GET /me/permissions: scope=<module>.<type>:<id> as on every other endpoint (the old module:type:id form is still accepted); the returned scope is a ScopeRef {module, type, id, name, path?}.'
+        - 'PATCH /role-bindings/{id}: omitting expires_at keeps it unchanged, null removes the expiry (previously {} removed the expiry).'
+        - 'Every action that returns the modified object also returns an ETag (7 user actions, service account :enable/:disable, POST /sso-group-mappings, PUT /privacy-notice). ServiceAccount, SavedFilter and Import have version.'
+        - 'If-Match is checked on PUT /privacy-notice (required once a notice exists; GET returns ETag "v<version>") and on POST /users/{user_id}:sendPasswordReset.'
+        - 'CSV over 5,000 rows returns 413 payload_too_large with max_rows (declared in the spec, including direct CSV export from dataio); GET /audit-events as CSV also requires audit:export (x-csv-permission).'
+        - 'Batch operation bodies go through the shared decoder: 415 for a wrong Content-Type, JSON depth limit.'
     - version: 1.0.0
       date: '2026-12-17'
       changes:
-        - 'Reports (lõi): quyền sở hữu dashboard, API và lưu trữ chuyển vào core; các URL /reports giữ nguyên. Dữ liệu cũ được chuyển từ schema plugin khi migrate.'
+        - 'Reports (core): dashboard ownership, API and storage move into the core; the /reports URLs are unchanged. Old data is moved from the plugin schema during migration.'
     - version: 1.0.0
       date: '2026-12-16'
       changes:
-        - 'Mọi GET trả 200 JSON (trừ Cache-Control: no-store và streaming) có ETag (ETag phiên bản "vN" nếu handler đặt, nếu không thì ETag yếu W/"…" theo nội dung) và trả 304 khi If-None-Match trùng (so sánh yếu).'
-        - 'Operation deprecated: true khai x-deprecated-at và x-sunset (YYYY-MM-DD, sunset cách ít nhất 6 tháng; Spectral wk-deprecated-sunset), tuỳ chọn x-replaced-by (operationId hoặc URI); server trả header Deprecation, Sunset, Link rel="successor-version" và đếm webkit_deprecated_calls_total{operation,client}.'
-        - 'Lỗi 422 validation_failed của bước kiểm schema có message tiếng Anh (không theo Accept-Language; client dịch theo code và pointer). Trường readOnly gửi lên trả read_only_field; read_only_field và unknown_field bị từ chối cả khi api.validate_requests=log.'
-        - 'GET /unused-api-tokens (user:manage, IAM-11): token cá nhân và service account còn hiệu lực không dùng quá policies.unused_token_days ngày (mặc định 90, 0 = tắt), kèm threshold_days; schema UnusedApiToken. Job hằng ngày iam.unused_tokens báo chủ token và super admin (thông báo security.unused_api_tokens).'
-        - 'Group có source (manual | idp | scim, chỉ đọc): nhóm do POST /scim/v2/Groups tạo là scim (dữ liệu cũ được backfill theo audit scim.group_created).'
-        - 'Hạn của quyền cấp gián tiếp không vượt hạn quyền của người cấp (như POST /role-bindings): POST /users và :batchInvite (role_bindings, group_ids), POST /groups/{group_id}/members, :batchAdd và PATCH thành viên trả 422 out_of_range. Hạn khi tạo binding toàn hệ thống chỉ tính quyền toàn hệ thống của người cấp.'
-        - 'Super admin ở mọi trạng thái (locked, invited, hoặc qua nhóm giữ super_admin) chỉ super admin đang hoạt động mới thao tác được: thêm :unlock, :revokeInvitation, :resendInvitation và gỡ khỏi nhóm super_admin (403).'
-        - 'PATCH/DELETE /role-bindings/{id}, :batchDelete và /service-accounts/{id}: id không tồn tại trả 403 permission_denied trừ khi người gọi có member:manage toàn hệ thống (không lộ binding nào tồn tại).'
-        - 'UserPreferences/UserPreferencesPatch có is_sidebar_collapsed (boolean, mặc định false): trạng thái thu gọn sidebar lưu theo người dùng (UI-01).'
-        - 'Mọi operation có tham số query hoặc request body khai 422 validation_failed (bước kiểm schema lúc chạy trả 422 cho query/body sai; schemathesis trên mỗi PR). POST /users/{user_id}:disable bỏ trường dry_run (handler chưa từng hỗ trợ, gửi lên bị 422 unknown_field).'
-        - 'GET/PATCH /settings: mục core và policies có schema theo từng khoá (Settings*/Settings*Patch: kiểu, enum, min/max, format); core.smtp.host theo pattern tên máy, core.smtp.from là email hoặc rỗng, message của banner/bảo trì là {vi, en} tối đa 500 ký tự. Mọi trường là bắt buộc sau khi gộp merge-patch (null trả 422). Mật khẩu SMTP không có trong schema (chỉ WEBKIT_SMTP_URL); has_password chỉ đọc.'
+        - 'Every GET returning 200 JSON (except Cache-Control: no-store and streaming) has an ETag (a version ETag "vN" if the handler sets one, otherwise a weak content ETag W/"…") and returns 304 when If-None-Match matches (weak comparison).'
+        - 'Operations with deprecated: true declare x-deprecated-at and x-sunset (YYYY-MM-DD, sunset at least 6 months later; Spectral wk-deprecated-sunset), optionally x-replaced-by (operationId or URI); the server sends the Deprecation, Sunset and Link rel="successor-version" headers and counts webkit_deprecated_calls_total{operation,client}.'
+        - '422 validation_failed errors from schema validation have English messages (not based on Accept-Language; clients translate by code and pointer). Sending a readOnly field returns read_only_field; read_only_field and unknown_field are rejected even when api.validate_requests=log.'
+        - 'GET /unused-api-tokens (user:manage, IAM-11): active personal and service account tokens not used for more than policies.unused_token_days days (default 90, 0 = off), with threshold_days; schema UnusedApiToken. The daily iam.unused_tokens job notifies token owners and super admins (security.unused_api_tokens notification).'
+        - 'Group has source (manual | idp | scim, read-only): groups created by POST /scim/v2/Groups are scim (old data is backfilled from the scim.group_created audit events).'
+        - 'The expiry of indirectly granted access cannot exceed the expiry of the granter''s access (as with POST /role-bindings): POST /users and :batchInvite (role_bindings, group_ids), POST /groups/{group_id}/members, :batchAdd and member PATCH return 422 out_of_range. The expiry when creating a system-wide binding only considers the granter''s system-wide access.'
+        - 'A super admin in any state (locked, invited, or through a group holding super_admin) can only be acted on by an active super admin: adds :unlock, :revokeInvitation, :resendInvitation and removal from a super_admin group (403).'
+        - 'PATCH/DELETE /role-bindings/{id}, :batchDelete and /service-accounts/{id}: a nonexistent id returns 403 permission_denied unless the caller has system-wide member:manage (does not reveal which bindings exist).'
+        - 'UserPreferences/UserPreferencesPatch have is_sidebar_collapsed (boolean, default false): the sidebar collapsed state is saved per user (UI-01).'
+        - 'Every operation with query parameters or a request body declares 422 validation_failed (runtime schema validation returns 422 for a bad query or body; schemathesis on every PR). POST /users/{user_id}:disable drops the dry_run field (the handler never supported it; sending it returns 422 unknown_field).'
+        - 'GET/PATCH /settings: the core and policies sections have a schema per key (Settings*/Settings*Patch: type, enum, min/max, format); core.smtp.host follows a host name pattern, core.smtp.from is an email or empty, the banner/maintenance message is {vi, en} of at most 500 characters. All fields are required after the merge-patch is applied (null returns 422). The SMTP password is not in the schema (only WEBKIT_SMTP_URL); has_password is read-only.'
     - version: 1.0.0
       date: '2026-12-15'
       changes:
-        - 'Kiểm schema request lúc chạy (api.validate_requests): body JSON, query và path sai spec trả 422 validation_failed kèm JSON pointer.'
-        - 'current_password (PUT /me/password) và password (confirmLink) có minLength 1.'
-        - 'confirmLink: code không còn bắt buộc trong schema (tài khoản chưa có MFA); server vẫn đòi mã khi đã có MFA.'
-        - 'GET /audit-events nhận include_hidden_count và trả hidden_count (số sự kiện khớp bộ lọc nằm ngoài phạm vi audit:read).'
-        - 'Page có hidden_count; include_hidden_count cho GET /role-bindings; GET /users/{user_id}/effective-permissions luôn trả hidden_count.'
-        - 'Thao tác hàng loạt sửa đối tượng đã có nhận items [{id, version}] (thiếu version là 428 if_match_required); bỏ chế độ filter.'
-        - 'Audit: forwarder sang SIEM, allowlist trường changes theo action.'
+        - 'Runtime request schema validation (api.validate_requests): a JSON body, query or path that does not match the spec returns 422 validation_failed with a JSON pointer.'
+        - 'current_password (PUT /me/password) and password (confirmLink) have minLength 1.'
+        - 'confirmLink: code is no longer required by the schema (accounts without MFA); the server still demands the code when MFA is enabled.'
+        - 'GET /audit-events accepts include_hidden_count and returns hidden_count (number of events matching the filter that are outside the audit:read scope).'
+        - 'Page has hidden_count; include_hidden_count for GET /role-bindings; GET /users/{user_id}/effective-permissions always returns hidden_count.'
+        - 'Batch operations that modify existing objects take items [{id, version}] (a missing version is 428 if_match_required); filter mode is removed.'
+        - 'Audit: forwarder to SIEM, per-action allowlist of changes fields.'
     - version: 1.0.0
       date: '2026-12-12'
       changes:
-        - 'Thao tác hàng loạt :batch<Action> cho users, role-bindings, jobs và thành viên nhóm.'
-        - 'Sửa theo đánh giá ngoài: lỗi problem+json thống nhất, giới hạn tần suất, CSV, hồ sơ và tuỳ chọn người dùng.'
+        - ':batch<Action> operations for users, role-bindings, jobs and group members.'
+        - 'Fixes from the external review: consistent problem+json errors, rate limits, CSV, user profile and preferences.'
     - version: 1.0.0
       date: '2026-12-11'
       changes:
-        - 'Bản đầu tiên của API lõi webkit 1.0.'
+        - 'First version of the webkit 1.0 core API.'
 x-module: core
 x-permissions:
   - authenticated
@@ -127,31 +127,31 @@ tags:
   - name: users
     description: "User management"
   - name: groups
-    description: Quản lý nhóm người dùng
+    description: Manage user groups
   - name: service-accounts
-    description: Quản lý service account và token máy
+    description: Manage service accounts and machine tokens
   - name: rbac
-    description: Danh mục quyền, vai trò và phân quyền
+    description: Permission catalog, roles and role assignments
   - name: audit
     description: "Audit log"
   - name: dataio
-    description: Nhập CSV, xuất dữ liệu và hàng đợi job
+    description: CSV import, data export and job queues
   - name: system
-    description: Tìm kiếm, siêu dữ liệu, cài đặt hệ thống và sức khoẻ
+    description: Search, metadata, system settings and health
   - name: plugins
-    description: Plugin - trạng thái, bật/tắt, duyệt năng lực, cài đặt
+    description: 'Plugins: status, enable/disable, capability approval, settings'
   - name: reporting
-    description: Dataset báo cáo (chỉ số đã gộp, lọc theo quyền người xem)
+    description: Report datasets (aggregated metrics, filtered by the viewer's permissions)
   - name: reports
-    description: Dashboard và báo cáo lưu theo quyền của người xem
+    description: Saved dashboards and reports, run with the viewer's permissions
   - name: sso
-    description: Cấu hình SSO, ánh xạ nhóm và SCIM
+    description: SSO configuration, group mapping and SCIM
   - name: privacy
-    description: Thông báo xử lý dữ liệu cá nhân và ẩn danh hoá
+    description: Personal data processing notice and anonymization
 
 paths:
   # =========================================================================
-  # 8.1 Xác thực /auth
+  # 8.1 Authentication /auth
   # =========================================================================
   /auth/machine-enrollments:
     post:
@@ -962,7 +962,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
 
   # =========================================================================
-  # 8.2 Cá nhân /me
+  # 8.2 Personal /me
   # =========================================================================
   /me:
     get:
@@ -2508,7 +2508,7 @@ paths:
       summary: "User details"
       x-summary-en: Get user details
       tags: [users]
-      x-permission: authenticated # handler: user:manage hoặc chính mình (spec 8.3)
+      x-permission: authenticated # handler: user:manage or self (spec 8.3)
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
@@ -3427,12 +3427,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
 
   # =========================================================================
-  # 8.4 Nhóm /groups
+  # 8.4 Groups /groups
   # =========================================================================
   /groups:
     get:
       operationId: listGroups
-      summary: Danh sách nhóm
+      summary: List groups
       x-summary-en: List groups
       tags: [groups]
       x-permission: authenticated
@@ -3454,7 +3454,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách Group
+          description: List of Group
           content:
             application/json:
               schema:
@@ -3474,7 +3474,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     post:
       operationId: createGroup
-      summary: Tạo nhóm mới
+      summary: Create a group
       x-summary-en: Create a group
       tags: [groups]
       x-permission: group:manage
@@ -3500,7 +3500,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '201':
-          description: Nhóm đã tạo
+          description: Group created
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -3526,7 +3526,7 @@ paths:
       - $ref: '#/components/parameters/GroupId'
     get:
       operationId: getGroup
-      summary: Chi tiết nhóm
+      summary: Get a group
       x-summary-en: Get group details
       tags: [groups]
       x-permission: authenticated
@@ -3536,7 +3536,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Thông tin nhóm
+          description: Group details
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -3556,7 +3556,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     patch:
       operationId: updateGroup
-      summary: Cập nhật nhóm
+      summary: Update a group
       x-summary-en: Update group
       tags: [groups]
       x-permission: group:manage
@@ -3583,7 +3583,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Nhóm sau cập nhật
+          description: Updated group
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -3607,7 +3607,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     delete:
       operationId: deleteGroup
-      summary: Xoá nhóm (chỉ khi không còn role binding)
+      summary: Delete a group (only when it has no role bindings)
       x-summary-en: Delete group (only when no role bindings remain)
       tags: [groups]
       x-permission: group:manage
@@ -3617,7 +3617,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '204':
-          description: Đã xoá nhóm
+          description: Group deleted
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -3638,7 +3638,7 @@ paths:
       - $ref: '#/components/parameters/GroupId'
     get:
       operationId: listGroupMembers
-      summary: Danh sách thành viên nhóm
+      summary: List group members
       x-summary-en: List group members
       tags: [groups]
       x-permission: [group:manage, member:manage]
@@ -3651,7 +3651,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách GroupMember
+          description: List of GroupMember
           content:
             application/json:
               schema:
@@ -3673,7 +3673,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     post:
       operationId: addGroupMember
-      summary: Thêm thành viên vào nhóm
+      summary: Add a member to a group
       x-summary-en: Add a member to group
       tags: [groups]
       x-permission: group:manage
@@ -3698,7 +3698,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '201':
-          description: Thành viên đã thêm
+          description: Member added
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -3811,7 +3811,7 @@ paths:
       - $ref: '#/components/parameters/UserId'
     patch:
       operationId: updateGroupMember
-      summary: Cập nhật thời hạn thành viên nhóm
+      summary: Update a group membership's expiry
       x-summary-en: Update group member expiry
       tags: [groups]
       x-permission: group:manage
@@ -3835,7 +3835,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Thành viên nhóm sau cập nhật
+          description: Updated group member
           content:
             application/json:
               schema:
@@ -3856,7 +3856,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     delete:
       operationId: removeGroupMember
-      summary: Bỏ thành viên khỏi nhóm
+      summary: Remove a member from a group
       x-summary-en: Remove member from group
       tags: [groups]
       x-permission: group:manage
@@ -3866,7 +3866,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '204':
-          description: Đã bỏ thành viên
+          description: Member removed
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -3920,7 +3920,7 @@ paths:
     x-has-history: true
     get:
       operationId: listServiceAccounts
-      summary: Danh sách service account trong phạm vi người gọi quản lý
+      summary: List service accounts the caller manages
       x-summary-en: List service accounts within caller scope
       tags: [service-accounts]
       x-permission: member:manage
@@ -3943,7 +3943,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách ServiceAccount
+          description: List of ServiceAccount
           content:
             application/json:
               schema:
@@ -3967,7 +3967,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
     post:
       operationId: createServiceAccount
-      summary: Tạo service account mới
+      summary: Create a service account
       x-summary-en: Create a service account
       tags: [service-accounts]
       x-permission: member:manage
@@ -3995,7 +3995,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '201':
-          description: ServiceAccount đã tạo
+          description: ServiceAccount created
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -4022,7 +4022,7 @@ paths:
       - $ref: '#/components/parameters/ServiceAccountId'
     get:
       operationId: getServiceAccount
-      summary: Chi tiết service account
+      summary: Get a service account
       x-summary-en: Get service account details
       tags: [service-accounts]
       x-permission: member:manage
@@ -4032,7 +4032,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Thông tin ServiceAccount
+          description: ServiceAccount details
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -4052,7 +4052,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     patch:
       operationId: updateServiceAccount
-      summary: Cập nhật service account
+      summary: Update a service account
       x-summary-en: Update service account
       tags: [service-accounts]
       x-permission: member:manage
@@ -4081,7 +4081,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: ServiceAccount sau cập nhật
+          description: Updated ServiceAccount
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -4105,7 +4105,7 @@ paths:
   /service-accounts/{service_account_id}:disable:
     post:
       operationId: disableServiceAccount
-      summary: Vô hiệu hoá service account và ngừng mọi token
+      summary: Disable a service account and stop all of its tokens
       x-summary-en: Disable service account and stop all tokens
       tags: [service-accounts]
       x-permission: member:manage
@@ -4131,7 +4131,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: ServiceAccount đã vô hiệu hoá
+          description: ServiceAccount disabled
           content:
             application/json:
               schema:
@@ -4152,7 +4152,7 @@ paths:
   /service-accounts/{service_account_id}:enable:
     post:
       operationId: enableServiceAccount
-      summary: Kích hoạt lại service account
+      summary: Re-enable a service account
       x-summary-en: Re-enable service account
       tags: [service-accounts]
       x-permission: member:manage
@@ -4172,7 +4172,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: ServiceAccount đã kích hoạt lại
+          description: ServiceAccount re-enabled
           content:
             application/json:
               schema:
@@ -4195,7 +4195,7 @@ paths:
       - $ref: '#/components/parameters/ServiceAccountId'
     get:
       operationId: listServiceAccountTokens
-      summary: Danh sách API token của service account
+      summary: List a service account's API tokens
       x-summary-en: List service account API tokens
       tags: [service-accounts]
       x-permission: member:manage
@@ -4230,7 +4230,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     post:
       operationId: createServiceAccountToken
-      summary: Tạo API token cho service account (hạn tối đa 365 ngày, cần phiên nâng cấp)
+      summary: Create an API token for a service account (at most 365 days, requires an elevated session)
       x-summary-en: Create API token for service account (max 365 days, requires elevated session)
       tags: [service-accounts]
       x-permission: member:manage
@@ -4263,7 +4263,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '201':
-          description: Token đã tạo (chỉ trả giá trị một lần)
+          description: Token created (the value is returned only once)
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -4283,7 +4283,7 @@ paths:
   /service-accounts/{service_account_id}/tokens/{token_id}:
     delete:
       operationId: revokeServiceAccountToken
-      summary: Thu hồi token của service account
+      summary: Revoke a service account token
       x-summary-en: Revoke service account token
       tags: [service-accounts]
       x-permission: member:manage
@@ -4340,12 +4340,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
 
   # =========================================================================
-  # 8.6 Phân quyền
+  # 8.6 Authorization
   # =========================================================================
   /permissions:
     get:
       operationId: listPermissions
-      summary: Danh mục quyền của lõi và mọi module
+      summary: Permission catalog of the core and all modules
       x-summary-en: List permission catalog of core and all modules
       tags: [rbac]
       x-permission: authenticated
@@ -4358,7 +4358,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh mục Permission
+          description: List of Permission
           content:
             application/json:
               schema:
@@ -4384,7 +4384,7 @@ paths:
   /roles:
     get:
       operationId: listRoles
-      summary: Danh sách vai trò mặc định và tuỳ chỉnh
+      summary: List default and custom roles
       x-summary-en: List system and custom roles
       tags: [rbac]
       x-permission: authenticated
@@ -4397,7 +4397,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách Role
+          description: List of Role
           content:
             application/json:
               schema:
@@ -4417,7 +4417,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     post:
       operationId: createRole
-      summary: Tạo vai trò tuỳ chỉnh
+      summary: Create a custom role
       x-summary-en: Create a custom role
       tags: [rbac]
       x-permission: role:manage
@@ -4449,7 +4449,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '201':
-          description: Vai trò đã tạo
+          description: Role created
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -4475,7 +4475,7 @@ paths:
       - $ref: '#/components/parameters/RoleId'
     get:
       operationId: getRole
-      summary: Chi tiết vai trò
+      summary: Get a role
       x-summary-en: Get role details
       tags: [rbac]
       x-permission: authenticated
@@ -4485,7 +4485,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Thông tin Role
+          description: Role details
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -4505,14 +4505,14 @@ paths:
           $ref: '#/components/responses/Forbidden'
     patch:
       operationId: updateRole
-      summary: Cập nhật vai trò tuỳ chỉnh (hỗ trợ dry_run)
+      summary: Update a custom role (supports dry_run)
       x-summary-en: Update custom role (supports dry_run)
       tags: [rbac]
       x-permission: role:manage
       parameters:
         - name: If-Match
           in: header
-          description: ETag hiện tại của vai trò; bắt buộc trừ khi dry_run=true
+          description: Current ETag of the role; required unless dry_run=true
           schema:
             type: string
             minLength: 1
@@ -4520,7 +4520,7 @@ paths:
             pattern: '^[ -~]+$'
         - name: dry_run
           in: query
-          description: true để chỉ xem trước người bị ảnh hưởng, chưa ghi gì (không cần If-Match)
+          description: true to only preview the affected users without writing anything (If-Match not needed)
           schema:
             type: boolean
       requestBody:
@@ -4547,7 +4547,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Role sau cập nhật
+          description: Updated role
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -4575,7 +4575,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     delete:
       operationId: deleteRole
-      summary: Xoá vai trò tuỳ chỉnh không còn binding
+      summary: Delete a custom role that has no bindings
       x-summary-en: Delete custom role with no bindings
       tags: [rbac]
       x-permission: role:manage
@@ -4585,7 +4585,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '204':
-          description: Đã xoá vai trò
+          description: Role deleted
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -4635,10 +4635,10 @@ paths:
   /role-bindings:
     get:
       operationId: listRoleBindings
-      summary: Danh sách phân quyền (role bindings)
+      summary: List role assignments (role bindings)
       x-summary-en: List role bindings
       tags: [rbac]
-      x-permission: authenticated # handler: member:manage (toàn hệ thống hoặc tại scope) hoặc binding của chính mình (spec 8.4)
+      x-permission: authenticated # handler: member:manage (system-wide or at the scope) or the caller's own binding (spec 8.4)
       parameters:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
@@ -4671,7 +4671,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách RoleBinding
+          description: List of RoleBinding
           content:
             application/json:
               schema:
@@ -4691,7 +4691,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
     post:
       operationId: createRoleBinding
-      summary: Gán vai trò cho user, nhóm hoặc service account
+      summary: Assign a role to a user, group or service account
       x-summary-en: Assign role to user, group, or service account
       tags: [rbac]
       x-permission: member:manage
@@ -4721,7 +4721,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '201':
-          description: RoleBinding đã tạo
+          description: RoleBinding created
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -4789,7 +4789,7 @@ paths:
           $ref: '#/components/schemas/Id'
     patch:
       operationId: updateRoleBinding
-      summary: Cập nhật thời hạn role binding (không áp cho super admin)
+      summary: Update a role binding's expiry (not applicable to super admin)
       x-summary-en: Update role binding expiry (not applicable to super admin)
       tags: [rbac]
       x-permission: member:manage
@@ -4804,7 +4804,7 @@ paths:
               additionalProperties: false
               properties:
                 expires_at:
-                  description: Không gửi là giữ nguyên hạn; null là bỏ hạn (vĩnh viễn); thời điểm là đặt hạn mới (phải ở tương lai)
+                  description: Omit to keep the expiry; null removes it (permanent); a timestamp sets a new expiry (must be in the future)
                   anyOf:
                     - $ref: '#/components/schemas/Timestamp'
                     - type: 'null'
@@ -4814,7 +4814,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: RoleBinding sau cập nhật
+          description: Updated RoleBinding
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -4838,7 +4838,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     delete:
       operationId: deleteRoleBinding
-      summary: Gỡ vai trò
+      summary: Remove a role
       x-summary-en: Revoke role binding
       tags: [rbac]
       x-permission: member:manage
@@ -4848,7 +4848,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '204':
-          description: Đã gỡ role binding
+          description: Role binding removed
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -5075,12 +5075,12 @@ paths:
           $ref: '#/components/responses/Unauthorized'
 
   # =========================================================================
-  # 8.8 Nhập, xuất, job
+  # 8.8 Import, export, jobs
   # =========================================================================
   /imports:
     post:
       operationId: createImport
-      summary: Tải lên file CSV để kiểm tra (chưa ghi dữ liệu)
+      summary: Upload a CSV file for validation (no data is written yet)
       x-summary-en: Upload CSV file for dry-run validation
       tags: [dataio]
       x-permission: authenticated
@@ -5111,7 +5111,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '202':
-          description: Phiên nhập ở trạng thái validating
+          description: Import session in the validating state
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -5131,7 +5131,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     get:
       operationId: listImports
-      summary: Danh sách phiên nhập dữ liệu
+      summary: List import sessions
       x-summary-en: List CSV import sessions
       tags: [dataio]
       x-permission: authenticated
@@ -5157,7 +5157,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách Import
+          description: List of Import
           content:
             application/json:
               schema:
@@ -5179,7 +5179,7 @@ paths:
   /imports/{import_id}:
     get:
       operationId: getImport
-      summary: Trạng thái và tổng kết phiên nhập
+      summary: Get an import session's status and summary
       x-summary-en: Get import session status and summary
       tags: [dataio]
       x-permission: authenticated
@@ -5190,7 +5190,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Thông tin Import
+          description: Import details
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -5210,7 +5210,7 @@ paths:
   /imports/{import_id}/rows:
     get:
       operationId: listImportRows
-      summary: Danh sách từng dòng trong phiên nhập
+      summary: List the rows of an import session
       x-summary-en: List rows in an import session
       tags: [dataio]
       x-permission: authenticated
@@ -5229,7 +5229,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách ImportRow
+          description: List of ImportRow
           content:
             application/json:
               schema:
@@ -5253,7 +5253,7 @@ paths:
   /imports/{import_id}:commit:
     post:
       operationId: commitImport
-      summary: Thực thi ghi dữ liệu phiên nhập trong một transaction
+      summary: Write an import session's data in one transaction
       x-summary-en: Commit import session in a single transaction
       tags: [dataio]
       x-permission: authenticated
@@ -5279,7 +5279,7 @@ paths:
         '422':
           $ref: '#/components/responses/ValidationFailed'
         '202':
-          description: Phiên nhập chuyển sang trạng thái committing
+          description: Import session moved to the committing state
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -5303,7 +5303,7 @@ paths:
   /imports/{import_id}:cancel:
     post:
       operationId: cancelImport
-      summary: Huỷ phiên nhập khi chưa commit
+      summary: Cancel an import session that is not committed
       x-summary-en: Cancel an uncommitted import session
       tags: [dataio]
       x-permission: authenticated
@@ -5325,7 +5325,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '200':
-          description: Phiên nhập đã huỷ
+          description: Import session cancelled
           content:
             application/json:
               schema:
@@ -5346,7 +5346,7 @@ paths:
   /import-kinds/{kind}/template:
     get:
       operationId: downloadImportTemplate
-      summary: Tải file CSV mẫu có dòng tiêu đề chuẩn
+      summary: Download the CSV template with the standard header row
       x-summary-en: Download CSV template with standard header
       tags: [dataio]
       x-permission: authenticated
@@ -5360,7 +5360,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: File CSV mẫu
+          description: CSV template file
           content:
             text/csv:
               schema:
@@ -5377,7 +5377,7 @@ paths:
   /exports:
     post:
       operationId: createExport
-      summary: Tạo tác vụ xuất dữ liệu nền (CSV hoặc JSON)
+      summary: Create a background data export job (CSV or JSON)
       x-summary-en: Create a background data export job (CSV or JSON)
       tags: [dataio]
       x-permission: authenticated
@@ -5405,7 +5405,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '202':
-          description: Tác vụ xuất đã được xếp hàng
+          description: Export job queued
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -5423,7 +5423,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
     get:
       operationId: listExports
-      summary: Danh sách file xuất của bản thân
+      summary: List your own export files
       x-summary-en: List own data export jobs
       tags: [dataio]
       x-permission: authenticated
@@ -5436,7 +5436,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách Export
+          description: List of Export
           content:
             application/json:
               schema:
@@ -5458,7 +5458,7 @@ paths:
   /exports/{export_id}:
     get:
       operationId: getExport
-      summary: Trạng thái và số dòng của tác vụ xuất
+      summary: Get an export job's status and row count
       x-summary-en: Get export job status and row count
       tags: [dataio]
       x-permission: authenticated
@@ -5469,7 +5469,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Thông tin Export
+          description: Export details
           content:
             application/json:
               schema:
@@ -5486,7 +5486,7 @@ paths:
   /exports/{export_id}/file:
     get:
       operationId: downloadExportFile
-      summary: Tải file đã xuất (lưu giữ 24 giờ)
+      summary: Download an exported file (kept for 24 hours)
       x-summary-en: Download exported file (retained for 24 hours)
       tags: [dataio]
       x-permission: authenticated
@@ -5496,7 +5496,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Nội dung file xuất
+          description: Exported file content
           headers:
             Content-Disposition:
               schema:
@@ -5524,13 +5524,13 @@ paths:
   /files/{token}:
     get:
       operationId: downloadStoredFile
-      summary: Tải file lưu trữ qua URL ký sẵn (Deps.Storage.PresignGet)
+      summary: Download a stored file through a signed URL (Deps.Storage.PresignGet)
       x-summary-en: Download stored file via presigned URL
       description: >-
-        Token là quyền truy cập: ký HMAC, ngắn hạn (mặc định 5 phút, tối đa 1 giờ), gắn với đúng phiên bản object. Lõi
-        tự stream nội dung (trình duyệt không nói chuyện với bucket). Sai, hết hạn, object đã bị thay hay xoá đều trả 404.
-        Phản hồi luôn có X-Content-Type-Options nosniff và CSP sandbox; Content-Disposition là attachment, trừ ảnh/PDF
-        khi URL được ký với inline.
+        The token is the access right: HMAC-signed, short-lived (5 minutes by default, at most 1 hour), bound to one exact object version. The core
+        streams the content itself (the browser does not talk to the bucket). Invalid, expired, replaced or deleted objects all return 404.
+        The response always has X-Content-Type-Options nosniff and CSP sandbox; Content-Disposition is attachment, except for images/PDF
+        when the URL is signed as inline.
       tags: [dataio]
       x-public: true
       security: []
@@ -5543,7 +5543,7 @@ paths:
             maxLength: 1024
       responses:
         '200':
-          description: Nội dung file
+          description: File content
           headers:
             Content-Disposition:
               schema:
@@ -5569,7 +5569,7 @@ paths:
   /jobs:
     get:
       operationId: listJobs
-      summary: Danh sách hàng đợi job nền
+      summary: List background job queues
       x-summary-en: List background job queue
       tags: [dataio]
       x-permission: system:manage
@@ -5594,7 +5594,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách Job
+          description: List of Job
           content:
             application/json:
               schema:
@@ -5692,7 +5692,7 @@ paths:
   /jobs/{job_id}:
     get:
       operationId: getJob
-      summary: Trạng thái một job nền
+      summary: Get a background job's status
       x-summary-en: Get background job status
       tags: [dataio]
       x-permission: authenticated
@@ -5703,7 +5703,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Thông tin Job
+          description: Job details
           content:
             application/json:
               schema:
@@ -5720,7 +5720,7 @@ paths:
   /jobs/{job_id}:cancel:
     post:
       operationId: cancelJob
-      summary: Huỷ job chưa hoàn tất
+      summary: Cancel an unfinished job
       x-summary-en: Cancel an unfinished job
       tags: [dataio]
       x-permission: authenticated
@@ -5742,7 +5742,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '200':
-          description: Job đã chuyển trạng thái cancelled
+          description: Job moved to the cancelled state
           content:
             application/json:
               schema:
@@ -5763,7 +5763,7 @@ paths:
   /jobs/{job_id}:retry:
     post:
       operationId: retryJob
-      summary: Chạy lại job thất bại
+      summary: Retry a failed job
       x-summary-en: Retry a failed job
       tags: [dataio]
       x-permission: system:manage
@@ -5785,7 +5785,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '200':
-          description: Job đã được đưa lại vào hàng đợi
+          description: Job put back in the queue
           content:
             application/json:
               schema:
@@ -5804,12 +5804,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
 
   # =========================================================================
-  # 8.9 Tìm kiếm, hệ thống, sức khoẻ
+  # 8.9 Search, system, health
   # =========================================================================
   /search:
     get:
       operationId: globalSearch
-      summary: Tìm kiếm toàn cục (gộp lõi và module, tối đa 20 kết quả, lọc quyền)
+      summary: Global search (merges core and modules, at most 20 results, permission filtered)
       x-summary-en: Global search across core and modules (max 20 results, permission-filtered)
       tags: [system]
       x-permission: authenticated
@@ -5831,8 +5831,8 @@ paths:
         - name: scope
           in: query
           description: >-
-            Phạm vi dạng <module>.<type>:<id>. Chỉ trả kết quả nằm trong phạm vi đó và các phạm vi con, vẫn lọc theo quyền
-            người gọi; nhà cung cấp không hỗ trợ phạm vi (user, nhóm lõi) bị bỏ qua. global hoặc vắng = không giới hạn.
+            Scope in the form <module>.<type>:<id>. Only returns results within that scope and its child scopes, still filtered by the
+            caller's permissions; providers that do not support scopes (core users and groups) are skipped. global or absent = no limit.
           schema:
             type: string
       responses:
@@ -5841,7 +5841,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Kết quả tìm kiếm
+          description: Search results
           content:
             application/json:
               schema:
@@ -5868,7 +5868,7 @@ paths:
   /datasets:
     get:
       operationId: listDatasets
-      summary: Danh mục dataset báo cáo người gọi được truy vấn (đủ quyền, plugin đang bật)
+      summary: Catalog of report datasets the caller may query (has permission, plugin enabled)
       x-summary-en: List queryable reporting datasets for caller
       tags: [reporting]
       x-permission: authenticated
@@ -5878,7 +5878,7 @@ paths:
         - $ref: '#/components/parameters/PageToken'
       responses:
         '200':
-          description: Danh mục dataset, sắp theo id
+          description: Dataset catalog, sorted by id
           content:
             application/json:
               schema:
@@ -5906,16 +5906,16 @@ paths:
   /datasets/{dataset_id}:query:
     post:
       operationId: queryDataset
-      summary: Truy vấn một dataset (chỉ trả dữ liệu đã gộp, lọc theo quyền và phạm vi người gọi)
+      summary: Query a dataset (returns aggregated data only, filtered by the caller's permissions and scopes)
       x-summary-en: Query a dataset (aggregated data, filtered by caller permissions and scopes)
       description: >-
-        Mọi tên chỉ số, chiều và bộ lọc phải có trong khai báo của dataset; giá trị bộ lọc được kiểm theo kiểu. Dataset
-        có time_dimension nhận start_at (gồm) và end_at (không gồm), mặc định default_days ngày gần nhất, tối đa max_days ngày.
-        limit mặc định và tối đa là max_rows; is_truncated=true khi còn nhóm vượt limit. Người chỉ có quyền theo phạm vi
-        (dataset scoped) chỉ thấy dữ liệu trong phạm vi của mình. Kết quả có thể được dùng lại tối đa 15 giây cho cùng
-        người gọi và cùng truy vấn khi người gọi có quyền toàn hệ thống. Mỗi người gọi chạy tối đa 2 truy vấn cùng lúc;
-        truy vấn tiếp theo chờ, quá thời gian của dataset thì trả 503. Giới hạn 60 lần/phút dùng chung với GET /datasets.
-        core.audit_daily bỏ các nhóm dưới 5 sự kiện khi người gọi chỉ có audit:read theo phạm vi.
+        Every metric, dimension and filter name must be declared by the dataset; filter values are validated by type. A dataset
+        with a time_dimension accepts start_at (inclusive) and end_at (exclusive), defaulting to the last default_days days, at most max_days days.
+        limit defaults to and is capped at max_rows; is_truncated=true when more groups exceed limit. Callers with only scoped permission
+        (scoped dataset) see only data within their scopes. A result may be reused for up to 15 seconds for the same
+        caller and query when the caller has system-wide permission. Each caller runs at most 2 queries at a time;
+        a further query waits and returns 503 after the dataset timeout. The limit of 60 requests per minute is shared with GET /datasets.
+        core.audit_daily drops groups with fewer than 5 events when the caller only has scoped audit:read.
       tags: [reporting]
       x-permission: authenticated
       x-rate-limit: 60/min/user
@@ -5934,7 +5934,7 @@ paths:
               $ref: '#/components/schemas/DatasetQuery'
       responses:
         '200':
-          description: Kết quả đã gộp
+          description: Aggregated results
           content:
             application/json:
               schema:
@@ -5952,7 +5952,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '503':
-          description: Truy vấn quá thời gian hoặc hệ thống đang bận (kèm Retry-After)
+          description: The query timed out or the system is busy (with Retry-After)
           content:
             application/problem+json:
               schema:
@@ -5961,7 +5961,7 @@ paths:
   /meta:
     get:
       operationId: getMeta
-      summary: Siêu dữ liệu ứng dụng (phiên bản, tính năng, ngôn ngữ, loại nhập/xuất)
+      summary: Application metadata (version, features, languages, import/export kinds)
       x-summary-en: Application metadata (version, features, locales, import/export kinds)
       tags: [system]
       x-permission: authenticated
@@ -5969,7 +5969,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Thông tin Meta
+          description: Meta information
           content:
             application/json:
               schema:
@@ -5984,7 +5984,7 @@ paths:
   /settings:
     get:
       operationId: getSettings
-      summary: Lấy cài đặt hệ thống theo mục (không trả mật khẩu SMTP)
+      summary: Get system settings by section (the SMTP password is not returned)
       x-summary-en: Get system settings by section (excludes SMTP password)
       tags: [system]
       x-permission: system:manage
@@ -5992,7 +5992,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Cài đặt hệ thống
+          description: System settings
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -6008,7 +6008,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
     patch:
       operationId: updateSettings
-      summary: Cập nhật cài đặt hệ thống bằng merge-patch theo mục (cần phiên nâng cấp)
+      summary: Update system settings with a per-section merge-patch (requires an elevated session)
       x-summary-en: Update system settings via JSON Merge Patch (requires elevated session)
       tags: [system]
       x-permission: system:manage
@@ -6025,7 +6025,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Cài đặt hệ thống sau cập nhật
+          description: Updated system settings
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -6049,11 +6049,11 @@ paths:
   /plugins:
     get:
       operationId: listPlugins
-      summary: Danh sách plugin (manifest, trạng thái, phụ thuộc, năng lực, quyền, route, job, schema cài đặt)
+      summary: List plugins (manifest, state, dependencies, capabilities, permissions, routes, jobs, settings schema)
       x-summary-en: List plugins (manifest, state, dependencies, capabilities, routes, jobs, settings schema)
       description: >-
-        Mọi plugin biên dịch trong bản build cùng các plugin còn trong DB nhưng đã gỡ khỏi bản build (state missing).
-        Tập nhỏ, một trang duy nhất (không có next_page_token). state là trạng thái hiệu lực trên pod trả lời:
+        Every plugin compiled into the build, plus plugins still in the database but removed from the build (state missing).
+        A small set, returned as a single page (no next_page_token). state is the effective state on the responding pod:
         enabled | disabled | failed | tripped | missing | pending_approval (docs/plans/plugin-contract.md §3).
       tags: [plugins]
       x-permission: system:manage
@@ -6066,7 +6066,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách plugin
+          description: List of plugins
           content:
             application/json:
               schema:
@@ -6088,7 +6088,7 @@ paths:
   /plugins/{plugin_id}:
     get:
       operationId: getPlugin
-      summary: Chi tiết một plugin
+      summary: Get a plugin
       x-summary-en: Get plugin details
       tags: [plugins]
       x-permission: system:manage
@@ -6118,12 +6118,12 @@ paths:
   /plugins/{plugin_id}:enable:
     post:
       operationId: enablePlugin
-      summary: Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped ngay, không chờ tripped_until)
+      summary: Enable a plugin (requires an elevated session; clears the tripped state at once, without waiting for tripped_until)
       x-summary-en: Enable plugin (requires elevated session; clears tripped state at once, without waiting for tripped_until)
       description: >-
-        Từ chối 409 dependency_disabled (kèm missing[]) khi một plugin trong requires chưa bật, 409 plugin_failed khi
-        plugin lỗi lúc khởi động (sửa và khởi động lại), 409 capability_not_approved khi năng lực đổi chưa được duyệt.
-        Ghi audit plugin.enabled. Mọi pod cập nhật qua LISTEN/NOTIFY (≤ 1 giây; TTL 30 giây dự phòng).
+        Rejected with 409 dependency_disabled (with missing[]) when a plugin in requires is not enabled, 409 plugin_failed when the
+        plugin failed at startup (fix it and restart), 409 capability_not_approved when changed capabilities are not approved yet.
+        Writes the plugin.enabled audit event. All pods update through LISTEN/NOTIFY (≤ 1 second; 30-second TTL as fallback).
       tags: [plugins]
       x-permission: system:manage
       x-elevated: true
@@ -6134,7 +6134,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Plugin sau khi bật
+          description: Plugin after enabling
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -6160,12 +6160,12 @@ paths:
   /plugins/{plugin_id}:disable:
     post:
       operationId: disablePlugin
-      summary: Tắt plugin (cần phiên nâng cấp; dữ liệu và role binding giữ nguyên)
+      summary: Disable a plugin (requires an elevated session; data and role bindings are kept)
       x-summary-en: Disable plugin (requires elevated session; preserves data and role bindings)
       description: >-
-        Từ chối 409 plugin_cannot_disable (can_disable false) và 409 plugin_required_by (kèm required_by[]: các plugin
-        đang bật phụ thuộc plugin này). Khi tắt, route trả 404 plugin_disabled, job mới không được lấy ra chạy, event giữ
-        pending; DSAR, ẩn danh, retention và audit forward vẫn chạy. Ghi audit plugin.disabled (cảnh báo bảo mật khi
+        Rejected with 409 plugin_cannot_disable (can_disable false) and 409 plugin_required_by (with required_by[]: the enabled
+        plugins that depend on this one). While disabled, routes return 404 plugin_disabled, new jobs are not picked up, events stay
+        pending; DSAR, anonymization, retention and audit forwarding still run. Writes the plugin.disabled audit event (security alert when
         security_relevant).
       tags: [plugins]
       x-permission: system:manage
@@ -6177,7 +6177,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Plugin sau khi tắt
+          description: Plugin after disabling
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -6203,13 +6203,13 @@ paths:
   /plugins/{plugin_id}:approveCapabilities:
     post:
       operationId: approvePluginCapabilities
-      summary: Duyệt bộ năng lực hiện tại của plugin (cần phiên nâng cấp)
+      summary: Approve a plugin's current capability set (requires an elevated session)
       x-summary-en: Approve current plugin capabilities (requires elevated session)
       description: >-
-        capabilities_hash phải bằng hash hiện tại (409 capability_hash_mismatch nếu manifest đã đổi kể từ lúc tải).
-        Plugin pending_approval trở lại trạng thái theo enabled. Ghi audit plugin.capabilities_approved.
-        Chỉ super admin (403 permission_denied, required_role super_admin): duyệt năng lực mở thêm quyền cho code
-        plugin (core_read như users_contact có e-mail, egress, secrets).
+        capabilities_hash must equal the current hash (409 capability_hash_mismatch if the manifest changed since it was loaded).
+        A pending_approval plugin returns to the state given by enabled. Writes the plugin.capabilities_approved audit event.
+        Super admin only (403 permission_denied, required_role super_admin): approving capabilities grants more rights to plugin
+        code (core_read such as users_contact includes email, egress, secrets).
       tags: [plugins]
       x-permission: system:manage
       x-elevated: true
@@ -6232,7 +6232,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Plugin sau khi duyệt
+          description: Plugin after approval
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -6260,13 +6260,13 @@ paths:
   /integration-policies:
     get:
       operationId: listIntegrationPolicies
-      summary: Danh sách chính sách tích hợp (cấu hình hiện tại, đã duyệt, hiệu lực, thay đổi chờ duyệt)
+      summary: List integration policies (current configuration, approved, effective, pending changes)
       x-summary-en: List integration policies (current, approved, effective, pending changes)
       description: >-
-        Mỗi integration profile của webkit.yaml plugins.integrations (và profile đã duyệt nhưng không còn cấu hình).
-        Plugin chỉ dùng effective_policy: giao của chính sách đã duyệt và cấu hình hiện tại. status approved khi cấu
-        hình hiện tại nằm trọn trong chính sách đã duyệt, pending khi cấu hình mở rộng (changes kind widen), unapproved
-        khi chưa từng duyệt hoặc không còn cấu hình. Tập nhỏ, một trang duy nhất.
+        Every integration profile in webkit.yaml plugins.integrations (and approved profiles that are no longer configured).
+        A plugin only uses effective_policy: the intersection of the approved policy and the current configuration. status is approved when the
+        current configuration lies entirely within the approved policy, pending when the configuration widens it (changes kind widen), unapproved
+        when it was never approved or is no longer configured. A small set, returned as a single page.
       tags: [plugins]
       x-permission: system:manage
       parameters:
@@ -6278,7 +6278,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách chính sách tích hợp
+          description: List of integration policies
           content:
             application/json:
               schema:
@@ -6300,12 +6300,12 @@ paths:
   /integration-policies/{integration_id}:approve:
     post:
       operationId: approveIntegrationPolicy
-      summary: Duyệt chính sách hiện tại của một integration (cần phiên nâng cấp)
+      summary: Approve an integration's current policy (requires an elevated session)
       x-summary-en: Approve the current policy of an integration (requires elevated session)
       description: >-
-        policy_hash phải bằng hash của cấu hình hiện tại (409 capability_hash_mismatch nếu cấu hình đã đổi kể từ lúc
-        tải). Chỉ super admin (403 permission_denied, required_role super_admin). Ghi audit
-        plugin.integration_policy_approved (các thay đổi mở rộng, plugin sử dụng). Mọi pod áp dụng ngay (NOTIFY).
+        policy_hash must equal the hash of the current configuration (409 capability_hash_mismatch if the configuration changed since it was
+        loaded). Super admin only (403 permission_denied, required_role super_admin). Writes the
+        plugin.integration_policy_approved audit event (widening changes, plugins using it). All pods apply it immediately (NOTIFY).
       tags: [plugins]
       x-permission: system:manage
       x-elevated: true
@@ -6327,7 +6327,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Chính sách sau khi duyệt
+          description: Policy after approval
           content:
             application/json:
               schema:
@@ -6348,7 +6348,7 @@ paths:
   /plugins/{plugin_id}/settings:
     get:
       operationId: getPluginSettings
-      summary: Giá trị cài đặt hiệu lực của plugin (không gồm trường bí mật)
+      summary: A plugin's effective setting values (secret fields excluded)
       x-summary-en: Get effective plugin settings (excludes secrets)
       tags: [plugins]
       x-permission: system:manage
@@ -6358,7 +6358,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Cài đặt plugin
+          description: Plugin settings
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -6376,12 +6376,12 @@ paths:
           $ref: '#/components/responses/BadRequest'
     patch:
       operationId: updatePluginSettings
-      summary: Cập nhật cài đặt plugin bằng merge-patch (cần phiên nâng cấp)
+      summary: Update plugin settings with a merge-patch (requires an elevated session)
       x-summary-en: Update plugin settings via JSON Merge Patch (requires elevated session)
       description: >-
-        Khoá là tên cài đặt bỏ tiền tố "<plugin_id>."; mỗi giá trị được kiểm theo JSON Schema của SettingDef. Trường bí
-        mật (x-secret, writeOnly hoặc format password) chỉ đặt qua biến môi trường: gửi lên là 422 mã trường
-        secret_env_only. ETag dùng chung phiên bản cài đặt hệ thống. Ghi audit plugin.settings_updated.
+        Keys are setting names without the "<plugin_id>." prefix; each value is validated against the SettingDef JSON Schema. Secret
+        fields (x-secret, writeOnly or format password) are set only through environment variables: sending one is 422 with field code
+        secret_env_only. The ETag shares the system settings version. Writes the plugin.settings_updated audit event.
       tags: [plugins]
       x-permission: system:manage
       x-elevated: true
@@ -6399,7 +6399,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Cài đặt plugin sau cập nhật
+          description: Updated plugin settings
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -6425,7 +6425,7 @@ paths:
   /email-templates:
     get:
       operationId: listEmailTemplates
-      summary: Danh sách mẫu email ghi đè (theo mã và ngôn ngữ; tập nhỏ, không phân trang)
+      summary: List email template overrides (by code and language; small set, not paginated)
       x-summary-en: List overridden email templates by code and locale
       tags: [system]
       x-permission: system:manage
@@ -6438,7 +6438,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách mẫu email
+          description: List of email templates
           content:
             application/json:
               schema:
@@ -6464,7 +6464,7 @@ paths:
   /email-templates/{code}/{locale}:
     put:
       operationId: putEmailTemplate
-      summary: Ghi đè (upsert) một mẫu email cho một ngôn ngữ
+      summary: Override (upsert) an email template for one language
       x-summary-en: Upsert an email template override for a locale
       tags: [system]
       x-permission: system:manage
@@ -6493,7 +6493,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '200':
-          description: Mẫu email đã lưu
+          description: Email template saved
           content:
             application/json:
               schema:
@@ -6514,7 +6514,7 @@ paths:
   /settings:testEmail:
     post:
       operationId: sendTestEmail
-      summary: Gửi email thử qua SMTP đã cấu hình
+      summary: Send a test email through the configured SMTP server
       x-summary-en: Send a test email via configured SMTP
       tags: [system]
       x-permission: system:manage
@@ -6535,7 +6535,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '202':
-          description: Đã xếp hàng email thử
+          description: Test email queued
         '422':
           $ref: '#/components/responses/ValidationFailed'
         '400':
@@ -6551,14 +6551,14 @@ paths:
       - url: /
     get:
       operationId: getHealthz
-      summary: Liveness probe (ngoài /api/v1, chỉ trong cluster)
+      summary: Liveness probe (outside /api/v1, in-cluster only)
       x-summary-en: Liveness probe (outside /api/v1, cluster-internal)
       tags: [system]
       x-public: true
       security: []
       responses:
         '200':
-          description: Tiến trình còn sống
+          description: The process is alive
           content:
             application/json:
               schema:
@@ -6575,14 +6575,14 @@ paths:
       - url: /
     get:
       operationId: getReadyz
-      summary: Readiness probe kiểm tra DB và migration (ngoài /api/v1)
+      summary: Readiness probe checking the database and migrations (outside /api/v1)
       x-summary-en: Readiness probe checking DB and migrations (outside /api/v1)
       tags: [system]
       x-public: true
       security: []
       responses:
         '200':
-          description: Ứng dụng sẵn sàng nhận lưu lượng
+          description: The application is ready to receive traffic
           content:
             application/json:
               schema:
@@ -6593,7 +6593,7 @@ paths:
                     type: string
                     enum: [ready]
         '503':
-          description: Chưa sẵn sàng (DB hoặc migration lỗi)
+          description: Not ready (database or migration error)
           content:
             application/problem+json:
               schema:
@@ -6605,7 +6605,7 @@ paths:
       - url: /
     get:
       operationId: getMetrics
-      summary: Metric Prometheus (chỉ trong cluster)
+      summary: Prometheus metrics (in-cluster only)
       x-summary-en: Prometheus metrics (cluster-internal)
       tags: [system]
       x-public: true
@@ -6626,25 +6626,25 @@ paths:
       - url: /
     get:
       operationId: getApiDocs
-      summary: Trang tài liệu API dựng từ OpenAPI spec
+      summary: API documentation page built from the OpenAPI spec
       x-summary-en: API reference page built from merged OpenAPI spec
       tags: [system]
       x-permission: authenticated
       responses:
         '200':
-          description: Trang HTML tài liệu API
+          description: API documentation HTML page
           content:
             text/html:
               schema:
                 type: string
 
   # =========================================================================
-  # 8.10 SSO, SCIM, passkey, dữ liệu cá nhân, báo lỗi client
+  # 8.10 SSO, SCIM, passkeys, personal data, client error reports
   # =========================================================================
   /sso-providers:
     get:
       operationId: listSsoProviders
-      summary: Danh sách IdP đã cấu hình và trạng thái kết nối
+      summary: List configured IdPs and their connection status
       x-summary-en: List configured IdPs and connection status
       tags: [sso]
       x-permission: system:manage
@@ -6657,7 +6657,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách SsoProvider
+          description: List of SsoProvider
           content:
             application/json:
               schema:
@@ -6683,7 +6683,7 @@ paths:
   /sso-providers/{provider_id}:test:
     post:
       operationId: testSsoProvider
-      summary: Kiểm tra discovery, JWKS và xác thực client với IdP
+      summary: Check discovery, JWKS and client authentication against the IdP
       x-summary-en: Test OIDC discovery, JWKS, and client auth with IdP
       tags: [sso]
       x-permission: system:manage
@@ -6706,7 +6706,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Kết quả kiểm tra kết nối IdP
+          description: IdP connection check result
           content:
             application/json:
               schema:
@@ -6738,7 +6738,7 @@ paths:
   /sso-group-mappings:
     get:
       operationId: listSsoGroupMappings
-      summary: Danh sách ánh xạ nhóm IdP sang nhóm nội bộ
+      summary: List mappings from IdP groups to internal groups
       x-summary-en: List IdP-to-local group mappings
       tags: [sso]
       x-permission: group:manage
@@ -6751,7 +6751,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách IdpGroupMapping
+          description: List of IdpGroupMapping
           content:
             application/json:
               schema:
@@ -6771,7 +6771,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
     post:
       operationId: createSsoGroupMapping
-      summary: Tạo ánh xạ nhóm IdP (cần phiên nâng cấp, từ chối nhóm super admin)
+      summary: Create an IdP group mapping (requires an elevated session, rejects super admin groups)
       x-summary-en: Create IdP group mapping (requires elevated session, blocks super admin groups)
       tags: [sso]
       x-permission: group:manage
@@ -6799,7 +6799,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '201':
-          description: Ánh xạ đã tạo
+          description: Mapping created
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -6821,7 +6821,7 @@ paths:
   /sso-group-mappings/{mapping_id}:
     delete:
       operationId: deleteSsoGroupMapping
-      summary: Xoá ánh xạ nhóm IdP (cần phiên nâng cấp)
+      summary: Delete an IdP group mapping (requires an elevated session)
       x-summary-en: Delete IdP group mapping (requires elevated session)
       tags: [sso]
       x-permission: group:manage
@@ -6837,7 +6837,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '204':
-          description: Đã xoá ánh xạ nhóm
+          description: Group mapping deleted
         '412':
           $ref: '#/components/responses/PreconditionFailed'
         '428':
@@ -6854,7 +6854,7 @@ paths:
   /scim-tokens:
     get:
       operationId: listScimTokens
-      summary: Danh sách SCIM token
+      summary: List SCIM tokens
       x-summary-en: List SCIM tokens
       tags: [sso]
       x-permission: system:manage
@@ -6867,7 +6867,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
-          description: Danh sách ScimToken
+          description: List of ScimToken
           content:
             application/json:
               schema:
@@ -6887,7 +6887,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
     post:
       operationId: createScimToken
-      summary: Tạo SCIM token cho IdP (hạn tối đa 365 ngày, cần phiên nâng cấp)
+      summary: Create a SCIM token for an IdP (at most 365 days, requires an elevated session)
       x-summary-en: Create SCIM token for IdP (max 365 days, requires elevated session)
       tags: [sso]
       x-permission: system:manage
@@ -6913,7 +6913,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '201':
-          description: ScimToken kèm giá trị token trả về một lần duy nhất
+          description: ScimToken with the token value, returned only once
           headers:
             Location:
               $ref: '#/components/headers/Location'
@@ -6939,7 +6939,7 @@ paths:
   /scim-tokens/{token_id}:
     delete:
       operationId: revokeScimToken
-      summary: Thu hồi SCIM token
+      summary: Revoke a SCIM token
       x-summary-en: Revoke SCIM token
       tags: [sso]
       x-permission: system:manage
@@ -6953,7 +6953,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '204':
-          description: Đã thu hồi SCIM token
+          description: SCIM token revoked
         '404':
           $ref: '#/components/responses/NotFound'
         '400':
@@ -7045,7 +7045,7 @@ paths:
       - url: /
     get:
       operationId: listScimUsers
-      summary: SCIM 2.0 liệt kê người dùng
+      summary: SCIM 2.0 list users
       x-summary-en: SCIM 2.0 list users
       tags: [sso]
       x-protocol: scim
@@ -7081,7 +7081,7 @@ paths:
                 additionalProperties: true
     post:
       operationId: createScimUser
-      summary: SCIM 2.0 cấp tài khoản người dùng
+      summary: SCIM 2.0 provision a user account
       x-summary-en: SCIM 2.0 provision user
       tags: [sso]
       x-protocol: scim
@@ -7100,7 +7100,7 @@ paths:
         '404':
           $ref: '#/components/responses/ScimNotFound'
         '201':
-          description: SCIM User đã tạo
+          description: SCIM User created
           content:
             application/scim+json:
               schema:
@@ -7126,7 +7126,7 @@ paths:
           type: string
     get:
       operationId: getScimUser
-      summary: SCIM 2.0 đọc người dùng
+      summary: SCIM 2.0 read a user
       x-summary-en: SCIM 2.0 get user
       tags: [sso]
       x-protocol: scim
@@ -7149,7 +7149,7 @@ paths:
                 $ref: '#/components/schemas/ScimError'
     put:
       operationId: replaceScimUser
-      summary: SCIM 2.0 cập nhật toàn bộ người dùng (active false = vô hiệu hoá)
+      summary: SCIM 2.0 replace a user (active false = disable)
       x-summary-en: SCIM 2.0 replace user (active false = deactivate)
       tags: [sso]
       x-protocol: scim
@@ -7176,7 +7176,7 @@ paths:
                 additionalProperties: true
     patch:
       operationId: patchScimUser
-      summary: SCIM 2.0 sửa từng phần người dùng (PatchOp)
+      summary: SCIM 2.0 partially update a user (PatchOp)
       x-summary-en: SCIM 2.0 patch user (PatchOp)
       tags: [sso]
       x-protocol: scim
@@ -7204,7 +7204,7 @@ paths:
 
     delete:
       operationId: deleteScimUser
-      summary: SCIM 2.0 xoá người dùng = vô hiệu hoá (active false, IAM-03); không xoá cứng
+      summary: SCIM 2.0 delete user = disable (active false, IAM-03); no hard delete
       x-summary-en: SCIM 2.0 delete user (deactivates user, no hard delete)
       tags: [sso]
       x-protocol: scim
@@ -7214,7 +7214,7 @@ paths:
         '404':
           $ref: '#/components/responses/ScimNotFound'
         '204':
-          description: Đã vô hiệu hoá người dùng
+          description: User disabled
 
   /scim/v2/Groups:
     x-protocol: scim
@@ -7222,7 +7222,7 @@ paths:
       - url: /
     get:
       operationId: listScimGroups
-      summary: SCIM 2.0 liệt kê nhóm
+      summary: SCIM 2.0 list groups
       x-summary-en: SCIM 2.0 list groups
       tags: [sso]
       x-protocol: scim
@@ -7257,7 +7257,7 @@ paths:
                 additionalProperties: true
     post:
       operationId: createScimGroup
-      summary: SCIM 2.0 tạo nhóm
+      summary: SCIM 2.0 create a group
       x-summary-en: SCIM 2.0 create group
       tags: [sso]
       x-protocol: scim
@@ -7295,7 +7295,7 @@ paths:
           type: string
     get:
       operationId: getScimGroup
-      summary: SCIM 2.0 đọc nhóm
+      summary: SCIM 2.0 read a group
       x-summary-en: SCIM 2.0 get group
       tags: [sso]
       x-protocol: scim
@@ -7314,7 +7314,7 @@ paths:
                 additionalProperties: true
     put:
       operationId: replaceScimGroup
-      summary: SCIM 2.0 thay thế nhóm (displayName và thành viên nguồn scim)
+      summary: SCIM 2.0 replace a group (displayName and members of source scim)
       x-summary-en: SCIM 2.0 replace group (displayName and SCIM-managed members)
       tags: [sso]
       x-protocol: scim
@@ -7341,7 +7341,7 @@ paths:
                 additionalProperties: true
     patch:
       operationId: patchScimGroup
-      summary: SCIM 2.0 cập nhật tên và thành viên nhóm (add/replace/remove)
+      summary: SCIM 2.0 update group name and members (add/replace/remove)
       x-summary-en: SCIM 2.0 patch group name and members
       tags: [sso]
       x-protocol: scim
@@ -7368,7 +7368,7 @@ paths:
                 additionalProperties: true
     delete:
       operationId: deleteScimGroup
-      summary: SCIM 2.0 xoá nhóm (409 nếu nhóm đang được gán quyền; không xoá user)
+      summary: SCIM 2.0 delete a group (409 if the group holds role assignments; users are not deleted)
       x-summary-en: SCIM 2.0 delete group (409 if bound to a role)
       tags: [sso]
       x-protocol: scim
@@ -7376,16 +7376,16 @@ paths:
         - ScimToken: []
       responses:
         '204':
-          description: Đã xoá nhóm
+          description: Group deleted
         '404':
-          description: Không tìm thấy
+          description: Not found
         '409':
-          description: Nhóm đang được gán quyền (SCIM mutability)
+          description: The group holds role assignments (SCIM mutability)
 
   /privacy-notice:
     get:
       operationId: getPrivacyNotice
-      summary: Phiên bản hiện tại của thông báo xử lý dữ liệu cá nhân
+      summary: Current version of the personal data processing notice
       x-summary-en: Get current personal data processing notice
       tags: [privacy]
       x-permission: authenticated
@@ -7395,7 +7395,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '200':
-          description: Thông báo xử lý dữ liệu cá nhân
+          description: Personal data processing notice
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -7411,7 +7411,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
     put:
       operationId: publishPrivacyNotice
-      summary: Phát hành phiên bản mới của thông báo xử lý dữ liệu cá nhân (cần phiên nâng cấp)
+      summary: Publish a new version of the personal data processing notice (requires an elevated session)
       x-summary-en: Publish a new personal data notice version (requires elevated session)
       tags: [privacy]
       x-permission: system:manage
@@ -7419,7 +7419,7 @@ paths:
       parameters:
         - name: If-Match
           in: header
-          description: 'Không bắt buộc, server không kiểm; mỗi lần phát hành luôn tạo phiên bản kế tiếp'
+          description: 'Optional and not checked by the server; every publish always creates the next version'
           schema:
             type: string
             minLength: 1
@@ -7446,7 +7446,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '200':
-          description: Phiên bản mới đã phát hành
+          description: New version published
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -7468,7 +7468,7 @@ paths:
   /client-errors:
     post:
       operationId: reportClientError
-      summary: Tiếp nhận báo lỗi phía trình duyệt (server che dữ liệu nhạy cảm rồi ghi log)
+      summary: Receive browser-side error reports (the server redacts sensitive data, then logs them)
       x-summary-en: Ingest browser error report (redacted before logging)
       tags: [system]
       x-permission: authenticated
@@ -7498,7 +7498,7 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
         '204':
-          description: Đã ghi nhận lỗi phía client
+          description: Client error recorded
         '422':
           $ref: '#/components/responses/ValidationFailed'
         '400':
@@ -7511,7 +7511,7 @@ paths:
   /reports:
     get:
       operationId: listReports
-      summary: Báo cáo của tôi, báo cáo chia sẻ và báo cáo có sẵn
+      summary: My reports, shared reports and built-in reports
       x-summary-en: List own, shared, and built-in reports
       tags:
         - reports
@@ -7521,7 +7521,7 @@ paths:
         - $ref: "#/components/parameters/PageToken"
       responses:
         "200":
-          description: Trang báo cáo (của tôi trước, rồi theo updated_at giảm dần)
+          description: Page of reports (mine first, then by updated_at descending)
           content:
             application/json:
               schema:
@@ -7551,7 +7551,7 @@ paths:
           $ref: "#/components/responses/RateLimited"
     post:
       operationId: createReport
-      summary: Lưu báo cáo mới (mọi dataset phải là dataset người gọi được xem)
+      summary: Save a new report (every dataset must be one the caller can view)
       x-summary-en: Save a new report (all datasets must be accessible to caller)
       tags:
         - reports
@@ -7566,7 +7566,7 @@ paths:
               $ref: "#/components/schemas/ReportCreate"
       responses:
         "201":
-          description: Báo cáo đã lưu
+          description: Report saved
           headers:
             Location:
               $ref: "#/components/headers/Location"
@@ -7589,7 +7589,7 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":
-          description: Registry dataset tạm thời không khả dụng (kèm Retry-After)
+          description: The dataset registry is temporarily unavailable (with Retry-After)
           content:
             application/problem+json:
               schema:
@@ -7597,7 +7597,7 @@ paths:
   /reports/datasets:
     get:
       operationId: listReportDatasets
-      summary: Dataset dùng được trong dashboard theo quyền của người gọi
+      summary: Datasets usable in dashboards under the caller's permissions
       x-summary-en: List datasets available for reports
       tags:
         - reports
@@ -7607,7 +7607,7 @@ paths:
         - $ref: "#/components/parameters/PageToken"
       responses:
         "200":
-          description: Danh mục dataset
+          description: Dataset catalog
           content:
             application/json:
               schema:
@@ -7638,7 +7638,7 @@ paths:
   /reports:preview:
     post:
       operationId: previewReport
-      summary: Chạy thử một định nghĩa chưa lưu (trình dựng báo cáo)
+      summary: Test run an unsaved definition (report builder)
       x-summary-en: Preview an unsaved report definition
       tags:
         - reports
@@ -7658,12 +7658,12 @@ paths:
                 filters:
                   type: array
                   maxItems: 10
-                  description: Bộ lọc chung của dashboard, như tham số filter của GET /reports/{report_id}/results
+                  description: Dashboard-wide filters, like the filter parameter of GET /reports/{report_id}/results
                   items:
                     $ref: "#/components/schemas/DashboardFilter"
       responses:
         "200":
-          description: Kết quả từng nguồn
+          description: Results per source
           content:
             application/json:
               schema:
@@ -7687,14 +7687,14 @@ paths:
           $ref: "#/components/schemas/Id"
     get:
       operationId: getReport
-      summary: Xem báo cáo (của tôi, chia sẻ hoặc có sẵn)
+      summary: View a report (mine, shared or built-in)
       x-summary-en: Get report (own, shared, or built-in)
       tags:
         - reports
       x-permission: reports:read
       responses:
         "200":
-          description: Báo cáo
+          description: Report
           headers:
             ETag:
               $ref: "#/components/headers/ETag"
@@ -7712,7 +7712,7 @@ paths:
           $ref: "#/components/responses/RateLimited"
     patch:
       operationId: updateReport
-      summary: Sửa báo cáo của tôi (JSON Merge Patch, If-Match)
+      summary: Edit my report (JSON Merge Patch, If-Match)
       x-summary-en: Update own report (JSON Merge Patch, If-Match)
       tags:
         - reports
@@ -7740,7 +7740,7 @@ paths:
                   $ref: "#/components/schemas/ReportDefinition"
       responses:
         "200":
-          description: Báo cáo sau khi sửa
+          description: Updated report
           headers:
             ETag:
               $ref: "#/components/headers/ETag"
@@ -7759,7 +7759,7 @@ paths:
         "412":
           $ref: "#/components/responses/PreconditionFailed"
         "415":
-          description: Định dạng Content-Type không được hỗ trợ (yêu cầu application/merge-patch+json)
+          description: Unsupported Content-Type (application/merge-patch+json is required)
           content:
             application/problem+json:
               schema:
@@ -7772,9 +7772,9 @@ paths:
           $ref: "#/components/responses/RateLimited"
     delete:
       operationId: deleteReport
-      summary: Xoá báo cáo của tôi hoặc báo cáo dựng sẵn nếu có quyền quản lý
+      summary: Delete my report, or a built-in report with the manage permission
       x-summary-en: Delete own reports, or built-in reports with the manage permission
-      description: Xoá báo cáo dựng sẵn sẽ gỡ khỏi danh sách của tất cả người dùng. Yêu cầu reports:manage ngoài reports:write.
+      description: Deleting a built-in report removes it from every user's list. Requires reports:manage in addition to reports:write.
       tags:
         - reports
       x-permission: reports:write
@@ -7782,7 +7782,7 @@ paths:
         - $ref: "#/components/parameters/IfMatch"
       responses:
         "204":
-          description: Đã xoá
+          description: Deleted
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -7804,9 +7804,9 @@ paths:
           $ref: "#/components/schemas/Id"
     get:
       operationId: getReportResults
-      summary: Chạy báo cáo với quyền của người gọi (không lưu kết quả)
+      summary: Run a report with the caller's permissions (results are not stored)
       x-summary-en: Execute report with caller permissions (results not stored)
-      description: "Mỗi nguồn chạy qua registry dataset của lõi với người gọi làm actor: quyền của dataset được kiểm, dữ liệu thu hẹp theo phạm vi người gọi. Nguồn không được phép hoặc không có trả error riêng; các nguồn khác vẫn có kết quả."
+      description: "Each source runs through the core dataset registry with the caller as actor: the dataset's permission is checked and data is narrowed to the caller's scopes. A source that is not allowed or does not exist returns its own error; the other sources still return results."
       tags:
         - reports
       x-permission: reports:read
@@ -7814,7 +7814,7 @@ paths:
         - name: range_days
           in: query
           required: false
-          description: Tạm ghi đè khoảng thời gian (N ngày gần nhất UTC) khi chạy dashboard
+          description: Temporarily override the time range (last N days, UTC) when running a dashboard
           schema:
             type: integer
             minimum: 1
@@ -7824,7 +7824,7 @@ paths:
           required: false
           style: form
           explode: true
-          description: "Bộ lọc chung của dashboard, dạng <field>:<value>, lặp lại được; nhiều giá trị cùng field thành in. Áp cho nguồn có dataset khai filter đó, nguồn khác ghi vào ignored_filters. Field không nguồn nào hỗ trợ: 422."
+          description: "Dashboard-wide filters in the form <field>:<value>, repeatable; several values for one field become in. Applied to sources whose dataset declares that filter; other sources list it in ignored_filters. A field no source supports: 422."
           schema:
             type: array
             maxItems: 200
@@ -7834,7 +7834,7 @@ paths:
               maxLength: 264
       responses:
         "200":
-          description: Kết quả từng nguồn
+          description: Results per source
           content:
             application/json:
               schema:
@@ -7867,20 +7867,20 @@ components:
       type: apiKey
       in: cookie
       name: __Host-session
-      description: Cookie phiên HttpOnly, Secure, SameSite=Lax
+      description: HttpOnly, Secure, SameSite=Lax session cookie
     CsrfToken:
       type: apiKey
       in: header
       name: Csrf-Token
-      description: Bắt buộc với mọi request ghi sử dụng cookie phiên
+      description: Required for every write request that uses the session cookie
     BearerToken:
       type: http
       scheme: bearer
-      description: API token cá nhân hoặc service account (<prefix>_<32 ký tự>)
+      description: Personal or service account API token (<prefix>_<32 characters>)
     ScimToken:
       type: http
       scheme: bearer
-      description: Token dành riêng cho IdP gọi SCIM 2.0
+      description: Token reserved for the IdP to call SCIM 2.0
 
   headers:
     RequestId:
@@ -8093,7 +8093,7 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     ScimNotFound:
-      description: SCIM chưa bật hoặc không tìm thấy (404), lỗi theo RFC 7644
+      description: SCIM is not enabled or not found (404), error in RFC 7644 format
       content:
         application/scim+json:
           schema:
@@ -8232,7 +8232,7 @@ components:
           type: string
         body_html:
           type: string
-    # --- Kiểu cơ bản (mục 9) ---
+    # --- Basic types (section 9) ---
     Id:
       type: string
       format: uuid
@@ -8543,7 +8543,7 @@ components:
           type: integer
           minimum: 0
 
-    # --- Dạng tóm tắt ---
+    # --- Summary forms ---
     UserRef:
       type: object
       required: [id, name, email]
@@ -8558,7 +8558,7 @@ components:
           format: email
 
     ScopeInput:
-      description: Phạm vi khi gán vai trò; vắng nghĩa là toàn hệ thống
+      description: Scope of a role assignment; absent means system-wide
       type: object
       x-not-resource: true
       required: [module, type, id]
@@ -8587,7 +8587,7 @@ components:
         path:
           type: string
 
-    # --- Xác thực và cá nhân ---
+    # --- Authentication and personal ---
     Session:
       type: object
       required: [id, status, csrf_token, created_at, idle_expires_at, expires_at]
@@ -9167,7 +9167,7 @@ components:
           $ref: '#/components/schemas/Timestamp'
           readOnly: true
 
-    # --- Nhóm, ServiceAccount ---
+    # --- Groups, ServiceAccount ---
     Group:
       type: object
       required: [id, name, member_count, source, created_at, updated_at]
@@ -9196,7 +9196,7 @@ components:
           type: string
           enum: [manual, idp, scim]
           readOnly: true
-          description: Nguồn tạo nhóm (manual = admin tạo, scim = IdP tạo qua SCIM, idp dành cho đồng bộ IdP)
+          description: How the group was created (manual = created by an admin, scim = created by the IdP through SCIM, idp is reserved for IdP sync)
         created_at:
           $ref: '#/components/schemas/Timestamp'
           readOnly: true
@@ -9250,7 +9250,7 @@ components:
         owner_name:
           type: string
           readOnly: true
-          description: Tên hiển thị của chủ sở hữu
+          description: Display name of the owner
         status:
           type: string
           enum: [active, disabled]
@@ -9262,7 +9262,7 @@ components:
           $ref: '#/components/schemas/Timestamp'
           readOnly: true
 
-    # --- Phân quyền ---
+    # --- Authorization ---
     Permission:
       type: object
       required: [code, description, module, is_global_only]
@@ -9277,10 +9277,10 @@ components:
         is_global_only:
           type: boolean
         plugin:
-          description: Id plugin sở hữu quyền (chỉ có với quyền của plugin)
+          description: Id of the plugin that owns the permission (only for plugin permissions)
           type: string
         is_plugin_disabled:
-          description: true khi plugin sở hữu đang không bật; quyền vẫn nằm trong vai trò
+          description: true when the owning plugin is not enabled; the permission stays in roles
           type: boolean
 
     PermissionSource:
@@ -9351,12 +9351,12 @@ components:
         code:
           type: string
           readOnly: true
-          description: Mã ổn định của vai trò hệ thống (rỗng với vai trò tuỳ chỉnh)
+          description: Stable code of a system role (empty for custom roles)
         version:
           type: integer
           format: int64
           readOnly: true
-          description: Phiên bản cho If-Match
+          description: Version for If-Match
         created_at:
           $ref: '#/components/schemas/Timestamp'
           readOnly: true
@@ -9365,7 +9365,7 @@ components:
           readOnly: true
 
     RoleDryRun:
-      description: Kết quả xem trước khi gửi dry_run (chưa ghi gì)
+      description: Preview result when sending dry_run (nothing is written)
       type: object
       x-not-resource: true
       required: [dry_run, role, affected_bindings_count, affected_users_count, added_permissions, removed_permissions]
@@ -9400,7 +9400,7 @@ components:
           type: integer
           format: int64
           readOnly: true
-          description: Phiên bản cho If-Match của PATCH/DELETE (mỗi phần tử danh sách đều có)
+          description: Version for the If-Match of PATCH/DELETE (present on every list item)
         subject_type:
           type: string
           enum: [user, group, service_account]
@@ -9409,7 +9409,7 @@ components:
         subject_name:
           type: string
           readOnly: true
-          description: Tên hiển thị của chủ thể; vắng mặt khi chủ thể không còn tồn tại
+          description: Display name of the subject; absent when the subject no longer exists
         role_id:
           $ref: '#/components/schemas/Id'
         scope:
@@ -9625,7 +9625,7 @@ components:
           readOnly: true
         payload:
           readOnly: true
-          description: Tham số job (đã che trường nhạy cảm)
+          description: Job parameters (sensitive fields redacted)
         progress_message:
           type: string
           readOnly: true
@@ -9746,7 +9746,7 @@ components:
           $ref: '#/components/schemas/Timestamp'
           readOnly: true
 
-    # --- Hệ thống ---
+    # --- System ---
     SearchResult:
       type: object
       required: [type, module, id, title, link_path]
@@ -9776,10 +9776,10 @@ components:
         id:
           type: string
           readOnly: true
-          description: <module>.<name> (dataset lõi là core.*)
+          description: <module>.<name> (core datasets are core.*)
         module:
           type: string
-          description: Module cung cấp (core cho dataset lõi)
+          description: Providing module (core for core datasets)
         title:
           $ref: '#/components/schemas/I18n'
         description:
@@ -9820,7 +9820,7 @@ components:
                   type: string
               value_labels:
                 type: object
-                description: Nhãn hiển thị (vi/en) của từng giá trị trong values; giá trị không có nhãn thì hiện nguyên văn
+                description: Display labels (vi/en) for each value in values; a value without a label is shown as is
                 additionalProperties:
                   $ref: '#/components/schemas/I18n'
         filters:
@@ -9838,18 +9838,18 @@ components:
                 $ref: '#/components/schemas/DatasetFieldType'
               ops:
                 type: array
-                description: Mặc định eq, ne, in
+                description: Default eq, ne, in
                 items:
                   type: string
                   enum: [eq, ne, in, gte, lte]
               values:
                 type: array
-                description: Tập giá trị cho phép (enum)
+                description: Set of allowed values (enum)
                 items:
                   type: string
         permissions:
           type: array
-          description: Mọi quyền đều cần; is_scoped=true thì giữ quyền ở một phạm vi bất kỳ là đủ (dữ liệu bị thu hẹp theo phạm vi)
+          description: All permissions are required; with is_scoped=true holding the permission at any scope is enough (data is narrowed to the scopes)
           items:
             type: string
         is_scoped:
@@ -9877,20 +9877,20 @@ components:
       type: object
       x-not-resource: true
       description: >-
-        Trang trong ứng dụng liệt kê bản ghi gốc của một dòng kết quả. Giao diện mở path với query, đặt từng
-        params[].param bằng giá trị của chiều params[].dimension ở dòng đó; dataset có khoảng thời gian thì from_param /
-        to_param nhận khoảng truy vấn (YYYY-MM-DD, UTC). Dòng chỉ bấm được khi mọi chiều và bộ lọc của truy vấn đều có
-        trong params.
+        An in-app page listing the underlying records of a result row. The UI opens path with query, setting each
+        params[].param to the value of dimension params[].dimension in that row; for datasets with a time range, from_param /
+        to_param receive the queried range (YYYY-MM-DD, UTC). A row is clickable only when every dimension and filter of the query is
+        in params.
       required: [path, params]
       additionalProperties: false
       properties:
         path:
           type: string
           pattern: '^(/[a-z0-9][a-z0-9_-]*)+$'
-          description: Đường dẫn trong ứng dụng, ví dụ /admin/iam
+          description: In-app path, for example /admin/iam
         query:
           type: object
-          description: Tham số cố định, ví dụ tab
+          description: Fixed parameters, for example tab
           additionalProperties:
             type: string
         params:
@@ -9920,7 +9920,7 @@ components:
       properties:
         metrics:
           type: array
-          description: Rỗng = mọi chỉ số
+          description: Empty = all metrics
           maxItems: 20
           items:
             type: string
@@ -9956,16 +9956,16 @@ components:
         start_at:
           type: string
           format: date-time
-          description: Gồm (mặc định end_at trừ default_days ngày)
+          description: Inclusive (defaults to end_at minus default_days days)
         end_at:
           type: string
           format: date-time
-          description: Không gồm (mặc định đầu ngày UTC mai)
+          description: Exclusive (defaults to the start of tomorrow, UTC)
         limit:
           type: integer
           minimum: 0
           maximum: 10000
-          description: 0 hoặc vắng = max_rows của dataset
+          description: 0 or absent = the dataset's max_rows
         order_by:
           type: array
           maxItems: 5
@@ -9980,7 +9980,7 @@ components:
                 type: boolean
         is_row_level:
           type: boolean
-          description: Chỉ với dataset có row_level_permission và người gọi giữ quyền đó toàn hệ thống
+          description: Only for datasets with row_level_permission when the caller holds that permission system-wide
 
     DatasetResult:
       type: object
@@ -10006,7 +10006,7 @@ components:
                 enum: [dimension, metric]
         rows:
           type: array
-          description: Mỗi dòng một giá trị cho mỗi cột (chuỗi, số, boolean hoặc null), theo thứ tự columns
+          description: One value per column in each row (string, number, boolean or null), in the order of columns
           items:
             type: array
             items:
@@ -10048,9 +10048,9 @@ components:
       type: object
       x-not-resource: true
       description: >-
-        Biểu ngữ toàn cục (spec mục 8.4 và 5): chế độ bảo trì (core.maintenance, mọi người dùng thấy) và cảnh báo
-        mặc định bảo mật bị nới (core.session/core.password_policy; chỉ trả cho người có system:manage), kèm biểu ngữ
-        thông báo tuỳ ý của quản trị (core.banner).
+        Global banners (spec sections 8.4 and 5): maintenance mode (core.maintenance, seen by everyone) and warnings that
+        security defaults are relaxed (core.session/core.password_policy; only returned to users with system:manage), plus an
+        optional custom announcement banner from administrators (core.banner).
       additionalProperties: false
       properties:
         is_maintenance:
@@ -10122,7 +10122,7 @@ components:
           items:
             $ref: '#/components/schemas/MetaKind'
         enabled_plugins:
-          description: Id các plugin đang bật (state enabled). UI chỉ kích hoạt route, nav, slot của các plugin này.
+          description: Ids of the enabled plugins (state enabled). The UI only activates routes, nav and slots of these plugins.
           type: array
           items:
             type: string
@@ -10130,7 +10130,7 @@ components:
           $ref: '#/components/schemas/MetaBanners'
 
     PluginCapabilities:
-      description: Năng lực plugin khai trong plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), dạng chuẩn hoá (danh sách đã sắp xếp); tên khoá theo plugin.yaml
+      description: Capabilities a plugin declares in plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), in normalized form (sorted lists); key names follow plugin.yaml
       type: object
       x-not-resource: true
       x-config-keys: true
@@ -10180,35 +10180,35 @@ components:
           description: 'Experimental CH05: allows sensitive writes to bind a live cookie-session user to the plugin transaction; only when declared'
           type: boolean
         plugin_read:
-          description: 'R1: "<plugin>.<object>" đọc được (SELECT trên <plugin>_api.<object>); chỉ có khi khai'
+          description: 'R1: "<plugin>.<object>" readable (SELECT on <plugin>_api.<object>); present only when declared'
           type: array
           items: {type: string}
         exports:
-          description: 'R1: đối tượng trong schema <id>_api mà plugin khác đọc được bằng plugin_read; chỉ có khi khai'
+          description: 'R1: objects in the <id>_api schema that other plugins can read through plugin_read; present only when declared'
           type: array
           items: {type: string}
         core_references:
-          description: 'R1: khoá ngoại tới core.users(id) / core.groups(id); chỉ có khi khai'
+          description: 'R1: foreign keys to core.users(id) / core.groups(id); present only when declared'
           type: array
           items: {type: string, enum: [users, groups]}
         datasets:
-          description: 'R2: các dataset ("<id>.<name>") mà plugin cung cấp cho hệ thống báo cáo; chỉ có khi khai'
+          description: 'R2: datasets ("<id>.<name>") the plugin provides to the reporting system; present only when declared'
           type: array
           items: {type: string}
         datasets_read:
-          description: 'R2: các dataset (exact, "<module>.*" hoặc "*") mà plugin được truy vấn thay mặt người gọi; chỉ có khi khai'
+          description: 'R2: datasets (exact, "<module>.*" or "*") the plugin may query on behalf of the caller; present only when declared'
           type: array
           items: {type: string}
         mcp_tools:
-          description: 'MCP: các tool read-only được plugin đóng góp và phải được duyệt capabilities; chỉ có khi khai'
+          description: 'MCP: read-only tools contributed by the plugin, subject to capability approval; present only when declared'
           type: array
           items: {type: string, pattern: '^[a-z][a-z0-9_]{1,30}\\.[a-z][a-z0-9_]{1,50}$'}
         integrations:
-          description: 'A4: id các integration profile (webkit.yaml plugins.integrations.<id>) plugin gọi qua Deps.Integrations; chính sách của từng profile được duyệt riêng (GET /integration-policies); chỉ có khi khai'
+          description: 'A4: ids of integration profiles (webkit.yaml plugins.integrations.<id>) the plugin calls through Deps.Integrations; each profile''s policy is approved separately (GET /integration-policies); present only when declared'
           type: array
           items: {type: string, pattern: '^[a-z][a-z0-9_]{0,62}$'}
         storage:
-          description: 'R3: hạn mức Deps.Storage của plugin (MB, kẹp bởi trần của lõi); chỉ có khi khai'
+          description: 'R3: the plugin''s Deps.Storage quota (MB, clamped by the core maximum); present only when declared'
           type: object
           required: [quota_mb, max_object_mb, max_objects]
           additionalProperties: false
@@ -10219,9 +10219,9 @@ components:
 
     IntegrationPolicy:
       description: >-
-        Chính sách của một integration profile (A4), dạng chuẩn hoá: host chính xác và port, allow_private chỉ trong
-        allowed_cidrs, allow_http (mặc định chỉ HTTPS), credential do transport tự thêm (secret_ref là tên biến môi
-        trường, không bao giờ là giá trị), timeout_ms, max_response_mb.
+        Policy of an integration profile (A4), in normalized form: exact host and port, allow_private only within
+        allowed_cidrs, allow_http (HTTPS only by default), credential added by the transport itself (secret_ref is an environment
+        variable name, never the value), timeout_ms, max_response_mb.
       type: object
       x-not-resource: true
       x-config-keys: true
@@ -10255,7 +10255,7 @@ components:
         max_response_mb: {type: integer}
 
     IntegrationPolicyChange:
-      description: Một khác biệt giữa chính sách đã duyệt và cấu hình hiện tại; widen chờ duyệt, narrow áp dụng ngay
+      description: One difference between the approved policy and the current configuration; widen waits for approval, narrow applies immediately
       type: object
       x-not-resource: true
       required: [field, value, kind]
@@ -10266,7 +10266,7 @@ components:
         kind: {type: string, enum: [widen, narrow]}
 
     IntegrationPolicyStatus:
-      description: Trạng thái duyệt của một integration profile (GET /integration-policies)
+      description: Approval state of an integration profile (GET /integration-policies)
       type: object
       x-not-resource: true
       required: [id, status, is_configured, policy, policy_hash, approved_policy, approved_policy_hash, effective_policy,
@@ -10277,7 +10277,7 @@ components:
         status: {type: string, enum: [approved, pending, unapproved]}
         is_configured: {type: boolean}
         policy:
-          description: Cấu hình hiện tại (null khi profile không còn trong webkit.yaml)
+          description: Current configuration (null when the profile is no longer in webkit.yaml)
           oneOf:
             - $ref: '#/components/schemas/IntegrationPolicy'
             - type: 'null'
@@ -10288,7 +10288,7 @@ components:
             - type: 'null'
         approved_policy_hash: {type: string}
         effective_policy:
-          description: Chính sách plugin đang dùng (giao của đã duyệt và hiện tại); null khi chưa dùng được
+          description: Policy the plugin is using (intersection of approved and current); null when it cannot be used yet
           oneOf:
             - $ref: '#/components/schemas/IntegrationPolicy'
             - type: 'null'
@@ -10297,7 +10297,7 @@ components:
           items:
             $ref: '#/components/schemas/IntegrationPolicyChange'
         used_by:
-          description: Plugin biên dịch trong bản build khai integration này
+          description: Plugins compiled into the build that declare this integration
           type: array
           items: {type: string}
         approved_by: {type: ['string', 'null'], format: uuid}
@@ -10305,8 +10305,8 @@ components:
 
     Plugin:
       description: >-
-        Plugin biên dịch trong bản build (hoặc còn trong DB, state missing). version là phiên bản dòng (ETag "v<version>",
-        dùng cho If-Match); plugin_version là semver của manifest (docs/plans/plugin-contract.md §6).
+        A plugin compiled into the build (or still in the database, state missing). version is the row version (ETag "v<version>",
+        used for If-Match); plugin_version is the manifest semver (docs/plans/plugin-contract.md §6).
       type: object
       required: [id, name, description, plugin_version, version_installed, state, is_enabled, is_disableable, is_critical,
                  is_security_relevant, is_default_enabled, requires, required_by, capabilities, capabilities_hash,
@@ -10319,17 +10319,17 @@ components:
           pattern: '^[a-z][a-z0-9_]{1,30}$'
           readOnly: true
         isolation:
-          description: 'R1: mức cách ly (trusted: role và pool của lõi; isolated: role riêng; remote: ngoài process)'
+          description: 'R1: isolation level (trusted: the core''s role and pool; isolated: own role; remote: out of process)'
           type: string
           enum: [trusted, isolated, remote]
           readOnly: true
         approval_mode:
-          description: 'R1: git (duyệt qua deploy, plugins.capabilities.json + CODEOWNERS) hoặc ui (super admin duyệt)'
+          description: 'R1: git (approved through deployment, plugins.capabilities.json + CODEOWNERS) or ui (approved by a super admin)'
           type: string
           enum: [git, ui]
           readOnly: true
         tier:
-          description: 'R1: hạng tài nguyên, quyết định giới hạn mặc định'
+          description: 'R1: resource tier, which sets the default limits'
           type: string
           enum: [light, standard, heavy]
           readOnly: true
@@ -10350,21 +10350,21 @@ components:
           type: string
           enum: [init_failed, deps_failed, capability_violation, incompatible, dependency_missing, breaker_tripped, breaker_exhausted]
         is_enabled:
-          description: Ý định của quản trị viên; state vẫn có thể là failed, tripped hoặc pending_approval
+          description: The administrator's intent; state can still be failed, tripped or pending_approval
           type: boolean
         is_disableable:
-          description: can_disable của manifest
+          description: can_disable from the manifest
           type: boolean
         is_critical:
-          description: critical của manifest (lỗi lúc khởi động làm dừng server)
+          description: critical from the manifest (a startup error stops the server)
           type: boolean
         is_security_relevant:
-          description: security_relevant của manifest (tắt plugin sinh cảnh báo bảo mật)
+          description: security_relevant from the manifest (disabling the plugin raises a security alert)
           type: boolean
         is_default_enabled: {type: boolean}
         requires: {type: array, items: {type: string}}
         required_by:
-          description: Các plugin trong bản build khai requires plugin này
+          description: Plugins in the build that declare requires on this plugin
           type: array
           items: {type: string}
         violations:
@@ -10381,8 +10381,8 @@ components:
           format: date-time
         tripped_until:
           description: >-
-            Thời điểm plugin bị ngắt (state tripped) tự quay lại phục vụ; null khi không tự phục hồi
-            (state_reason breaker_exhausted, hoặc plugins.breaker.auto_recover=false) hoặc khi plugin không bị ngắt.
+            When a tripped plugin (state tripped) goes back to serving on its own; null when it does not recover automatically
+            (state_reason breaker_exhausted, or plugins.breaker.auto_recover=false) or when the plugin is not tripped.
           type: ['string', 'null']
           format: date-time
         capabilities:
@@ -10450,7 +10450,7 @@ components:
               name: {type: string}
               event: {type: string}
         settings_schema:
-          description: JSON Schema (object) dựng từ SettingDef của plugin để UI sinh form; trường bí mật đánh x-secret/writeOnly
+          description: JSON Schema (object) built from the plugin's SettingDef for the UI to generate a form; secret fields are marked x-secret/writeOnly
           type: ['object', 'null']
           additionalProperties: true
         updated_by:
@@ -10472,7 +10472,7 @@ components:
       additionalProperties: false
       properties:
         values:
-          description: Giá trị hiệu lực theo khoá (bỏ tiền tố "<plugin_id>."), không gồm trường bí mật
+          description: Effective values by key (without the "<plugin_id>." prefix), secret fields excluded
           type: object
           additionalProperties: true
         version:
@@ -10481,8 +10481,8 @@ components:
 
     Settings:
       description: >-
-        Cài đặt hiệu lực theo mục (`core`, từng module; mỗi mục là các khoá cài đặt), cảnh báo khi mặc định bảo mật bị
-        nới (SET-03) và version (cũng là ETag).
+        Effective settings by section (`core`, each module; each section holds setting keys), warnings when security defaults are
+        relaxed (SET-03) and version (also the ETag).
       type: object
       x-not-resource: true
       required: [sections, warnings, version]
@@ -10492,8 +10492,8 @@ components:
           type: object
           required: [core]
           description: >-
-            core và policies có schema cố định; mỗi module thêm một mục theo tên của nó (giá trị theo JSON Schema của
-            SettingDef do module khai báo).
+            core and policies have a fixed schema; each module adds a section under its name (values follow the JSON Schema of
+            the SettingDef the module declares).
           properties:
             core:
               $ref: '#/components/schemas/SettingsCore'
@@ -10521,8 +10521,8 @@ components:
 
     SettingsPatch:
       description: >-
-        Merge-patch theo mục, ví dụ {"core": {"session": {"idle_timeout_seconds": 900}}}. Khoá của core và policies
-        kiểm theo schema dưới đây; mục của module kiểm ở server theo JSON Schema của SettingDef (422 kèm pointer).
+        Merge-patch by section, for example {"core": {"session": {"idle_timeout_seconds": 900}}}. Keys of core and policies
+        are validated against the schema below; module sections are validated by the server against the SettingDef JSON Schema (422 with a pointer).
       type: object
       x-not-resource: true
       properties:
@@ -10536,7 +10536,7 @@ components:
 
     SettingsPasswordPolicy:
       description: >-
-        core.password_policy: chính sách mật khẩu (SET-02; min_length < 12 hoặc tắt check_breached là nới, SET-03).
+        core.password_policy: password policy (SET-02; min_length < 12 or turning off check_breached relaxes it, SET-03).
       type: object
       x-not-resource: true
       x-config-keys: true
@@ -10547,19 +10547,19 @@ components:
           type: integer
           minimum: 8
           maximum: 128
-          description: Độ dài mật khẩu tối thiểu
+          description: Minimum password length
         check_breached:
           type: boolean
-          description: Kiểm mật khẩu lộ lọt
+          description: Check for breached passwords
         max_age_days:
           type: integer
           minimum: 0
           maximum: 3650
-          description: Số ngày hết hạn mật khẩu (0 = không hết hạn)
+          description: Password expiry in days (0 = never expires)
 
     SettingsSession:
       description: >-
-        core.session: thời hạn phiên và bắt buộc MFA (SEC-05; giá trị ban đầu từ policies.* của webkit.yaml).
+        core.session: session lifetimes and mandatory MFA (SEC-05; initial values from policies.* in webkit.yaml).
       type: object
       x-not-resource: true
       x-config-keys: true
@@ -10576,11 +10576,11 @@ components:
           maximum: 604800
         mfa_required:
           type: boolean
-          description: Tắt là nới mặc định bảo mật (SET-03)
+          description: Turning it off relaxes the security default (SET-03)
 
     SettingsSmtp:
       description: >-
-        core.smtp: máy chủ SMTP. Mật khẩu KHÔNG có trong cài đặt (SEC-06): chỉ đặt qua WEBKIT_SMTP_URL, không ghi được qua API (gửi password trả 422) và không bao giờ trả về; has_password cho biết biến môi trường có mật khẩu.
+        core.smtp: SMTP server. The password is NOT part of the settings (SEC-06): it is set only through WEBKIT_SMTP_URL, cannot be written through the API (sending password returns 422) and is never returned; has_password tells whether the environment variable contains a password.
       type: object
       x-not-resource: true
       x-config-keys: true
@@ -10591,7 +10591,7 @@ components:
           type: string
           maxLength: 253
           pattern: '^$|^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$'
-          description: Tên máy hoặc IPv4; rỗng = dùng WEBKIT_SMTP_URL
+          description: Host name or IPv4; empty = use WEBKIT_SMTP_URL
         port:
           type: integer
           minimum: 1
@@ -10600,7 +10600,7 @@ components:
           type: string
           maxLength: 256
         from:
-          description: Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định
+          description: Sender address (address only, without a display name); empty = default
           anyOf:
             - type: string
               format: email
@@ -10610,15 +10610,15 @@ components:
         tls_mode:
           type: string
           enum: [starttls, tls, none]
-          description: none chỉ được khi app.deploy_env=dev (SEC-18)
+          description: none is only allowed when app.deploy_env=dev (SEC-18)
         has_password:
           type: boolean
           readOnly: true
-          description: WEBKIT_SMTP_URL có mật khẩu (chỉ đọc)
+          description: WEBKIT_SMTP_URL has a password (read-only)
 
     SettingsBanner:
       description: >-
-        core.banner: biểu ngữ thông báo của quản trị (hiện trong Meta.banners khi enabled và có message.vi).
+        core.banner: the administrator's announcement banner (shown in Meta.banners when enabled and message.vi is set).
       type: object
       x-not-resource: true
       x-config-keys: true
@@ -10635,7 +10635,7 @@ components:
 
     SettingsMaintenance:
       description: >-
-        core.maintenance: chế độ bảo trì (API ghi trả 503, super admin vẫn vào được).
+        core.maintenance: maintenance mode (write APIs return 503, super admins can still get in).
       type: object
       x-not-resource: true
       x-config-keys: true
@@ -10649,7 +10649,7 @@ components:
 
     SettingsAudit:
       description: >-
-        core.audit: lưu giữ và chống sửa nhật ký audit.
+        core.audit: retention and tamper protection of the audit log.
       type: object
       x-not-resource: true
       x-config-keys: true
@@ -10664,11 +10664,11 @@ components:
           type: boolean
         forward:
           type: boolean
-          description: Chuyển bản sao sự kiện sang SIEM
+          description: Forward a copy of events to the SIEM
 
     SettingsPrivacy:
       description: >-
-        core.privacy: thông báo quyền riêng tư (PRIV-01).
+        core.privacy: privacy notice (PRIV-01).
       type: object
       x-not-resource: true
       x-config-keys: true
@@ -10680,7 +10680,7 @@ components:
 
     SettingsMessage:
       description: >-
-        Nội dung song ngữ của banner/bảo trì (tối đa 500 ký tự mỗi ngôn ngữ).
+        Bilingual content of the banner/maintenance message (at most 500 characters per language).
       type: object
       x-not-resource: true
       additionalProperties: false
@@ -10695,7 +10695,7 @@ components:
 
     SettingsBrand:
       description: >-
-        core.brand: tên ứng dụng, logo và màu chủ đạo hiển thị trên giao diện (có thể cập nhật qua System Settings).
+        core.brand: application name, logo and primary color shown in the UI (can be updated in System Settings).
       type: object
       x-not-resource: true
       x-config-keys: true
@@ -10716,7 +10716,7 @@ components:
 
     SettingsCore:
       description: >-
-        Mục core của cài đặt hệ thống (mỗi khoá là một SettingDef của component settings).
+        The core section of system settings (each key is a SettingDef of the settings component).
       type: object
       x-not-resource: true
       additionalProperties: false
@@ -10743,7 +10743,7 @@ components:
 
     SettingsPolicies:
       description: >-
-        Mục policies (do component iam đăng ký).
+        The policies section (registered by the iam component).
       type: object
       x-not-resource: true
       additionalProperties: false
@@ -10753,11 +10753,11 @@ components:
           type: integer
           minimum: 0
           maximum: 3650
-          description: IAM-11; 0 là tắt (nới, SET-03)
+          description: IAM-11; 0 is off (relaxed, SET-03)
 
     SettingsPasswordPolicyPatch:
       description: >-
-        Merge-patch của core.password_policy (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+        Merge-patch of core.password_policy (all fields optional; sending null for the whole key deletes the stored value and restores the default).
       type: [object, 'null']
       x-not-resource: true
       x-config-keys: true
@@ -10767,19 +10767,19 @@ components:
           type: integer
           minimum: 8
           maximum: 128
-          description: Độ dài mật khẩu tối thiểu
+          description: Minimum password length
         check_breached:
           type: boolean
-          description: Kiểm mật khẩu lộ lọt
+          description: Check for breached passwords
         max_age_days:
           type: integer
           minimum: 0
           maximum: 3650
-          description: Số ngày hết hạn mật khẩu (0 = không hết hạn)
+          description: Password expiry in days (0 = never expires)
 
     SettingsSessionPatch:
       description: >-
-        Merge-patch của core.session (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+        Merge-patch of core.session (all fields optional; sending null for the whole key deletes the stored value and restores the default).
       type: [object, 'null']
       x-not-resource: true
       x-config-keys: true
@@ -10795,11 +10795,11 @@ components:
           maximum: 604800
         mfa_required:
           type: boolean
-          description: Tắt là nới mặc định bảo mật (SET-03)
+          description: Turning it off relaxes the security default (SET-03)
 
     SettingsSmtpPatch:
       description: >-
-        Merge-patch của core.smtp (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+        Merge-patch of core.smtp (all fields optional; sending null for the whole key deletes the stored value and restores the default).
       type: [object, 'null']
       x-not-resource: true
       x-config-keys: true
@@ -10809,7 +10809,7 @@ components:
           type: string
           maxLength: 253
           pattern: '^$|^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$'
-          description: Tên máy hoặc IPv4; rỗng = dùng WEBKIT_SMTP_URL
+          description: Host name or IPv4; empty = use WEBKIT_SMTP_URL
         port:
           type: integer
           minimum: 1
@@ -10818,7 +10818,7 @@ components:
           type: string
           maxLength: 256
         from:
-          description: Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định
+          description: Sender address (address only, without a display name); empty = default
           anyOf:
             - type: string
               format: email
@@ -10828,11 +10828,11 @@ components:
         tls_mode:
           type: string
           enum: [starttls, tls, none]
-          description: none chỉ được khi app.deploy_env=dev (SEC-18)
+          description: none is only allowed when app.deploy_env=dev (SEC-18)
 
     SettingsBannerPatch:
       description: >-
-        Merge-patch của core.banner (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+        Merge-patch of core.banner (all fields optional; sending null for the whole key deletes the stored value and restores the default).
       type: [object, 'null']
       x-not-resource: true
       x-config-keys: true
@@ -10848,7 +10848,7 @@ components:
 
     SettingsMaintenancePatch:
       description: >-
-        Merge-patch của core.maintenance (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+        Merge-patch of core.maintenance (all fields optional; sending null for the whole key deletes the stored value and restores the default).
       type: [object, 'null']
       x-not-resource: true
       x-config-keys: true
@@ -10861,7 +10861,7 @@ components:
 
     SettingsAuditPatch:
       description: >-
-        Merge-patch của core.audit (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+        Merge-patch of core.audit (all fields optional; sending null for the whole key deletes the stored value and restores the default).
       type: [object, 'null']
       x-not-resource: true
       x-config-keys: true
@@ -10875,11 +10875,11 @@ components:
           type: boolean
         forward:
           type: boolean
-          description: Chuyển bản sao sự kiện sang SIEM
+          description: Forward a copy of events to the SIEM
 
     SettingsPrivacyPatch:
       description: >-
-        Merge-patch của core.privacy (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+        Merge-patch of core.privacy (all fields optional; sending null for the whole key deletes the stored value and restores the default).
       type: [object, 'null']
       x-not-resource: true
       x-config-keys: true
@@ -10890,7 +10890,7 @@ components:
 
     SettingsMessagePatch:
       description: >-
-        Merge-patch của SettingsMessage.
+        Merge-patch of SettingsMessage.
       type: object
       x-not-resource: true
       additionalProperties: false
@@ -10904,7 +10904,7 @@ components:
 
     SettingsBrandPatch:
       description: >-
-        Merge-patch của core.brand (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
+        Merge-patch of core.brand (all fields optional; sending null for the whole key deletes the stored value and restores the default).
       type: [object, 'null']
       x-not-resource: true
       x-config-keys: true
@@ -10923,7 +10923,7 @@ components:
           pattern: '^$|^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$'
 
     SettingsMcp:
-      description: Cấu hình MCP của core; xác thực dùng personal API token Webkit.
+      description: Core MCP configuration; authentication uses a Webkit personal API token.
       type: object
       x-not-resource: true
       additionalProperties: false
@@ -10931,10 +10931,10 @@ components:
       properties:
         is_enabled:
           type: boolean
-          description: Cho phép client MCP kết nối tại /mcp
+          description: Allow MCP clients to connect at /mcp
 
     SettingsMcpPatch:
-      description: Merge-patch của core.mcp.
+      description: Merge-patch of core.mcp.
       type: [object, 'null']
       x-not-resource: true
       x-config-keys: true
@@ -10945,7 +10945,7 @@ components:
 
     SettingsCorePatch:
       description: >-
-        Merge-patch của mục core: chỉ gửi khoá cần đổi; null xoá giá trị đã lưu, khoá trở về mặc định.
+        Merge-patch of the core section: send only the keys to change; null deletes the stored value and the key returns to its default.
       type: object
       x-not-resource: true
       additionalProperties: false
@@ -10980,7 +10980,7 @@ components:
 
     SettingsPoliciesPatch:
       description: >-
-        Merge-patch của mục policies; null xoá giá trị đã lưu, khoá trở về mặc định.
+        Merge-patch of the policies section; null deletes the stored value and the key returns to its default.
       type: object
       x-not-resource: true
       additionalProperties: false
@@ -10990,7 +10990,7 @@ components:
           x-omitempty: true
           minimum: 0
           maximum: 3650
-          description: IAM-11; 0 là tắt (nới, SET-03)
+          description: IAM-11; 0 is off (relaxed, SET-03)
 
     # --- SSO, SCIM, Privacy ---
     SsoProvider:
@@ -11192,7 +11192,7 @@ components:
             maximum: 900
         has_previous_period:
           type: boolean
-          description: Chạy thêm truy vấn trên khoảng thời gian liền trước, cùng độ dài, để so sánh (chỉ dataset có time_dimension; dataset khác trả 422)
+          description: Also run the query over the preceding period of the same length for comparison (only datasets with a time_dimension; others return 422)
     DashboardFilter:
       type: object
       x-not-resource: true
@@ -11200,7 +11200,7 @@ components:
         - field
         - values
       additionalProperties: false
-      description: Bộ lọc chung của dashboard. Áp cho mọi nguồn có dataset khai filter cùng tên (eq khi một giá trị, in khi nhiều); nguồn khác chạy như cũ và ghi field vào ignored_filters.
+      description: Dashboard-wide filters. Applied to every source whose dataset declares a filter of the same name (eq for one value, in for several); other sources run unchanged and list the field in ignored_filters.
       properties:
         field:
           type: string
@@ -11227,7 +11227,7 @@ components:
           type: integer
           minimum: 0
           maximum: 366
-          description: Nếu có, thay khoảng thời gian của mọi nguồn có time_dimension bằng range_days ngày gần nhất (UTC) lúc chạy
+          description: If set, replaces the time range of every source with a time_dimension with the last range_days days (UTC) at run time
         sources:
           type: array
           minItems: 1
@@ -11344,14 +11344,14 @@ components:
         start_at:
           type: string
           format: date-time
-          description: Đầu khoảng thời gian của kết quả (dataset có time_dimension)
+          description: Start of the result's time range (datasets with a time_dimension)
         end_at:
           type: string
           format: date-time
-          description: Cuối khoảng thời gian (không bao gồm)
+          description: End of the time range (exclusive)
         previous:
           type: object
-          description: Cùng truy vấn trên khoảng liền trước (khi nguồn bật has_previous_period); vắng khi truy vấn đó lỗi
+          description: The same query over the preceding period (when the source enables has_previous_period); absent when that query fails
           required:
             - start_at
             - end_at
@@ -11399,7 +11399,7 @@ components:
               type: boolean
         ignored_filters:
           type: array
-          description: Các bộ lọc chung của dashboard mà dataset của nguồn này không hỗ trợ (không áp dụng)
+          description: Dashboard-wide filters that this source's dataset does not support (not applied)
           items:
             type: string
         error:
