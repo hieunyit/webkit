@@ -32,15 +32,18 @@ import (
 	"github.com/hieunyit/webkit/go/module"
 )
 
-type gatePlugin struct{ fakePlugin }
+type gatePlugin struct {
+	fakePlugin
+	limits string // manifest limits (perf harness: no rate limit in the way)
+}
 
-func (gatePlugin) Manifest() []byte {
+func (p gatePlugin) Manifest() []byte {
 	return []byte(`id: p2iso
 name: {en: Test, vi: Test}
 version: 1.0.0
 default_enabled: true
 capabilities: {human_tx: true, machine_tx: true}
-`)
+` + p.limits)
 }
 
 type allowAuthz struct{}
@@ -80,9 +83,21 @@ func (g *gateEnv) dropPermissions(t *testing.T, codes ...string) {
 
 func newGate(t *testing.T) *gateEnv {
 	t.Helper()
-	g := &gateEnv{env: setup(t), mgr: plugins.New(plugins.Config{DevAutoApprove: true}, nil), role: uuid.New()}
+	return newGateWith(t, gateOpts{})
+}
+
+// gateOpts: tracers on the plugin pool and on the host pool (nil: none), manifest limits of the plugin.
+type gateOpts struct {
+	pluginTracer, hostTracer pgx.QueryTracer
+	limits                   string
+}
+
+func newGateWith(t *testing.T, o gateOpts) *gateEnv {
+	t.Helper()
+	pluginTracer, hostTracer := o.pluginTracer, o.hostTracer
+	g := &gateEnv{env: setupWith(t, pluginTracer), mgr: plugins.New(plugins.Config{DevAutoApprove: true}, nil), role: uuid.New()}
 	ctx := t.Context()
-	if _, err := g.mgr.Register(gatePlugin{}); err != nil {
+	if _, err := g.mgr.Register(gatePlugin{limits: o.limits}); err != nil {
 		t.Fatal(err)
 	}
 	g.exec(t, `UPDATE core.plugin_grants SET human_tx=true,machine_tx=true WHERE plugin_id=$1`, pid)
@@ -95,6 +110,9 @@ func newGate(t *testing.T) *gateEnv {
 	// and concurrent IAM changes continue using the migration pool.
 	cfg := g.core.Config()
 	cfg.ConnConfig.RuntimeParams["role"] = "webkit_app"
+	if hostTracer != nil {
+		cfg.ConnConfig.Tracer = hostTracer
+	}
 	host, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)

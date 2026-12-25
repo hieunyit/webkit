@@ -3,11 +3,17 @@ package plugins
 import (
 	"context"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	"github.com/hieunyit/webkit/go/internal/platform/auditport"
+	"github.com/hieunyit/webkit/go/internal/platform/hosttx"
+	"github.com/hieunyit/webkit/go/module"
 )
 
 type drainTx struct{ pgx.Tx }
@@ -70,5 +76,161 @@ func TestDrainingTxDrainsOnlyAfterQueuedEntries(t *testing.T) {
 	auditport.NoteQueued(tx)
 	if err := m.DrainingTx(txOnce{tx: tx}).WithTx(ctx, func(pgx.Tx) error { return nil }); err != nil || drains != 0 {
 		t.Fatalf("stale mark drained: %v %d", err, drains)
+	}
+}
+
+// txCommitFails runs fn and then fails the commit (the transaction is rolled back).
+type txCommitFails struct{ tx pgx.Tx }
+
+func (r txCommitFails) WithTx(_ context.Context, fn func(pgx.Tx) error) error {
+	if err := fn(r.tx); err != nil {
+		return err
+	}
+	return errors.New("commit failed")
+}
+
+// S11-MFOLD: DrainingTx registers the transaction it opens with hosttx and runs the OnAbort functions exactly when the
+// transaction does not commit (fn error, failed commit, panic); a transaction it did not open is not a host
+// transaction, and registration ends with fn.
+func TestDrainingTxRunsAbortHooksUnlessCommitted(t *testing.T) {
+	m := New(Config{}, nil)
+	ctx := t.Context()
+	boom := errors.New("boom")
+	run := func(r module.TxRunner, fn func(pgx.Tx) error) (aborted int, registered bool, err error) {
+		err = m.DrainingTx(r).WithTx(ctx, func(tx pgx.Tx) error {
+			registered = hosttx.OnAbort(tx, func() { aborted++ })
+			return fn(tx)
+		})
+		return aborted, registered, err
+	}
+	for _, c := range []struct {
+		name    string
+		r       module.TxRunner
+		fn      func(pgx.Tx) error
+		aborted int
+	}{
+		{"committed", txOnce{tx: &drainTx{}}, func(pgx.Tx) error { return nil }, 0},
+		{"fn error", txOnce{tx: &drainTx{}}, func(pgx.Tx) error { return boom }, 1},
+		{"commit failed", txCommitFails{tx: &drainTx{}}, func(pgx.Tx) error { return nil }, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			n, ok, _ := run(c.r, c.fn)
+			if !ok || n != c.aborted {
+				t.Fatalf("registered=%v aborted=%d, want true %d", ok, n, c.aborted)
+			}
+		})
+	}
+	t.Run("panic", func(t *testing.T) {
+		n := 0
+		func() {
+			defer func() { _ = recover() }()
+			_ = m.DrainingTx(txOnce{tx: &drainTx{}}).WithTx(ctx, func(tx pgx.Tx) error {
+				hosttx.OnAbort(tx, func() { n++ })
+				panic("boom")
+			})
+		}()
+		if n != 1 {
+			t.Fatalf("aborted=%d after a panic, want 1", n)
+		}
+	})
+	t.Run("not a host transaction", func(t *testing.T) {
+		if hosttx.OnAbort(&drainTx{}, func() {}) || hosttx.OnAbort(sliceTx{}, func() {}) {
+			t.Fatal("a transaction the host did not open accepted an abort hook")
+		}
+		var inner pgx.Tx
+		if err := m.DrainingTx(txOnce{tx: &drainTx{}}).WithTx(ctx, func(tx pgx.Tx) error { inner = tx; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if hosttx.OnAbort(inner, func() {}) {
+			t.Fatal("registration outlived the transaction")
+		}
+	})
+}
+
+// S11-MFOLD: in a machine request the queued entries are chained by the drain loop (woken, off the request path) when
+// it runs; otherwise, and for every other request, right after the commit as before.
+func TestDrainingTxDefersDrainForMachineRequests(t *testing.T) {
+	m := New(Config{}, nil)
+	drains := 0
+	m.SetAuditDrain(func(context.Context) (int, error) { drains++; return 0, nil })
+	queue := func(tx pgx.Tx) error { auditport.NoteQueued(tx); return nil }
+	machine := actorctx.WithMachineRequest(t.Context())
+	if err := m.DrainingTx(txOnce{tx: &drainTx{}}).WithTx(machine, queue); err != nil || drains != 1 {
+		t.Fatalf("no drain loop: err=%v drains=%d, want a drain after the commit", err, drains)
+	}
+	m.auditLoopOn.Store(true) // as RunAuditLoop does
+	defer m.auditLoopOn.Store(false)
+	drains = 0
+	if err := m.DrainingTx(txOnce{tx: &drainTx{}}).WithTx(machine, queue); err != nil || drains != 0 {
+		t.Fatalf("machine request: err=%v drains=%d, want none on the request path", err, drains)
+	}
+	select {
+	case <-m.auditWake:
+	default:
+		t.Fatal("the drain loop was not woken")
+	}
+	if err := m.DrainingTx(txOnce{tx: &drainTx{}}).WithTx(t.Context(), queue); err != nil || drains != 1 {
+		t.Fatalf("other request: err=%v drains=%d, want a drain after the commit", err, drains)
+	}
+	// A drain loop that falls behind: once machineDrainLag entries were left to it, a machine request chains its
+	// entries itself again; the drain loop's measure of the queue resets the estimate.
+	drains = 0
+	m.auditBehind.Store(0)
+	for i := range machineDrainLag {
+		if err := m.DrainingTx(txOnce{tx: &drainTx{}}).WithTx(machine, queue); err != nil || drains != 0 {
+			t.Fatalf("machine request %d: err=%v drains=%d, want none on the request path", i, err, drains)
+		}
+	}
+	if err := m.DrainingTx(txOnce{tx: &drainTx{}}).WithTx(machine, queue); err != nil || drains != 1 {
+		t.Fatalf("machine request with the loop behind: err=%v drains=%d, want a drain after the commit", err, drains)
+	}
+	m.SetAuditPending(func(context.Context) (int, error) { return 0, nil })
+	m.measureAuditBehind(t.Context()) // as the drain loop does after a pass that left the estimate positive
+	if err := m.DrainingTx(txOnce{tx: &drainTx{}}).WithTx(machine, queue); err != nil || drains != 1 {
+		t.Fatalf("machine request after the loop caught up: err=%v drains=%d, want none on the request path", err, drains)
+	}
+	// A drain that chained entries but not all of them lowers the estimate by what it chained.
+	m.auditBehind.Store(machineDrainLag + 50)
+	m.SetAuditDrain(func(context.Context) (int, error) { drains++; return 100, nil })
+	m.drainAudit(t.Context())
+	if got := m.auditBehind.Load(); got != machineDrainLag-50 {
+		t.Fatalf("estimate after chaining 100: %d, want %d", got, machineDrainLag-50)
+	}
+	m.drainAudit(t.Context())
+	m.drainAudit(t.Context())
+	if got := m.auditBehind.Load(); got != 0 {
+		t.Fatalf("estimate went to %d, want it clamped at 0", got)
+	}
+}
+
+// S11-MFOLD: machine requests that find the drain loop behind share one drain instead of queueing their own.
+func TestDrainBehindSharesOneDrain(t *testing.T) {
+	m := New(Config{}, nil)
+	var drains atomic.Int32
+	started, release := make(chan struct{}), make(chan struct{})
+	m.SetAuditDrain(func(context.Context) (int, error) {
+		if drains.Add(1) == 1 {
+			close(started)
+			<-release
+		}
+		return 0, nil
+	})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() { defer wg.Done(); m.drainBehind(t.Context()) }()
+	<-started
+	for range 8 {
+		wg.Add(1)
+		go func() { defer wg.Done(); m.drainBehind(t.Context()) }()
+	}
+	time.Sleep(200 * time.Millisecond) // the followers find the drain in flight
+	close(release)
+	wg.Wait()
+	if n := drains.Load(); n != 1 {
+		t.Fatalf("%d drains, want the followers to wait for the one in flight", n)
+	}
+	m.drainBehind(t.Context())
+	if n := drains.Load(); n != 2 {
+		t.Fatalf("%d drains after the flight ended, want a new one", n)
 	}
 }

@@ -32,30 +32,102 @@ func (m *Manager) SetAuditDrain(drain func(context.Context) (int, error)) {
 
 // drainAudit chains queued plugin audit entries now (no-op without SetAuditDrain). Errors are logged: the entries
 // stay queued and the loop retries.
-func (m *Manager) drainAudit(ctx context.Context) {
+func (m *Manager) drainAudit(ctx context.Context) (chained int) {
 	m.auditMu.RLock()
 	d := m.auditDrain
 	m.auditMu.RUnlock()
 	if d == nil {
-		return
+		return 0
 	}
 	// Bounded: a drain that waits (the head is locked by a long core transaction) never stalls the plugin request;
 	// the entries stay queued and the loop chains them.
 	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	if _, err := d(dctx); err != nil {
+	n, err := d(dctx)
+	if n > 0 {
+		for {
+			b := m.auditBehind.Load()
+			if m.auditBehind.CompareAndSwap(b, max(0, b-int64(n))) {
+				break
+			}
+		}
+	}
+	if err != nil {
 		m.log.Warn("plugin audit entries not chained yet", "err", err)
+	}
+	return n
+}
+
+// drainBehind runs one drain on behalf of the machine requests that found the drain loop behind, and makes the others
+// wait for it rather than start their own: concurrent drains would only queue on the chain head lock, each with its
+// own batch.
+func (m *Manager) drainBehind(ctx context.Context) {
+	m.auditMu.Lock()
+	if f := m.auditFlight; f != nil {
+		m.auditMu.Unlock()
+		select {
+		case <-f:
+		case <-ctx.Done():
+		}
+		return
+	}
+	f := make(chan struct{})
+	m.auditFlight = f
+	m.auditMu.Unlock()
+	defer func() {
+		m.auditMu.Lock()
+		m.auditFlight = nil
+		m.auditMu.Unlock()
+		close(f)
+	}()
+	m.drainAudit(ctx)
+}
+
+// machineDrainLag bounds the entries machine requests leave to the drain loop (DrainingTx, an estimate per pod) before
+// they wait for a drain on the request path again (drainBehind).
+const machineDrainLag = 200
+
+// SetAuditPending wires the count of queued plugin audit entries (audit.Service.PluginPending): the drain loop sets
+// its estimate of how far behind it is (machineDrainLag) from it after a pass that did not bring the estimate to 0.
+func (m *Manager) SetAuditPending(pending func(context.Context) (int, error)) {
+	m.auditMu.Lock()
+	m.auditPending = pending
+	m.auditMu.Unlock()
+}
+
+// measureAuditBehind sets the drain loop's backlog estimate from the queue (no-op without SetAuditPending).
+func (m *Manager) measureAuditBehind(ctx context.Context) {
+	m.auditMu.RLock()
+	p := m.auditPending
+	m.auditMu.RUnlock()
+	if p == nil {
+		return
+	}
+	pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	defer cancel()
+	if n, err := p(pctx); err == nil {
+		m.auditBehind.Store(int64(n))
 	}
 }
 
 // SetWatchdog configures the DB watchdog started by Run (P7).
 func (m *Manager) SetWatchdog(cfg WatchdogConfig) { m.watchdog = cfg }
 
-func (m *Manager) auditLoop(ctx context.Context) {
+// RunAuditLoop chains queued plugin audit entries every second and whenever woken (wakeAudit: an AuditChannel
+// notification, a machine request's commit), until ctx is done. Run starts it; harnesses without Run may start it.
+func (m *Manager) RunAuditLoop(ctx context.Context) {
+	m.auditLoopOn.Store(true)
+	defer m.auditLoopOn.Store(false)
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	for {
-		m.drainAudit(ctx)
+		n := m.drainAudit(ctx)
+		if m.auditBehind.Load() > 0 { // what this pass chained did not cover the estimate: measure the queue
+			m.measureAuditBehind(ctx)
+		}
+		if n > 0 && m.auditBehind.Load() > 0 && ctx.Err() == nil {
+			continue // behind (a drain chains at most a batch share per plugin): go on at once
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -91,7 +163,7 @@ func (m *Manager) Run(ctx context.Context) error {
 	wg.Add(4)
 	go func() { defer wg.Done(); m.breakerLoop(ctx) }()
 	go func() { defer wg.Done(); m.backlogLoop(ctx) }()
-	go func() { defer wg.Done(); m.auditLoop(ctx) }()
+	go func() { defer wg.Done(); m.RunAuditLoop(ctx) }()
 	go func() { defer wg.Done(); _ = m.NewWatchdog(m.watchdog).Run(ctx) }()
 	defer wg.Wait()
 	backoff := time.Second

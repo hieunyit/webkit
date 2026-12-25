@@ -362,6 +362,7 @@ func (a *App) wirePluginAudit() {
 	if s, ok := a.deps.Audit.(*audit.Service); ok {
 		s.OnForged = func(id string) { m.Violate(id, "audit_forged", "queued audit entry whose MAC does not verify") }
 		m.SetAuditDrain(s.DrainPlugin)
+		m.SetAuditPending(s.PluginPending)
 	}
 	if a.cfg == nil {
 		m.SetWatchdog(plugins.WatchdogConfig{})

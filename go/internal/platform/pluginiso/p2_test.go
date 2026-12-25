@@ -62,6 +62,12 @@ type env struct {
 // builds the plugin Deps on its own pool.
 func setup(t *testing.T) *env {
 	t.Helper()
+	return setupWith(t, nil)
+}
+
+// setupWith is setup with a tracer on the plugin pool (nil: none).
+func setupWith(t *testing.T, tracer pgx.QueryTracer) *env {
+	t.Helper()
 	core := connectDB(t)
 	ctx := context.Background()
 	testdb.DropSchemas(t, core, pid)
@@ -92,7 +98,7 @@ CREATE VIEW ` + pid + `.leak AS SELECT id, email FROM core.users;
 	svc := am.Service()
 	// the HMAC key every test on this shared DB uses: one audit chain across packages
 	svc.DB, svc.HMACKey, svc.TamperEvidence, svc.ForwardEvents = core, []byte("testkit-audit-hmac-key-0123456789abcdef"), true, true
-	b := pluginiso.New(pluginiso.Config{MainURL: mainURL, DeployEnv: "test", Getenv: getenv})
+	b := pluginiso.New(pluginiso.Config{MainURL: mainURL, DeployEnv: "test", Getenv: getenv, Tracer: tracer})
 	t.Cleanup(func() { _ = b.Close(ctx) })
 	d, err := b.Build(ctx, pid, m, 4, module.Deps{DB: core, Audit: svc,
 		Events: subs{pid + ".item.created": {"p2iso.listener"}, "core.audit.recorded": {"audit.forward"}}})

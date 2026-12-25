@@ -12,7 +12,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	"github.com/hieunyit/webkit/go/internal/platform/auditport"
+	"github.com/hieunyit/webkit/go/internal/platform/hosttx"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 	"github.com/hieunyit/webkit/go/module"
 )
@@ -147,20 +149,44 @@ func (m *Manager) Seal(life context.Context, id string, d module.Deps, wg *sync.
 // queued (P7), so they are in core.audit_events before the response is written (read-your-writes). The core uses it
 // for the plugin transactions it runs itself (privacy, ownership transfer, import commits). A transaction that queued
 // no entry through the plugin's Deps.Audit (auditport.NoteQueued) is not followed by a drain: that drain was one more
-// core transaction for every runner poll; whatever else is queued is chained by the drain loop.
+// core transaction for every runner poll; whatever else is queued is chained by the drain loop. In a machine request
+// (actorctx.MachineRequest: a runner, which never reads the audit trail) the drain loop is woken instead, so the
+// entries of concurrent runner requests are chained by one core transaction, off the request path.
+//
+// It also registers the transaction it opens with hosttx (the host may give it a request ticket, auth.RequireInTx) and
+// runs the hosttx.OnAbort functions when the transaction does not commit (error, failed commit, panic).
 func (m *Manager) DrainingTx(inner module.TxRunner) module.TxRunner {
 	with := inner.WithTx
 	return txFunc(func(ctx context.Context, fn func(tx pgx.Tx) error) error {
-		queued := false
+		queued, committed := false, false
+		var onAbort []func()
+		defer func() {
+			if !committed {
+				for _, f := range onAbort {
+					f()
+				}
+			}
+		}()
 		if err := with(ctx, func(tx pgx.Tx) error {
 			done := auditport.TrackQueued(tx)
-			defer func() { queued = done() }() // also when fn panics: the tracking entry must not leak
+			end := hosttx.Track(tx)
+			defer func() { queued, onAbort = done(), end() }() // also when fn panics: the tracking entries must not leak
 			return fn(tx)
 		}); err != nil {
 			return err
 		}
+		committed = true
 		if queued {
-			m.drainAudit(ctx)
+			// A machine request leaves its entries to the drain loop, unless the loop is behind (machineDrainLag): then it
+			// waits for a drain (drainBehind), so requests slow down instead of the queue filling up.
+			switch {
+			case !actorctx.MachineRequest(ctx) || !m.auditLoopOn.Load():
+				m.drainAudit(ctx)
+			case m.auditBehind.Add(1) <= machineDrainLag:
+				m.wakeAudit()
+			default:
+				m.drainBehind(ctx)
+			}
 		}
 		return nil
 	})

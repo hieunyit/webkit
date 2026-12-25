@@ -141,6 +141,16 @@ would refuse the credential (revocation, disabled account or owner, binding, rol
 plugin state) locks or revokes that credential row through a trigger, so it waits for the open transaction, or the
 transaction sees it. A machine endpoint always processes duplicates through its transaction.
 
+The authentication query of a runner request also writes its request ticket: a `core.machine_tx_proofs` row without
+a transaction id, for that credential, generation and scope, valid for 15 seconds. When the plugin calls
+`RequireInTx` on the transaction it received from `Deps.Tx.WithTx`, the host sends the ticket id to
+`core_api.machine_require` on that transaction, which consumes it. The host never sends a ticket id on a transaction
+value it did not open (a wrapper, the plugin's own pool transaction): there it writes a transaction-bound proof as
+before. A plugin role can neither write nor read the table. The host deletes a ticket right after a transaction that
+consumed it did not commit, and when the request ends without using it. On the credential scope, the router guard of
+a machine route relies on the exact binding the authentication just matched and does not repeat the lookup;
+`machine_require` remains the final gate.
+
 After twelve hours, renew the 24-hour credential using a fresh local key and the same request shape at
 `POST /api/v1/auth/machine-renewals`, presenting the current client certificate and bearer. A committed exchange
 immediately retires the old pair. If an exchange response or local installation is lost, stop the runner. An

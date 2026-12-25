@@ -10,6 +10,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/auth/store"
 	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
 
@@ -96,6 +97,10 @@ type TokenInfo struct {
 	OwnerSuper  bool // owner is a super admin (user owners only)
 	OwnerName   string
 	OwnerEmail  string
+	// MachineScope is set by MachineRoute only: the authentication of this machine request (machineAuthSQL) found the
+	// exact binding of the owner service account with the token's permission on this scope, so the router's pre-check
+	// on exactly this scope needs no second lookup (rbac.Service.Check). core_api.machine_require stays the final gate.
+	MachineScope *module.ScopeRef `json:"-"`
 }
 
 // VerifyToken checks format, hash, expiry, revocation and that the owner is still active (user active; service account

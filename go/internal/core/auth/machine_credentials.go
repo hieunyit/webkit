@@ -103,14 +103,29 @@ const machineAuthSQL = `
    WHERE rb.subject_type='service_account' AND rb.subject_id=c.service_account_id AND rb.scope_module=c.plugin_id
    AND rb.scope_kind=c.scope_kind AND rb.scope_id=c.scope_id AND (rb.expires_at IS NULL OR rb.expires_at>clock_timestamp()) OFFSET 0)`
 
+// machineTicketSQL authenticates a runner request (machineAuthSQL) and, in the same statement, writes its request
+// ticket: a machine proof with no transaction id, consumed by core_api.machine_require in the plugin transaction the
+// host opens for the request (RequireInTx, migration 202612291000). One statement and one transaction (an UNLOGGED row:
+// no WAL but the commit record, no flush wait) instead of a read here and a proof INSERT once the plugin transaction
+// exists. No row: no credential, no ticket.
+const machineTicketSQL = `WITH c AS MATERIALIZED (SELECT c.plugin_id,c.runner_id,c.service_account_id,c.scope_kind,c.scope_id,c.env,c.protocol,c.generation` +
+	machineAuthSQL + `),
+ t AS (INSERT INTO core.machine_tx_proofs (id,plugin_id,action,runner_id,service_account_id,scope_kind,scope_id,env,protocol,generation,expires_at)
+   SELECT $3,plugin_id,'require',runner_id,service_account_id,scope_kind,scope_id,env,protocol,generation,clock_timestamp()+interval '15 seconds' FROM c)
+ SELECT plugin_id,runner_id,service_account_id,scope_kind,scope_id,env,protocol,generation FROM c`
+
 func (s *Service) authenticateMachine(r *http.Request, raw string) (machineRequest, error) {
 	var m machineRequest
 	leaf := s.machineLeaf(r)
 	if s.DB == nil || leaf == nil || r.Method != http.MethodPost || len(raw) != len(machinePrefix)+43 || len(r.Header.Values("Authorization")) != 1 {
 		return m, module.ErrPermissionDenied
 	}
-	err := s.DB.QueryRow(r.Context(), `SELECT c.plugin_id,c.runner_id,c.service_account_id,c.scope_kind,c.scope_id,c.env,c.protocol,c.generation`+machineAuthSQL,
-		sha([]byte(raw)), leaf).Scan(&m.Scope.Module, &m.RunnerID, &m.ServiceAccountID, &m.Scope.Kind, &m.Scope.ID, &m.Env, &m.Protocol, &m.Generation)
+	t := &machineTicket{id: uuid.New(), at: time.Now()}
+	err := s.DB.QueryRow(r.Context(), machineTicketSQL, sha([]byte(raw)), leaf, t.id).Scan(
+		&m.Scope.Module, &m.RunnerID, &m.ServiceAccountID, &m.Scope.Kind, &m.Scope.ID, &m.Env, &m.Protocol, &m.Generation)
+	if err == nil {
+		m.ticket = t
+	}
 	return m, err
 }
 

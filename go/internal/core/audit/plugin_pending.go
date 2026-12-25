@@ -123,6 +123,16 @@ func (s *Service) DrainPlugin(ctx context.Context) (int, error) {
 	}
 }
 
+// PluginPending counts the queued plugin audit entries of every plugin (the drain loop's measure of how far behind it is).
+func (s *Service) PluginPending(ctx context.Context) (int, error) {
+	if s.DB == nil {
+		return 0, nil
+	}
+	var n int
+	err := s.DB.QueryRow(ctx, `SELECT count(*) FROM core.audit_plugin_pending`).Scan(&n)
+	return n, err
+}
+
 type pendingRow struct {
 	row     store.AppendChainedEventParams
 	forward bool
