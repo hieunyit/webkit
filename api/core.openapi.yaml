@@ -250,7 +250,7 @@ paths:
               password: correct-horse-battery-staple
             schema:
               type: object
-              required: [email, password]
+              required: [email, password, device_name]
               additionalProperties: false
               properties:
                 email:
@@ -597,41 +597,6 @@ paths:
                 $ref: '#/components/schemas/PublicKeyCredentialRequestOptions'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-
-  /auth/password-reset-requests:
-    post:
-      operationId: requestPasswordReset
-      summary: "Request a password reset"
-      x-summary-en: Request a password reset
-      tags: [auth]
-      x-public: true
-      x-no-location: true
-      x-rate-limit: 3/hour/email
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [email]
-              additionalProperties: false
-              properties:
-                email:
-                  type: string
-                  format: email
-                  maxLength: 255
-      responses:
-        '202':
-          description: "The request has been accepted"
-        '422':
-          $ref: '#/components/responses/ValidationFailed'
-        '429':
-          $ref: '#/components/responses/RateLimited'
         '400':
           $ref: '#/components/responses/BadRequest'
         '403':
@@ -8726,9 +8691,6 @@ components:
           readOnly: true
         disable_at:
           $ref: '#/components/schemas/Timestamp'
-        last_login_at:
-          $ref: '#/components/schemas/Timestamp'
-          readOnly: true
         anonymized_at:
           $ref: '#/components/schemas/Timestamp'
           readOnly: true
@@ -8822,7 +8784,7 @@ components:
           maxLength: 120
         locale:
           type: string
-          enum: [vi, en]
+          enum: [vi]
         group_ids:
           type: array
           maxItems: 50
