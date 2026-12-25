@@ -140,10 +140,28 @@ func TestLegacyHashedNumberEventStillVerifies(t *testing.T) {
 	if vr, err := svc.VerifyChain(ctx); err != nil || !vr.Valid {
 		t.Fatalf("legacy-hashed events do not verify: %+v %v", vr, err)
 	}
-	// 2^53+1 decodes to the same float64 as the 2^53 that was hashed: the change is still detected.
-	rewrite(`UPDATE core.audit_events SET changes = '{"n": 9007199254740993}' WHERE seq = 2`)
-	vr, err := svc.VerifyChain(ctx)
-	if err != nil || vr.Valid || len(vr.Mismatches) != 1 || vr.Mismatches[0].Seq != 2 {
-		t.Fatalf("changed big integer not detected: %+v %v", vr, err)
+	// Changes a float64 cannot tell apart from what was hashed are still detected, in the legacy-hashed row (a value
+	// with the same float64, the same value with another scale) and in the canonically hashed one (2^53+1 vs 2^53).
+	for _, c := range []struct {
+		seq     int64
+		changes string
+	}{
+		{1, `{"n": 1000000000000000000001}`},
+		{1, `{"n": 1000000000000000000000.0}`},
+		{2, `{"n": 9007199254740993}`},
+	} {
+		var orig string
+		if err := pool.QueryRow(ctx, `SELECT changes::text FROM core.audit_events WHERE seq = $1`, c.seq).Scan(&orig); err != nil {
+			t.Fatal(err)
+		}
+		rewrite(`UPDATE core.audit_events SET changes = $1::jsonb WHERE seq = $2`, c.changes, c.seq)
+		vr, err := svc.VerifyChain(ctx)
+		if err != nil || vr.Valid || len(vr.Mismatches) != 1 || vr.Mismatches[0].Seq != c.seq || vr.Mismatches[0].Reason != "event_hash_mismatch" {
+			t.Errorf("row %d changed to %s not detected: %+v %v", c.seq, c.changes, vr, err)
+		}
+		rewrite(`UPDATE core.audit_events SET changes = $1::jsonb WHERE seq = $2`, orig, c.seq)
+	}
+	if vr, err := svc.VerifyChain(ctx); err != nil || !vr.Valid {
+		t.Fatalf("restored rows do not verify: %+v %v", vr, err)
 	}
 }

@@ -146,20 +146,23 @@ type pendingRow struct {
 	row     store.AppendChainedEventParams
 	forward bool
 	mac     []byte
-	inputs  [][]byte // canonical forms of the queued changes the entry MAC may cover (changesHashInputs)
+	stored  []byte // the queued changes as PostgreSQL gives them back (row.Changes is their canonical form)
+	// readable: stored could be decoded; an unreadable entry cannot verify (quarantined as mac)
+	readable bool
 }
 
 // macOK verifies an entry MAC with the current key or one of the previous keys (WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS): pods
 // that disagree on the key during a rotation do not lose real audit entries. An entry queued before the canonical
 // number form (or by a pod still running the previous release) carries a MAC over the writer's own text, which the
-// exact legacy form rebuilds for floats (changesHashInputs).
+// exact legacy form rebuilds for floats (legacyChanges), tried only when the canonical form fails.
 func (s *Service) macOK(p pendingRow) (bool, error) {
-	for _, k := range append([][]byte{s.hmacKey()}, s.PrevHMACKeys...) {
-		if len(k) == 0 {
-			continue
-		}
-		for _, canon := range p.inputs {
-			want, err := entryMAC(k, p.row, canon, p.forward)
+	keys := append([][]byte{s.hmacKey()}, s.PrevHMACKeys...)
+	try := func(changes []byte) (bool, error) {
+		for _, k := range keys {
+			if len(k) == 0 {
+				continue
+			}
+			want, err := entryMAC(k, p.row, changes, p.forward)
 			if err != nil {
 				return false, err
 			}
@@ -167,6 +170,16 @@ func (s *Service) macOK(p pendingRow) (bool, error) {
 				return true, nil
 			}
 		}
+		return false, nil
+	}
+	if !p.readable {
+		return false, nil
+	}
+	if ok, err := try(p.row.Changes); ok || err != nil {
+		return ok, err
+	}
+	if legacy, ok := legacyChanges(p.stored, p.row.Changes); ok {
+		return try(legacy)
 	}
 	return false, nil
 }
@@ -222,8 +235,8 @@ func (s *Service) drainOnce(ctx context.Context) (chained int, more bool, err er
 				return err
 			}
 			// The event is hashed over the canonical form; an unreadable one fails the MAC check and is quarantined.
-			if inputs, ok := changesHashInputs(changes); ok {
-				p.inputs, r.Changes = inputs, inputs[0]
+			if canon, ok := canonicalChanges(changes); ok {
+				p.stored, p.readable, r.Changes = changes, true, canon
 			} else {
 				r.Changes = changes
 			}

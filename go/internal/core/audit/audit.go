@@ -833,32 +833,33 @@ func (s *Service) verifyKeys() [][]byte {
 }
 
 func (s *Service) verifyRow(r store.ChainForVerifyPageRow, epoch int64, anonymizedUsers map[uuid.UUID]bool, res *VerifyResult) {
-	// Changes that cannot be decoded cannot be checked against the hash: they are a mismatch. A row may have been
-	// hashed over the canonical form of its changes or, written before the canonical number form, over the exact
-	// legacy one (changesHashInputs).
-	inputs, readable := changesHashInputs(r.Changes)
+	// Changes that cannot be decoded cannot be checked against the hash: they are a mismatch. A row is hashed over the
+	// canonical form of its changes or, written before the canonical number form, over the exact legacy one
+	// (legacyChanges), tried only when the canonical one fails.
 	keys := s.verifyKeys()
-	hashMatched := false
-	for _, canon := range inputs {
-		if hashMatched {
-			break
+	matches := func(changes []byte) bool {
+		if r.Seq < epoch { // unkeyed hash of the rows before the keyed one; the epoch is fixed by migration
+			return bytes.Equal(ComputeEventHash(r.PrevHash, r.Seq, r.OccurredAt, r.ActorType, r.ActorID, r.Action, r.TargetType,
+				r.TargetID, r.Result, changes, r.PiiDigest), r.EventHash)
 		}
-		if r.Seq >= epoch { // keyed hash over every column; the epoch is fixed by migration, read-only for the app
-			in := EventHashInput{
-				PrevHash: r.PrevHash, Seq: r.Seq, OccurredAt: r.OccurredAt, ActorType: r.ActorType, ActorID: r.ActorID,
-				SessionIDHash: r.SessionIDHash, Action: r.Action, Module: r.Module, TargetType: r.TargetType, TargetID: r.TargetID,
-				ScopeModule: r.ScopeModule, ScopeKind: r.ScopeKind, ScopeID: r.ScopeID, Result: r.Result, CanonicalChanges: canon,
-				Reason: r.Reason, BatchID: r.BatchID, RequestID: r.RequestID, PIIDigest: r.PiiDigest,
+		in := EventHashInput{
+			PrevHash: r.PrevHash, Seq: r.Seq, OccurredAt: r.OccurredAt, ActorType: r.ActorType, ActorID: r.ActorID,
+			SessionIDHash: r.SessionIDHash, Action: r.Action, Module: r.Module, TargetType: r.TargetType, TargetID: r.TargetID,
+			ScopeModule: r.ScopeModule, ScopeKind: r.ScopeKind, ScopeID: r.ScopeID, Result: r.Result, CanonicalChanges: changes,
+			Reason: r.Reason, BatchID: r.BatchID, RequestID: r.RequestID, PIIDigest: r.PiiDigest,
+		}
+		for _, k := range keys {
+			if bytes.Equal(ComputeEventHashV2(k, in), r.EventHash) {
+				return true
 			}
-			for _, k := range keys {
-				if bytes.Equal(ComputeEventHashV2(k, in), r.EventHash) {
-					hashMatched = true
-					break
-				}
-			}
-		} else {
-			wantHash := ComputeEventHash(r.PrevHash, r.Seq, r.OccurredAt, r.ActorType, r.ActorID, r.Action, r.TargetType, r.TargetID, r.Result, canon, r.PiiDigest)
-			hashMatched = bytes.Equal(wantHash, r.EventHash)
+		}
+		return false
+	}
+	canon, readable := canonicalChanges(r.Changes)
+	hashMatched := readable && matches(canon)
+	if readable && !hashMatched {
+		if legacy, ok := legacyChanges(r.Changes, canon); ok {
+			hashMatched = matches(legacy)
 		}
 	}
 	if !hashMatched || !readable {
