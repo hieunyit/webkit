@@ -116,6 +116,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Changed
 
+- CI: on a release tag the image is pushed to `ghcr.io` only after the Trivy scan passed (it was pushed first).
 - Web packages: Radix UI primitives (dialog, dropdown-menu, tabs, toast, tooltip) are on their latest minor releases, and the plugin client has a read-only accessor for the configured API base URL.
 - Go test files are now named by the behavior they cover instead of audit or wave codes. Test functions and contents are unchanged; use `git log --follow` for a file's history.
 - The remaining Vietnamese descriptions, summaries and changelog entries of the core OpenAPI spec are now in English, including the comments of the generated Go and TypeScript clients. No paths, schemas or values changed.

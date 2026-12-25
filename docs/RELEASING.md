@@ -167,7 +167,7 @@ Mọi PR thêm mục `### Breaking` vào CHANGELOG phải cập nhật [guides/u
    `npm run verify`. **Các bản sau:** `cd web && npx changeset version`, `npm install`, `npm run verify`; sửa `Chart.yaml`
    (`version`, `appVersion`) và `webkitVersion` trong `tools/create-webkit-app/index.mjs`.
 3. Commit "Release vX.Y.Z".
-4. Tag `vX.Y.Z` và push: CI hiện có build image `ghcr.io/hieunyit/webkit:X.Y.Z`, quét Trivy, SBOM, ký cosign.
+4. Tag `vX.Y.Z` và push: CI hiện có build image, quét Trivy, chỉ khi đạt mới push `ghcr.io/hieunyit/webkit:X.Y.Z`, rồi SBOM và ký cosign.
 5. Workflow release (cần viết; npm đang tạm dừng, xem `WEB_PUBLISHED` ở mục 2): `changeset publish`, publish `create-webkit-app`, `helm package` + `helm push`,
    tạo GitHub release kèm phần CHANGELOG.
 6. Kiểm: `go list -m github.com/hieunyit/webkit@vX.Y.Z`, `npm view @hieunyit/webkit-core@X.Y.Z`,
