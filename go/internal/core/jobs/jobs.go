@@ -480,12 +480,13 @@ func (s *Service) unregisteredFailAfter() time.Duration {
 }
 
 // bounceJob puts back the job rec, claimed in tx, whose handler this build does not register, without using an
-// attempt (BounceJob): a replica that registers it (a newer build during a rolling update, a pod with the plugin) runs
-// it. A job that has bounced for UnregisteredFailAfter is one no replica runs: it is failed (code unregistered_job).
+// attempt, together with up to 500 more due jobs of that name (BounceJobs): a replica that registers it (a newer build
+// during a rolling update, a pod with the plugin) runs it. A job that has bounced for UnregisteredFailAfter is one no
+// replica runs: it is failed (code unregistered_job), unless its plugin is still installed.
 func (s *Service) bounceJob(ctx context.Context, tx pgx.Tx, rec store.ClaimDueJobRow, now time.Time) error {
 	lastErr, _ := json.Marshal(map[string]any{"code": codeUnregisteredJob, "detail": unregisteredDetail}) //nolint:errcheck // a map of strings cannot fail to marshal
-	status, err := store.New(tx).BounceJob(ctx, store.BounceJobParams{
-		ID: rec.ID, Now: now, LastError: lastErr, FailAfterSeconds: s.unregisteredFailAfter().Seconds(),
+	rows, err := store.New(tx).BounceJobs(ctx, store.BounceJobsParams{
+		ID: rec.ID, Name: rec.Name, Now: now, LastError: lastErr, FailAfterSeconds: s.unregisteredFailAfter().Seconds(),
 	})
 	if err != nil {
 		return err
@@ -493,15 +494,22 @@ func (s *Service) bounceJob(ctx context.Context, tx pgx.Tx, rec store.ClaimDueJo
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	if status == StatusFailed {
-		s.logger().Warn("job failed: no worker registered its handler", "job_id", rec.ID.String(), "job", rec.Name, "reason", codeUnregisteredJob)
+	bounced := 0
+	for _, r := range rows {
+		if r.Status != StatusFailed {
+			bounced++
+			continue
+		}
+		s.logger().Warn("job failed: no worker registered its handler", "job_id", r.ID.String(), "job", rec.Name, "reason", codeUnregisteredJob)
 		metrics.JobsFailed.Inc()
-		s.notifyFinished(ctx, rec.ID, rec.Name, rec.CreatedBy, false, unregisteredDetail)
-		return nil
+		s.notifyFinished(ctx, r.ID, rec.Name, r.CreatedBy, false, unregisteredDetail)
 	}
-	s.logBounce(now, "job", rec.Name, func() {
-		s.logger().Warn("queued job left for another replica: its handler is not registered by this build", "job", rec.Name, "reason", codeUnregisteredJob)
-	})
+	if bounced > 0 {
+		s.logBounce(now, "job", rec.Name, func() {
+			s.logger().Warn("queued jobs left for another replica: their handler is not registered by this build",
+				"job", rec.Name, "count", bounced, "reason", codeUnregisteredJob)
+		})
+	}
 	return nil
 }
 
@@ -513,11 +521,12 @@ func (s *Service) deliverable(name string) bool {
 	return batch || s.subsByName[name].Handle != nil
 }
 
-// bounceDelivery is bounceJob for a claimed delivery whose subscription this build does not register (BounceDelivery);
-// one that has bounced for UnregisteredFailAfter is dead-lettered (last_error unregistered_subscription).
-func (s *Service) bounceDelivery(ctx context.Context, tx pgx.Tx, eventID uuid.UUID, sub string) error {
-	status, err := store.New(tx).BounceDelivery(ctx, store.BounceDeliveryParams{
-		EventID: eventID, Subscription: sub, FailAfterSeconds: s.unregisteredFailAfter().Seconds(),
+// bounceDelivery is bounceJob for a claimed delivery whose subscription this build does not register, with up to 500
+// more due deliveries of it (BounceDeliveries); those that have bounced for UnregisteredFailAfter are dead-lettered
+// (last_error unregistered_subscription), unless the subscription's plugin is still installed.
+func (s *Service) bounceDelivery(ctx context.Context, tx pgx.Tx, eventID uuid.UUID, sub string, now time.Time) error {
+	rows, err := store.New(tx).BounceDeliveries(ctx, store.BounceDeliveriesParams{
+		EventID: eventID, Subscription: sub, Now: now, FailAfterSeconds: s.unregisteredFailAfter().Seconds(),
 	})
 	if err != nil {
 		return err
@@ -525,15 +534,24 @@ func (s *Service) bounceDelivery(ctx context.Context, tx pgx.Tx, eventID uuid.UU
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	if status == StatusFailed {
-		s.logger().Warn("event delivery failed: no dispatcher registered its subscription", "event_id", eventID.String(),
-			"subscription", sub, "reason", "unregistered_subscription")
-		return nil
+	bounced, failed := 0, 0
+	for _, r := range rows {
+		if r.Status == StatusFailed {
+			failed++
+		} else {
+			bounced++
+		}
 	}
-	s.logBounce(s.now(), "subscription", sub, func() {
-		s.logger().Warn("event delivery left for another replica: its subscription is not registered by this build",
-			"subscription", sub, "reason", "unregistered_subscription")
-	})
+	if failed > 0 {
+		s.logger().Warn("event deliveries failed: no dispatcher registered their subscription", "subscription", sub,
+			"count", failed, "reason", "unregistered_subscription")
+	}
+	if bounced > 0 {
+		s.logBounce(now, "subscription", sub, func() {
+			s.logger().Warn("event deliveries left for another replica: their subscription is not registered by this build",
+				"subscription", sub, "count", bounced, "reason", "unregistered_subscription")
+		})
+	}
 	return nil
 }
 
@@ -934,7 +952,7 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	if !s.deliverable(row.Subscription) {
-		return true, s.bounceDelivery(ctx, tx, row.EventID, row.Subscription)
+		return true, s.bounceDelivery(ctx, tx, row.EventID, row.Subscription, now)
 	}
 	ev := module.Event{ID: row.EventID, Type: row.Type, Source: row.Source, OccurredAt: row.OccurredAt, Data: row.Data}
 	subName, maxAttempts := row.Subscription, row.MaxAttempts

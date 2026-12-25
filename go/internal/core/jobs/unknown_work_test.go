@@ -83,7 +83,12 @@ func TestWorkerBouncesWorkItCannotRun(t *testing.T) {
 			subCalls.Add(1)
 			return nil
 		}}})
-	older := replica(t, pool, []module.JobHandler{{Name: "demo.common", Handle: noop}}, nil)
+	var commonCalls atomic.Int32
+	older := replica(t, pool, []module.JobHandler{{Name: "demo.common", Handle: noop}},
+		[]module.Subscription{{Name: "demo.common_sub", Event: "demo.common_happened", Handle: func(context.Context, module.Event) error {
+			commonCalls.Add(1)
+			return nil
+		}}})
 	older.EventConcurrency, newer.EventConcurrency = 2, 2 // the lane path of the delivery claim
 	var logs bytes.Buffer
 	older.Log = slog.New(slog.NewTextHandler(&logs, nil))
@@ -123,6 +128,14 @@ func TestWorkerBouncesWorkItCannotRun(t *testing.T) {
 	out := logs.String()
 	if !strings.Contains(out, "job=demo.v2_only") || !strings.Contains(out, "subscription=demo.v2_sub") {
 		t.Fatalf("the older replica must report the work it leaves for others:\n%s", out)
+	}
+
+	// With EventConcurrency > 1 a bounce leaves no lane occupied: the older replica still delivers its own events.
+	if err := older.Publish(ctx, nil, "demo.common_happened", nil); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := older.DispatchEventsOnce(ctx); err != nil || !worked || commonCalls.Load() != 1 {
+		t.Fatalf("older replica's own delivery after a bounce: worked=%v err=%v calls=%d", worked, err, commonCalls.Load())
 	}
 
 	makeDue(t, pool) // the bounce delay has passed
@@ -359,5 +372,162 @@ func TestRedisWorkerBouncesJobsItCannotRun(t *testing.T) {
 	}
 	if j, err := newer.Get(ctx, id); err != nil || j.Status != jobs.StatusSucceeded || attempt.Load() != 1 {
 		t.Fatalf("job: %+v err=%v attempt=%d, want succeeded on attempt 1", j, err, attempt.Load())
+	}
+}
+
+// A backlog of unregistered jobs is bounced in batches (500 more per bounce, one transaction each) and wakes nobody:
+// the rows are not due again for 30 s, so the notify trigger skips them.
+func TestBounceBacklogInBatchesWithoutWakeups(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	svc := replica(t, pool, nil, nil)
+	const n = 1200
+	if _, err := pool.Exec(ctx, `INSERT INTO core.jobs (id, name, module, payload, status, run_at, created_at, updated_at)
+		SELECT gen_random_uuid(), 'gone.backlog', 'gone', '{}', 'queued', now() - interval '1 minute' + g * interval '1 ms', now(), now()
+		FROM generate_series(1, $1) g`, n); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Release()
+	if _, err := listener.Exec(ctx, `LISTEN webkit_jobs`); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = listener.Exec(context.Background(), `UNLISTEN *`) }()
+
+	steps := 0
+	for {
+		worked, err := svc.ProcessOnce(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !worked {
+			break
+		}
+		steps++
+		if steps > 10 {
+			t.Fatal("the backlog is bounced one row at a time")
+		}
+	}
+	if want := (n + 500) / 501; steps != want {
+		t.Fatalf("bounced %d rows in %d transactions, want %d", n, steps, want)
+	}
+	var bounced int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM core.jobs WHERE name = 'gone.backlog' AND status = 'queued' AND attempt = 0
+		AND unregistered_since IS NOT NULL AND run_at > now() + interval '25 seconds'`).Scan(&bounced); err != nil || bounced != n {
+		t.Fatalf("bounced rows: %d %v, want %d", bounced, err, n)
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	if note, err := listener.Conn().WaitForNotification(waitCtx); err == nil {
+		t.Fatalf("a bounce woke the workers: %+v", note)
+	}
+	// A job queued normally still wakes them.
+	if _, err := svc.EnqueueID(ctx, nil, module.EnqueueRequest{Name: "gone.other"}); err != nil {
+		t.Fatal(err)
+	}
+	waitCtx2, cancel2 := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel2()
+	if _, err := listener.Conn().WaitForNotification(waitCtx2); err != nil {
+		t.Fatalf("enqueue did not notify: %v", err)
+	}
+}
+
+// Work of a plugin that is still installed (a core.plugins row: disabled, or missing on some pods) keeps bouncing
+// after the limit instead of failing; it runs again once a pod with the plugin enables it.
+func TestBounceKeepsInstalledPluginWork(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	svc := replica(t, pool, nil, nil)
+	svc.UnregisteredFailAfter = time.Hour
+	if _, err := pool.Exec(ctx, `INSERT INTO core.plugins (id, enabled, state, version_installed, approved_capabilities_hash, approved_capabilities)
+		VALUES ('zzbounce', false, 'missing', '1.0.0', '', '{}') ON CONFLICT (id) DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DELETE FROM core.plugins WHERE id = 'zzbounce'`) })
+	id := uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO core.jobs (id, name, module, payload, status, run_at, created_at, updated_at, unregistered_since)
+		VALUES ($1, 'zzbounce.sync', 'zzbounce', '{}', 'queued', now() - interval '1 second', now(), now(), now() - interval '2 hours')`, id); err != nil {
+		t.Fatal(err)
+	}
+	ev := uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO core.outbox_events (id, type, source, occurred_at, data, created_at) VALUES ($1, 'x.y', '', now(), '{}', now())`, ev); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO core.event_deliveries (event_id, subscription, status, next_attempt_at, unregistered_since)
+		VALUES ($1, 'zzbounce.on_x', 'pending', now() - interval '1 second', now() - interval '2 hours')`, ev); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := svc.ProcessOnce(ctx); err != nil || !worked {
+		t.Fatalf("worked=%v err=%v", worked, err)
+	}
+	if worked, err := svc.DispatchEventsOnce(ctx); err != nil || !worked {
+		t.Fatalf("worked=%v err=%v", worked, err)
+	}
+	if w := jobWork(t, pool, id); w.status != jobs.StatusQueued || w.dueIn <= 0 {
+		t.Fatalf("job of an installed plugin: %+v, want bounced, not failed", w)
+	}
+	if w := deliveryWork(t, pool, "zzbounce.on_x"); w.status != "pending" || w.dueIn <= 0 {
+		t.Fatalf("delivery of an installed plugin: %+v, want bounced, not failed", w)
+	}
+}
+
+// A claim by id (a Redis entry) waits for a row another session holds; when that session has meanwhile taken the job
+// out of the queue (cancelled it), nothing is claimed or bounced. Rows of the same name that another session holds
+// are left out of a bounce batch.
+func TestBounceRespectsRowLocks(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	svc := replica(t, pool, nil, nil)
+	insert := func() uuid.UUID {
+		t.Helper()
+		id := uuid.New()
+		if _, err := pool.Exec(ctx, `INSERT INTO core.jobs (id, name, module, payload, status, run_at, created_at, updated_at)
+			VALUES ($1, 'gone.locked', 'gone', '{}', 'queued', now() - interval '1 minute', now(), now())`, id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	held, free := insert(), insert()
+
+	holder, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(context.Background()) }()
+	if _, err := holder.Exec(ctx, `SELECT 1 FROM core.jobs WHERE id = $1 FOR UPDATE`, held); err != nil {
+		t.Fatal(err)
+	}
+	// The other job is claimed and bounced; the held one is skipped by the batch.
+	if worked, err := svc.ProcessOnce(ctx); err != nil || !worked {
+		t.Fatalf("worked=%v err=%v", worked, err)
+	}
+	if w := jobWork(t, pool, free); !w.bouncing {
+		t.Fatalf("free job: %+v, want bounced", w)
+	}
+	if w := jobWork(t, pool, held); w.bouncing || w.status != jobs.StatusQueued {
+		t.Fatalf("held job: %+v, want untouched", w)
+	}
+	done := make(chan error, 1)
+	var worked bool
+	go func() {
+		var err error
+		worked, err = svc.ProcessJob(ctx, held)
+		done <- err
+	}()
+	waitForClaimLockWait(t, svc)
+	if _, err := holder.Exec(ctx, `UPDATE core.jobs SET status = 'cancelled', finished_at = now() WHERE id = $1`, held); err != nil {
+		t.Fatal(err)
+	}
+	if err := holder.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil || worked {
+		t.Fatalf("claim of a job cancelled while it waited: worked=%v err=%v", worked, err)
+	}
+	if w := jobWork(t, pool, held); w.status != jobs.StatusCancelled || w.bouncing {
+		t.Fatalf("cancelled job: %+v, want cancelled and never bounced", w)
 	}
 }
