@@ -32,8 +32,8 @@ func (m *Manager) SetAuditDrain(drain func(context.Context) (int, error)) {
 
 // drainAudit chains queued plugin audit entries now (no-op without SetAuditDrain). Errors are logged: the entries
 // stay queued and the loop retries.
-func (m *Manager) drainAudit(ctx context.Context) (chained int) {
-	return m.drainAuditWithin(ctx, drainTimeout)
+func (m *Manager) drainAudit(ctx context.Context) {
+	m.drainAuditWithin(ctx, drainTimeout)
 }
 
 // drainTimeout bounds one drain started by drainAudit (a request's read-your-writes drain, a drain loop pass).
