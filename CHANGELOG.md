@@ -11,6 +11,8 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Added
 
+- CI: the OpenAPI breaking-change check now fails on a breaking change of `api/core.openapi.yaml` (it never did before). Added response fields and enum values only warn; an intended break needs the label `api-break-approved` and a `docs/DECISIONS.md` section.
+
 - Jobs: the claim lease of a run is configurable. `JobHandler.Lease` sets it per job kind, and `jobs.lease_duration` sets the default (5m, unchanged). The lease is renewed every third of it while the handler runs, so a short lease (e.g. 20s) lets another worker take over a job whose replica stopped within seconds instead of minutes. Values under 5s are raised to 5s.
 - Config `jobs.redis_redispatch_after` (default `1m`) and `jobs.redis_dispatch_claim_timeout` (default `5s`) for the Redis job transport: how long a published job may stay queued before it is published again, and how soon another pod takes over a publish that was claimed but never completed.
 - Guide `docs/guides/dev-loop.md`: the daily development loop (dependencies, server, web, code generation, tests, gates, new plugin).
@@ -189,6 +191,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Fixed
 
+- `create-webkit-app` no longer treats a git tag as proof that the npm packages are published: while npm publishing is on hold it refuses (exit code 2) to generate an app that asks npm for `@hieunyit/webkit-*`. Use `--webkit-path <checkout>`, or `--allow-unpublished` if you provide the packages.
 - Redis job transport: a due job could start one redispatch window late (60 s, sometimes 120 s or more). A worker that received the job's stream entry while the row was briefly locked, or while its replica could not take the job (plugin at its worker cap), acknowledged the entry and the job stayed marked as published. A worker given a job id now waits for the short row lock, and a job it cannot take can be published again after one second. A job still runs at most once.
 - Redis job transport: when a pod stopped after it claimed a due job for publishing and before it published it, the job waited a full minute before another pod published it. The claim is now confirmed after the publish, and an unconfirmed claim is taken over after `jobs.redis_dispatch_claim_timeout` (5 s). A job still runs at most once; a second stream entry is acknowledged without running it.
 - `core_api.stats_logins_range` and `core_api.stats_audit_range` always plan their audit query with the call's date range (`plan_cache_mode = force_custom_plan` on the function, migration `202612290800`). Since the pools stopped forcing custom plans, `stats_logins_range` switched to a generic plan after 5 calls in a session that scanned every audit event of the range: 2-3x slower from a 5-day range up. The other `core_api` functions were measured faster with generic plans and are unchanged (docs/PERF.md, B8).

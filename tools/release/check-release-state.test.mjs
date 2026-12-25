@@ -82,7 +82,7 @@ test('--pr: every version equals the Chart appVersion', (t) => {
 });
 
 test('--pr: the scaffold must refuse an untagged release', (t) => {
-  const edit = { 'tools/create-webkit-app/index.mjs': [['if (published) return', 'if (true) return']] };
+  const edit = { 'tools/create-webkit-app/index.mjs': [['if (published && webPublished) return', 'if (true) return']] };
   expect(fixture(t, { edit })('--pr'), 1, /without --webkit-ref or --webkit-path/);
 });
 

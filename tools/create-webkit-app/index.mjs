@@ -871,6 +871,11 @@ export function scaffoldApp(opts) {
 /** npm range of the @hieunyit/webkit-* packages without --webkit-path, and the release that publishes it. */
 export const WEB_RANGE = '^1.0.0';
 export const WEB_RELEASE = 'v1.0.0';
+/**
+ * Are the @hieunyit/webkit-* packages of WEB_RANGE (and webkit-plugin@1) on the npm registry? A git tag does not say
+ * so: npm publishing is on hold. The release that publishes them sets this to true (docs/RELEASING.md §2).
+ */
+export const WEB_PUBLISHED = false;
 
 /** Tag of the release in the webkit checkout this tool runs from; null when the tool is not inside a git checkout. */
 function localTagExists(tag) {
@@ -881,7 +886,7 @@ function localTagExists(tag) {
 }
 
 /**
- * Is the webkit release this app would depend on published? There is no stored flag: it follows the git tag of the
+ * Is the webkit release (the Go module) this app would depend on published? It follows the git tag of the
  * checkout (the state the release-consistency gate checks). A tool installed from the registry has no checkout and
  * counts as published, because it only exists once a release was made.
  */
@@ -894,12 +899,12 @@ export function releasePublished(version, tagExists = localTagExists) {
  * Gate of the CLI (not of parseArgs/buildFiles): without --webkit-path or --webkit-ref the generated go.mod and
  * package.json point at a release that must exist. Returns { ok, warnings, error }.
  */
-export function releaseGate(opts, published = releasePublished(opts.webkitVersion), webPublished = releasePublished(WEB_RELEASE)) {
+export function releaseGate(opts, published = releasePublished(opts.webkitVersion), webPublished = WEB_PUBLISHED) {
   if (opts.webkitPath) return { ok: true, warnings: [] };
+  const npm = `the npm packages @hieunyit/webkit-* ${WEB_RANGE} are not published yet`;
   if (opts.webkitRef) {
     // --webkit-ref pins go.mod only: web/package.json still asks npm for @hieunyit/webkit-* WEB_RANGE.
     if (webPublished) return { ok: true, warnings: [] };
-    const npm = `the npm packages @hieunyit/webkit-* ${WEB_RANGE} are not published yet (no git tag ${WEB_RELEASE})`;
     if (opts.allowUnpublished) {
       return { ok: true, warnings: [`--webkit-ref pins go.mod, but ${npm}; npm install in web/ will fail until you provide them (--allow-unpublished)`] };
     }
@@ -911,7 +916,19 @@ export function releaseGate(opts, published = releasePublished(opts.webkitVersio
         '  or add --allow-unpublished if you provide the web packages yourself.',
     };
   }
-  if (published) return { ok: true, warnings: [] };
+  if (published && webPublished) return { ok: true, warnings: [] };
+  if (published) {
+    if (opts.allowUnpublished) {
+      return { ok: true, warnings: [`${npm}; npm install in web/ will fail until you provide them (--allow-unpublished)`] };
+    }
+    return {
+      ok: false,
+      error:
+        `${npm}, so npm install in web/ would fail.\n` +
+        '  Use --webkit-path <webkit checkout> to build against a local checkout,\n' +
+        '  or add --allow-unpublished if you provide the web packages yourself.',
+    };
+  }
   if (opts.allowUnpublished) {
     return { ok: true, warnings: [`webkit ${opts.webkitVersion} is not published; the generated app may not resolve its dependencies (--allow-unpublished)`] };
   }
@@ -937,7 +954,7 @@ Options:
   --webkit-path <dir>      local webkit checkout: go.mod replace and file: web dependencies (dev/CI).
                            Written relative to the generated files unless --absolute-paths is set.
   --webkit-ref <commit>    webkit commit without a release tag (resolved with go get)
-  --allow-unpublished      generate even though the release tag does not exist
+  --allow-unpublished      generate even though the release tag or the npm packages do not exist
   --absolute-paths         write the --webkit-path checkout as an absolute path
   -h, --help               show this help
 
