@@ -1327,7 +1327,7 @@ Quy ước đo (áp dụng cho mọi task có ngưỡng, xem PRF-07): ngưỡng 
 #### TST-12 Giảm sleep mù và đo flake (test Go)
 - Nguồn: TEST-06 · LIKELY
 - Priority: P3 (P2 nếu số đo cho thấy flake) · Effort: S-M · Sprint đề xuất: S5-S6
-- File/khu vực sẽ sửa: `go/internal/core/jobs/ext_k2_test.go:90`, `go/internal/platform/pluginiso/q2_guards_test.go:106`, `pluginiso/p7b_test.go:195`, `core/jobs/t2_test.go:352`, `core/auth/t1_external7_test.go:437-440` (vòng poll không deadline), `go/platform/rediskit/rediskit_test.go:125`.
+- File/khu vực sẽ sửa: `go/internal/core/jobs/panic_heartbeat_test.go:90`, `go/internal/platform/pluginiso/q2_guards_test.go:106`, `pluginiso/p7b_test.go:195`, `core/jobs/worker_fencing_shutdown_test.go:352`, `core/auth/t1_external7_test.go:437-440` (vòng poll không deadline), `go/platform/rediskit/rediskit_test.go:125`.
 - Bước 1 (đo trước khi sửa): lane nightly `go test -race -count=20` các package auth/jobs/pluginiso với DB thật, ghi tỉ lệ fail; thống kê pass-on-rerun hàng tuần từ `gh run list` (TEST-09).
 - Phụ thuộc: TST-02 (DB isolation) và chia sẻ file với Core team (auth, jobs). **Không song song với** Core PR cùng file.
 - Breaking change: No · Public API ảnh hưởng: none
