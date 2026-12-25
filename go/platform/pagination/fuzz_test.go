@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
-	"github.com/hieunyit/webkit/go/internal/platform/keys"
 )
 
 // TST-10: page tokens are attacker-controlled input. The decoders must never panic, must reject with a typed API error
@@ -38,11 +37,6 @@ func FuzzPageTokenUnsigned(f *testing.F) {
 		f.Add(tok)
 	}
 	other := []byte("a-different-key-that-signed-nothing!")
-	ring, err := keys.NewFromMap(map[int][]byte{1: other})
-	if err != nil {
-		f.Fatal(err)
-	}
-	codec := NewCodec(ring)
 	f.Fuzz(func(t *testing.T, tok string) {
 		vals, err := DecodeKeyset(other, tok, "f", 2)
 		requireTyped(t, err)
@@ -53,11 +47,6 @@ func FuzzPageTokenUnsigned(f *testing.F) {
 		requireTyped(t, err)
 		if err == nil && (tok != "" || off != 0) {
 			t.Fatalf("offset accepted unsigned token %q", tok)
-		}
-		_, err = codec.Decode(tok, "f")
-		requireTyped(t, err)
-		if err == nil {
-			t.Fatalf("codec accepted unsigned token %q", tok)
 		}
 	})
 }

@@ -17,6 +17,7 @@ Tài liệu này dành cho người đang chạy webkit từ một commit `maste
 - [ ] Đã sửa code plugin, client API và giao diện dùng các API đã đổi ([mục 10](#10-code-plugin-client-api-và-giao-diện), [mục 14](#14-go-api-platformconfig-xoá-hai-field-đặt-tên-struct-observability), [mục 15](#15-schema-zod-settingspatchschema-nhận-null)).
 - [ ] Đã kiểm quyền của job ẩn danh audit ([Thay đổi hành vi](#thay-đổi-hành-vi-cần-kiểm)).
 - [ ] Bản đang chạy không còn cảnh báo `config <key>:` (thử bằng `WEBKIT_CONFIG_STRICT=true`), vì `config.strict` nay mặc định `true` ([mục 13](#13-configstrict-mặc-định-true)).
+- [ ] Code Go của dự án không dùng `webkit.RotateKeys`, `webkit.RotateReport` hay `pagination.Codec` ([mục 14](#14-gỡ-api-xoay-khoá-và-paginationcodec)).
 
 ## Thứ tự nâng cấp
 
@@ -197,6 +198,12 @@ Thông báo trước đây hẹn thay đổi này cho bản major sau; nó có h
 - **Đường lùi tạm thời:** `config.strict: false` (env `WEBKIT_CONFIG_STRICT=false`) trở lại hành vi cũ, chỉ ghi cảnh báo. Đây là lối thoát cho giai đoạn chuyển, không phải cấu hình lâu dài.
 - **Rollback:** đặt `WEBKIT_CONFIG_STRICT=false`, hoặc quay về binary cũ. Không có dữ liệu bị ảnh hưởng.
 
+### 14. Gỡ API xoay khoá và `pagination.Codec`
+
+- **Trước:** `webkit.RotateKeys`, `webkit.RotateKeysInput` và `pagination.NewCodec` được export nhưng chữ ký đòi kiểu trong `go/internal`, nên code ngoài module webkit không tạo được giá trị để truyền vào. `webkit.RotateReport`, `pagination.Codec` và `pagination.Cursor` chỉ có ích cùng các hàm đó.
+- **Sau:** cả sáu không còn trong API public.
+- **Việc cần làm:** xoay khoá bằng lệnh `rotate-keys [--dry-run]` của app (không đổi, [runbook mục 2.2](../runbook.md#22-xoay-khoá)). Ký page token trong module bằng `Deps.Pages`, nơi khác bằng `pagination.NewKeysetCodec`. Token của `NewKeysetCodec` khác định dạng với `Codec` cũ.
+- **Rollback:** quay về bản code cũ; không có dữ liệu bị ảnh hưởng.
 ### 14. Go API `platform/config`: xoá hai field, đặt tên struct observability
 
 - **Trước:** `config.Config` có `HTTP.MaxBodyBytes` và `Seed.Roles`; `Config.Observability` là struct ẩn danh.
