@@ -14,7 +14,7 @@ Tài liệu này dành cho người đang chạy webkit từ một commit `maste
 - [ ] `app.deploy_env` là một giá trị hợp lệ; `policies.inactive_lock_days` là `0` hoặc từ `8` ([mục 3](#3-appdeploy_env-chỉ-nhận-giá-trị-trong-danh-sách), [mục 4](#4-policiesinactive_lock_days-là-0-hoặc-từ-8)).
 - [ ] Đã chạy `webkit-plugin sync`, commit kết quả, và biết plugin nào cần duyệt ([mục 5](#5-plugin-lần-cài-đầu-cần-được-duyệt), [mục 6](#6-plugin-role-migration-và-giới-hạn-mặc-định)).
 - [ ] Đã sửa script gọi `anonymize-copy`, `rotate-keys` và `create-webkit-app` ([mục 7](#7-anonymize-copy-bắt-buộc---confirm-database), [mục 8](#8-rotate-keys-thoát-khác-0-khi-còn-dòng-không-giải-mã-được), [mục 9](#9-create-webkit-app-từ-chối-khi-chưa-có-bản-phát-hành)).
-- [ ] Đã sửa code plugin, client API và giao diện dùng các API đã đổi ([mục 10](#10-code-plugin-client-api-và-giao-diện), [mục 14](#14-go-api-platformconfig-xoá-hai-field-đặt-tên-struct-observability)).
+- [ ] Đã sửa code plugin, client API và giao diện dùng các API đã đổi ([mục 10](#10-code-plugin-client-api-và-giao-diện), [mục 14](#14-go-api-platformconfig-xoá-hai-field-đặt-tên-struct-observability), [mục 15](#15-schema-zod-settingspatchschema-nhận-null)).
 - [ ] Đã kiểm quyền của job ẩn danh audit ([Thay đổi hành vi](#thay-đổi-hành-vi-cần-kiểm)).
 - [ ] Bản đang chạy không còn cảnh báo `config <key>:` (thử bằng `WEBKIT_CONFIG_STRICT=true`), vì `config.strict` nay mặc định `true` ([mục 13](#13-configstrict-mặc-định-true)).
 
@@ -158,6 +158,8 @@ CHANGELOG ghi mục này dưới `### Changed`.
   ```
 
   Hoặc dùng `--webkit-ref <commit>`, hoặc `--allow-unpublished` nếu bạn tự cung cấp bản phát hành. Cần đường dẫn tuyệt đối thì thêm `--absolute-paths`.
+  Kể cả khi đã có tag, chừng nào gói npm chưa phát hành (đang tạm dừng) thì chỉ `--webkit-path` hoặc `--allow-unpublished`
+  sinh được dự án.
   `--webkit-ref` chỉ ghim `go.mod`; `web/package.json` vẫn cần các gói npm `@hieunyit/webkit-*` `^1.0.0`. Khi các gói này chưa phát hành, `--webkit-ref` cũng thoát mã 2, trừ khi có `--allow-unpublished` (bạn tự cung cấp gói web).
 - **Rollback:** dự án đã sinh không bị ảnh hưởng.
 
@@ -201,6 +203,13 @@ Thông báo trước đây hẹn thay đổi này cho bản major sau; nó có h
 - **Sau:** hai field bị xoá (khoá tương ứng vốn không có tác dụng; giới hạn body JSON cố định 1 MiB, role không được seed từ cấu hình). `Config.Observability` có kiểu tên `config.ObservabilityConfig`, cùng các field.
 - **Việc cần làm:** bỏ các chỗ đọc hai field. Code dùng reflection, type assertion hoặc type switch trên struct observability ẩn danh cần đổi sang `config.ObservabilityConfig`; truy cập field và literal không đổi.
 - **Rollback:** revert code cùng lúc với phiên bản webkit.
+
+### 15. Schema zod `Settings*PatchSchema` nhận `null`
+
+- **Trước:** `Settings*PatchSchema` của `@hieunyit/webkit-core` là `ZodObject`.
+- **Sau:** là `ZodNullable<ZodObject>`; gửi `null` cho một key của `PATCH /settings` xoá giá trị đã lưu. HTTP chỉ nới rộng.
+- **Việc cần làm:** mã TypeScript đọc `.shape` đổi thành `.unwrap().shape`.
+- **Rollback:** quay về gói cũ. Không có dữ liệu bị ảnh hưởng.
 
 ## Thay đổi hành vi cần kiểm
 

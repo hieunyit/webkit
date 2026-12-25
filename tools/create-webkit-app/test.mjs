@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { buildFiles, parseArgs, releaseGate, releasePublished, scaffoldApp } from './index.mjs';
+import { buildFiles, parseArgs, releaseGate, releasePublished, scaffoldApp, WEB_PUBLISHED } from './index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const wsRoot = path.resolve(__dirname, '../..');
@@ -270,8 +270,22 @@ test('CQ-07: the release state follows a tag lookup, no tag lookup (installed pa
   assert.equal(releasePublished('v1.0.0', () => false), false);
   assert.equal(releasePublished('v1.0.0', () => null), true);
   assert.equal(releaseGate(parseArgs(['a-app']), false).ok, false);
-  assert.equal(releaseGate(parseArgs(['a-app']), true).ok, true);
+  assert.equal(releaseGate(parseArgs(['a-app']), true, true).ok, true);
   assert.equal(releaseGate(parseArgs(['a-app', '--webkit-path', wsRoot]), false).ok, true);
+});
+
+test('R4-OPS-01: a git tag alone does not make the npm packages published', () => {
+  assert.equal(WEB_PUBLISHED, false, 'set by the release that runs "changeset publish" (docs/RELEASING.md)');
+  // the tag v1.0.0 exists (published = true), npm publish is on hold: the default app could not "npm install"
+  const tagged = releaseGate(parseArgs(['a-app']), true);
+  assert.equal(tagged.ok, false);
+  assert.match(tagged.error, /npm packages @hieunyit\/webkit-\* \^1\.0\.0 are not published/);
+  assert.match(tagged.error, /--webkit-path/);
+  const allowed = releaseGate(parseArgs(['a-app', '--allow-unpublished']), true);
+  assert.equal(allowed.ok, true);
+  assert.match(allowed.warnings[0], /npm install in web\/ will fail/);
+  assert.equal(releaseGate(parseArgs(['a-app', '--webkit-path', wsRoot]), true).ok, true);
+  assert.equal(releaseGate({ webkitVersion: NO_TAG, webkitRef: 'abc1234' }, true).ok, false);
 });
 
 test('CQ-08: --webkit-path is written relative to go.mod, web/ and the Makefile', () => {

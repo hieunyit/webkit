@@ -1,6 +1,6 @@
 # Branch protection cho `master`
 
-Cấu hình nguồn: [`.github/branch-protection.json`](../../.github/branch-protection.json). Tệp này **chưa được áp dụng tự động**: chủ repo chạy lệnh dưới đây (cần quyền admin trên repo, plan GitHub hỗ trợ branch protection cho repo private).
+Cấu hình nguồn: [`.github/branch-protection.json`](../../.github/branch-protection.json). Tệp này **chưa được áp dụng tự động**: chủ repo chạy lệnh dưới đây (cần quyền admin trên repo).
 
 ## Quyết định mặc định
 

@@ -11,6 +11,8 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Added
 
+- CI: the OpenAPI breaking-change check now fails on a breaking change of `api/core.openapi.yaml` (it never did before). Added response fields and enum values only warn; an intended break needs the label `api-break-approved` and a `docs/DECISIONS.md` section.
+
 - Jobs: the claim lease of a run is configurable. `JobHandler.Lease` sets it per job kind, and `jobs.lease_duration` sets the default (5m, unchanged). The lease is renewed every third of it while the handler runs, so a short lease (e.g. 20s) lets another worker take over a job whose replica stopped within seconds instead of minutes. Values under 5s are raised to 5s.
 - Config `jobs.redis_redispatch_after` (default `1m`) and `jobs.redis_dispatch_claim_timeout` (default `5s`) for the Redis job transport: how long a published job may stay queued before it is published again, and how soon another pod takes over a publish that was claimed but never completed.
 - Guide `docs/guides/dev-loop.md`: the daily development loop (dependencies, server, web, code generation, tests, gates, new plugin).
@@ -114,6 +116,8 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Changed
 
+- CI: on a release tag the image is pushed to `ghcr.io` only after the Trivy scan passed (it was pushed first).
+- Web packages: Radix UI primitives (dialog, dropdown-menu, tabs, toast, tooltip) are on their latest minor releases, and the plugin client has a read-only accessor for the configured API base URL.
 - Go test files are now named by the behavior they cover instead of audit or wave codes. Test functions and contents are unchanged; use `git log --follow` for a file's history.
 - The remaining Vietnamese descriptions, summaries and changelog entries of the core OpenAPI spec are now in English, including the comments of the generated Go and TypeScript clients. No paths, schemas or values changed.
 - The cron loop ticks just after each minute boundary (plus 250 ms) instead of every 15 s from process start: a scheduled slot is queued about 0.25 s after it is due instead of 0–15 s, and each replica runs one schedule query per minute instead of four. A failed tick is retried after 5 s; the first tick runs at start.
@@ -187,6 +191,9 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Fixed
 
+- Web: reordering a table keeps the selection column first, switch descriptions are linked to their controls, plugin settings tabs are restored from the URL, plugin tab titles and report filter values are translated, and removing a report row keeps the others.
+- Web: audit filters and pagination survive opening an event, focus returns after choosing a date, and dashboard editing controls and profile actions stay usable on compact layouts.
+- `create-webkit-app` no longer treats a git tag as proof that the npm packages are published: while npm publishing is on hold it refuses (exit code 2) to generate an app that asks npm for `@hieunyit/webkit-*`. Use `--webkit-path <checkout>`, or `--allow-unpublished` if you provide the packages.
 - `create-webkit-app --webkit-path`: the generated README lists the setup the checkout needs (`npm ci && npm run build:libs`, the plugin CLI dependencies) instead of asking for a registry token, and states the current limits. New projects include a sample module test.
 - `webkit-plugin new` checks its dependencies before writing files and says to run `sync` when sync fails; its output and the generated plugin README say that the plugin must be enabled after the first deploy.
 - Redis job transport: a due job could start one redispatch window late (60 s, sometimes 120 s or more). A worker that received the job's stream entry while the row was briefly locked, or while its replica could not take the job (plugin at its worker cap), acknowledged the entry and the job stayed marked as published. A worker given a job id now waits for the short row lock, and a job it cannot take can be published again after one second. A job still runs at most once.
@@ -303,6 +310,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Breaking
 
+- TypeScript (`@hieunyit/webkit-core`): the `Settings*PatchSchema` zod schemas accept `null` (remove the stored value) and are now `ZodNullable`, so code that reads `.shape` needs `.unwrap().shape`.
 - Go API (`platform/config`): the fields `Config.HTTP.MaxBodyBytes` and `Config.Seed.Roles` are removed. Their keys (`http.max_body_bytes`, `seed.roles`) had no effect; setting them is still reported as a dead key (a start error under the default `config.strict`). Code that read the fields: drop the reads (the JSON body limit is fixed at 1 MiB; roles are not seeded from the configuration).
 - `config.strict` defaults to `true`: every configuration warning refuses the start with one `invalid config: ...` error that lists all of them (each marked `(config.strict)`, naming the `webkit.yaml` line or env variable, never the value): unknown keys in `webkit.yaml`, unknown `WEBKIT_*` variables, values that do not parse, dead keys (`http.max_body_bytes`, `seed.roles`, `observability.tracing.enabled`, `observability.tracing.endpoint`) and a `WEBKIT_KEYS_PAGE_TOKEN` shorter than 32 bytes, in every `app.deploy_env` including `dev`. `config.strict: false` (env `WEBKIT_CONFIG_STRICT=false`) restores the old warn-only behaviour as a temporary transition opt-out. `create-webkit-app` no longer writes the dead `seed.roles` key (nor the unused `seed/roles.yaml`) into new projects.
 - `config.Config.Observability` has the named type `config.ObservabilityConfig` (same fields). Source compatible: values of the old anonymous struct are still assignable, and literals and field access are unchanged. Only reflection (`Type().Name()`), type assertions or switches to the anonymous struct, and generic type inference see a different type (B7-OBS).

@@ -125,7 +125,7 @@ node tools/create-webkit-app/index.mjs my-app --module orders [--dir ../my-app] 
 ```
 
 Sinh repo theo spec mục 2: `cmd/`, `modules/orders`, `web/`, `deploy/`, `api/`, `webkit.yaml`, `README.md`.
-`go.mod` require `github.com/hieunyit/webkit v1.0.0`, nhưng tag `v1.0.0` **chưa tồn tại**: hiện phải dùng `--webkit-path` trỏ tới checkout này
+`go.mod` require `github.com/hieunyit/webkit v1.0.0`, nhưng tag `v1.0.0` và gói npm `@hieunyit/webkit-*` **chưa có** (npm đang tạm dừng): hiện phải dùng `--webkit-path` trỏ tới checkout này
 (sinh `replace` cho Go và dependency `file:` cho npm; chạy `npm run build:libs` trong `web/` của checkout trước).
 Chạy lần đầu: làm theo mục "Chạy lần đầu" trong `README.md` của dự án sinh ra (`make env db migrate`, `make admin`, `make dev-server`, `make dev-web`).
 

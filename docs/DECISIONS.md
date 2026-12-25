@@ -782,3 +782,8 @@ Chi tiết: plugin-contract.md mục R.
 ## 2026-12-25 (COR-14, owner): xoá `Config.HTTP.MaxBodyBytes` và `Config.Seed.Roles`
 - **Quyết định owner:** xoá hai field (thay đổi không additive của `platform/config`, nhãn `api-break-approved`) trước tag `v1.0.0`, để bản 1.x không phải giữ chúng.
 - Key `http.max_body_bytes`, `seed.roles` không có tác dụng và vẫn nằm trong danh sách key chết: còn đặt thì vẫn bị báo (lỗi khởi động dưới `config.strict` mặc định). Trong repo không còn chỗ đọc hai field này.
+
+## 2026-12-25 (API4-01, API4-04): gate oasdiff chặn thật, phản hồi được mở rộng
+- **Quyết định:** job `api-breaking` chạy oasdiff với `fail-on: ERR`, không tải spec lên oasdiff.com (`review: false`), và bỏ qua lỗi theo cùng điều kiện với gate chữ ký (nhãn `api-break-approved` + mục mới ở file này).
+- **Phản hồi:** thêm trường hoặc giá trị enum chỉ là cảnh báo (`docs/spec.md` đã yêu cầu client chịu được cả hai). Xoá trường phản hồi tuỳ chọn, trường request hay tham số là lỗi (`api/oasdiff-severity.txt`).
+- **Chưa làm:** spec của plugin tham chiếu (`plugins/inventory`) chưa qua oasdiff.
