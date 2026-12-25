@@ -839,7 +839,7 @@ Dự án khởi tạo từ \`create-webkit-app\` (webkit 1.0). Không chứa b�
 
 \`\`\`sh
 (cd web && npm install)          # gói @hieunyit/* ở GitHub Packages: cần token read:packages trong ~/.npmrc
-go mod tidy                      # module riêng: export GOPRIVATE=github.com/hieunyit/*
+go mod tidy
 make env db migrate
 make admin EMAIL=ban@example.com # in ra link mời
 make dev-server                  # API ở :8080

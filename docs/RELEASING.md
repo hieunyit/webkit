@@ -8,7 +8,7 @@
 
 | Sản phẩm | Nơi phát hành | Tên |
 |---|---|---|
-| Go module | GitHub private repo | `github.com/hieunyit/webkit` (tag `vX.Y.Z`) |
+| Go module | GitHub repo public | `github.com/hieunyit/webkit` (tag `vX.Y.Z`) |
 | Gói npm | GitHub Packages (`https://npm.pkg.github.com`) | `@hieunyit/webkit-core`, `@hieunyit/webkit-ui`, `@hieunyit/webkit-app`, `@hieunyit/webkit-testkit` |
 | Scaffold CLI | GitHub Packages | `@hieunyit/create-webkit-app` (`tools/create-webkit-app`, ngoài workspaces) |
 | Image | GHCR | `ghcr.io/hieunyit/webkit` (CI hiện đã build/ký image khi push tag `v*`) |
@@ -53,19 +53,16 @@ Version và quan hệ giữa các sản phẩm: [COMPATIBILITY.md](COMPATIBILITY
 3. **Workflow publish riêng** (`.github/workflows/release.yml`), chỉ chạy khi push tag `v*` hoặc `workflow_dispatch`,
    `needs` toàn bộ job của `ci.yml`, quyền tối thiểu `contents: write` + `packages: write`.
 
-## 1. Go module (private)
+## 1. Go module
 
-Người dùng (dev, CI của dự án downstream):
+Repo public nên người dùng (dev, CI của dự án downstream) không cần `GOPRIVATE` hay token:
 
 ```sh
-go env -w GOPRIVATE=github.com/hieunyit/*      # bỏ qua proxy.golang.org và sum.golang.org cho repo private
-git config --global url."https://${GITHUB_TOKEN}@github.com/".insteadOf "https://github.com/"
-# hoặc SSH: git config --global url."git@github.com:".insteadOf "https://github.com/"
 go get github.com/hieunyit/webkit@v1.0.0
 ```
 
-`GOPRIVATE` đã bao gồm `GONOSUMDB`/`GONOPROXY`. Trong GitHub Actions dùng token có quyền `contents: read` trên repo
-webkit (fine-grained PAT hoặc GitHub App), không dùng `GITHUB_TOKEN` của repo khác vì không đọc được repo private này.
+Module đi qua `proxy.golang.org` và `sum.golang.org`: một version đã được tải thì được giữ vĩnh viễn, không dời tag sang
+commit khác được. Bản lỗi thì phát hành version mới (và khai `retract` trong `go.mod` nếu cần).
 
 Phát hành: go.mod ở gốc repo nên tag không có tiền tố thư mục.
 
@@ -164,7 +161,7 @@ Mọi PR thêm mục `### Breaking` vào CHANGELOG phải cập nhật [guides/u
 4. Tag `vX.Y.Z` và push: CI hiện có build image `ghcr.io/hieunyit/webkit:X.Y.Z`, quét Trivy, SBOM, ký cosign.
 5. Workflow release (cần viết): `changeset publish`, publish `create-webkit-app`, `helm package` + `helm push`,
    tạo GitHub release kèm phần CHANGELOG.
-6. Kiểm: `go list -m github.com/hieunyit/webkit@vX.Y.Z` (với GOPRIVATE), `npm view @hieunyit/webkit-core@X.Y.Z`,
+6. Kiểm: `go list -m github.com/hieunyit/webkit@vX.Y.Z`, `npm view @hieunyit/webkit-core@X.Y.Z`,
    `helm show chart oci://ghcr.io/hieunyit/charts/webkit --version X.Y.Z`, rồi sinh một dự án bằng
    `create-webkit-app` và build thử.
 
