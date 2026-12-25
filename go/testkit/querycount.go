@@ -23,8 +23,8 @@ type QueryCounter struct {
 // done, failed): rows left in the shared test DB by an earlier package are claimed and booked at any moment, so a request
 // measured then would otherwise be charged for them. Each entry ends in a space so a name never matches a longer one.
 var backgroundSQL = []string{
-	"-- name: ReclaimExpiredLeases ", "-- name: ClaimDueJob ", "-- name: ClaimDueDelivery ", "-- name: NextJobDue ", "-- name: NextDeliveryDue ",
-	"-- name: ClaimJobForRedisDispatch ", "-- name: ResetJobRedisDispatch ", "-- name: ConfirmJobRedisDispatch ", "-- name: ClaimDueDeliveriesForSubscription ",
+	"-- name: ReclaimExpiredLeases ", "-- name: ClaimDueJob ", "-- name: ClaimDueJobByID ", "-- name: ClaimDueDelivery ", "-- name: NextJobDue ", "-- name: NextDeliveryDue ",
+	"-- name: ClaimJobForRedisDispatch ", "-- name: ResetJobRedisDispatch ", "-- name: ConfirmJobRedisDispatch ", "-- name: ReleaseJobRedisDispatch ", "-- name: ClaimDueDeliveriesForSubscription ",
 	"-- name: StartDelivery ", "-- name: StartDeliveries ", "-- name: MarkDeliveryDelivered ", "-- name: MarkDeliveryFailed ",
 	"-- name: MarkDeliveriesDelivered ", "-- name: MarkDeliveriesFailed ", "-- name: RetryDelivery ", "-- name: RetryDeliveries ",
 	"-- name: ReclaimStuckDeliveries ", "-- name: ClaimDueSchedule ", "-- name: ListUnregisteredDueSchedules ", "-- name: AdvanceSchedule ",

@@ -364,7 +364,15 @@ func (s *Service) processOne(ctx context.Context, jobID *uuid.UUID) (bool, error
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	skipJobs, _ := s.skipLists()
-	rec, err := store.New(db.CustomPlans(tx)).ClaimDueJob(ctx, store.ClaimDueJobParams{Now: now, SkipNames: skipJobs, JobID: jobID})
+	var rec store.ClaimDueJobRow
+	if jobID != nil {
+		// Waits for a briefly locked row (see ClaimDueJobByID): skipping it would drop the stream entry.
+		var r store.ClaimDueJobByIDRow
+		r, err = store.New(tx).ClaimDueJobByID(ctx, store.ClaimDueJobByIDParams{ID: *jobID, Now: now, SkipNames: skipJobs})
+		rec = store.ClaimDueJobRow(r)
+	} else {
+		rec, err = store.New(db.CustomPlans(tx)).ClaimDueJob(ctx, store.ClaimDueJobParams{Now: now, SkipNames: skipJobs})
+	}
 	if db.IsNoRows(err) {
 		return false, nil
 	}
@@ -618,15 +626,36 @@ func (s *Service) ProcessRedisOnce(ctx context.Context, consumer string) (bool, 
 	}
 	id, parseErr := uuid.Parse(message.JobID)
 	if parseErr == nil {
-		_, err = s.ProcessJob(ctx, id)
+		worked, err := s.ProcessJob(ctx, id)
 		if err != nil {
 			return false, err // leave it pending; a later delivery will retry after the database recovers
+		}
+		if !worked {
+			s.releaseRedisDispatch(ctx, id)
 		}
 	}
 	if err := s.Redis.AckJob(ctx, message.ID); err != nil {
 		return true, redisStepErr(err)
 	}
 	return true, nil
+}
+
+// redisReleaseBackoff is how soon a job whose stream entry a worker could not claim may be published again.
+const redisReleaseBackoff = time.Second
+
+// releaseRedisDispatch makes a job whose stream entry this worker could not claim publishable again after
+// redisReleaseBackoff. The entry is acknowledged either way; without the release a job still queued (gated or at its
+// worker cap on this replica, or not yet due by this replica's clock) waited the whole redispatch window for its next
+// publish. A job that ran, or is running elsewhere, is not queued and is left alone. Returns the rows released; an
+// error is logged and counted as best effort.
+func (s *Service) releaseRedisDispatch(ctx context.Context, id uuid.UUID) int64 {
+	relCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	redispatch, _ := s.redisDispatchWindows()
+	retryAt := s.now().UTC().Add(redisReleaseBackoff - redispatch).Truncate(time.Microsecond)
+	n, err := store.New(s.DB).ReleaseJobRedisDispatch(relCtx, store.ReleaseJobRedisDispatchParams{ID: id, RetryAt: retryAt})
+	besteffort.Do(relCtx, besteffort.OpHousekeeping, err, "kind", "job_dispatch_release", "job_id", id.String())
+	return n
 }
 
 // redisStepErr drops an outage from the step error: the step fell back to PostgreSQL, and logging the outage on every
