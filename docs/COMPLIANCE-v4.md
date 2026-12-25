@@ -11,7 +11,7 @@
 | Việc | Kết quả |
 |---|---|
 | `go build ./... && go vet ./... && gofmt -l .` (docker `golang:1.26`) | sạch |
-| `go test -p 1 -count=1 ./...` từ `go/` và `examples/` (DB `webkit_c4`) | **42 gói ok, 0 FAIL**. Gói `go/platform/batch` không có test riêng; được phủ bởi `go/internal/core/iam/j1_test.go` |
+| `go test -p 1 -count=1 ./...` từ `go/` và `examples/` (DB `webkit_c4`) | **42 gói ok, 0 FAIL**. Gói `go/platform/batch` không có test riêng; được phủ bởi `go/internal/core/iam/users_batch_test.go` |
 | Spectral (`api/.spectral.yaml`, spec lõi + inventory) | 0 lỗi. `x-no-if-match`/`x-singleton`: 0; `x-no-location`: 4 |
 | `node --test api/spectral/rules.test.mjs` | 6/6 pass |
 | `npm run check:api`, `lint`, `typecheck`, `vitest run`, `check:i18n`, `knip` | tất cả rc=0; **229 test pass / 27 file** (v3: 75) |
@@ -107,7 +107,7 @@ Không tìm thấy hồi quy build hay test: 42 gói Go và 229 test web đều 
 
 ### Phát hiện nhỏ (không đổi điểm)
 - Migration `go/internal/migrations/core/202612141000_notify_wakeup.sql` mang ngày **2026-12-14**, sau ngày commit (12-12). Goose đang bật `WithAllowOutofOrder(true)` (`migrations/up.go:30`) nên chưa lỗi, nhưng thứ tự file sẽ gây nhầm cho migration viết sau. Nên đổi thành `202612120905_*` trước khi phát hành.
-- `go/platform/batch` (gói public thứ 16) chưa có test đơn vị riêng; chỉ được kiểm gián tiếp qua `iam/j1_test.go`.
+- `go/platform/batch` (gói public thứ 16) chưa có test đơn vị riêng; chỉ được kiểm gián tiếp qua `iam/users_batch_test.go`.
 - `RunRetention` có SQL tay ngoài `store/` (`dataio.go:605`); CLI `rotate.go` cũng vậy. Không trái spec, nhưng lệch CONVENTIONS.
 
 ---

@@ -698,7 +698,7 @@ Phụ thuộc và xung đột file: [DEPENDENCIES.md](DEPENDENCIES.md). Lịch: 
 - Breaking: No · Public API: none (HTTP response không đổi; log mới)
 - Migration: none
 - Acceptance: khi `Mailer.Send` trả lỗi, API vẫn 2xx như cũ, có đúng 1 log Warn (op, user_id, template) và metric tăng; không log địa chỉ email/token; test fake Mailer lỗi cho cả 6 site.
-- Kiểm thử: unit với fake `module.Mailer`/`auth.Service.Mailer` trả lỗi; integration (WEBKIT_TEST_DB) qua test iam hiện có (`iam_test.go`, `n6_batchinvite_rt_test.go` mở rộng); bắt log bằng slog buffer handler; assert counter.
+- Kiểm thử: unit với fake `module.Mailer`/`auth.Service.Mailer` trả lỗi; integration (WEBKIT_TEST_DB) qua test iam hiện có (`iam_test.go`, `batch_invite_roundtrips_test.go` mở rộng); bắt log bằng slog buffer handler; assert counter.
 - Rollback: revert PR (hành vi API không đổi). 
 - Rủi ro: token xuất hiện trong log do truyền `attrs` sai => test kiểm log không chứa token; reviewer checklist.
 
