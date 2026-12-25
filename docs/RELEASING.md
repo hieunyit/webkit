@@ -8,7 +8,7 @@
 
 | Sản phẩm | Nơi phát hành | Tên |
 |---|---|---|
-| Go module | GitHub private repo | `github.com/hieunyit/webkit` (tag `vX.Y.Z`) |
+| Go module | GitHub repo public | `github.com/hieunyit/webkit` (tag `vX.Y.Z`) |
 | Gói npm | GitHub Packages (`https://npm.pkg.github.com`) | `@hieunyit/webkit-core`, `@hieunyit/webkit-ui`, `@hieunyit/webkit-app`, `@hieunyit/webkit-testkit` |
 | Scaffold CLI | GitHub Packages | `@hieunyit/create-webkit-app` (`tools/create-webkit-app`, ngoài workspaces) |
 | Image | GHCR | `ghcr.io/hieunyit/webkit` (CI hiện đã build/ký image khi push tag `v*`) |
@@ -53,19 +53,16 @@ Version và quan hệ giữa các sản phẩm: [COMPATIBILITY.md](COMPATIBILITY
 3. **Workflow publish riêng** (`.github/workflows/release.yml`), chỉ chạy khi push tag `v*` hoặc `workflow_dispatch`,
    `needs` toàn bộ job của `ci.yml`, quyền tối thiểu `contents: write` + `packages: write`.
 
-## 1. Go module (private)
+## 1. Go module
 
-Người dùng (dev, CI của dự án downstream):
+Repo public nên người dùng (dev, CI của dự án downstream) không cần `GOPRIVATE` hay token:
 
 ```sh
-go env -w GOPRIVATE=github.com/hieunyit/*      # bỏ qua proxy.golang.org và sum.golang.org cho repo private
-git config --global url."https://${GITHUB_TOKEN}@github.com/".insteadOf "https://github.com/"
-# hoặc SSH: git config --global url."git@github.com:".insteadOf "https://github.com/"
 go get github.com/hieunyit/webkit@v1.0.0
 ```
 
-`GOPRIVATE` đã bao gồm `GONOSUMDB`/`GONOPROXY`. Trong GitHub Actions dùng token có quyền `contents: read` trên repo
-webkit (fine-grained PAT hoặc GitHub App), không dùng `GITHUB_TOKEN` của repo khác vì không đọc được repo private này.
+Module đi qua `proxy.golang.org` và `sum.golang.org`: một version đã được tải thì được giữ vĩnh viễn, không dời tag sang
+commit khác được. Bản lỗi thì phát hành version mới (và khai `retract` trong `go.mod` nếu cần).
 
 Phát hành: go.mod ở gốc repo nên tag không có tiền tố thư mục.
 
@@ -123,9 +120,16 @@ npx changeset publish        # CHƯA KÍCH HOẠT: npm publish các gói chưa c
 git push --follow-tags       # CHƯA KÍCH HOẠT
 ```
 
-Lần đầu (1.0.0): các gói đã ở `1.0.0` và `web/.changeset/webkit-1-0-0.md` là changeset rỗng (không bump), nên bỏ qua
-`changeset version` và chạy thẳng `npm run build` rồi `npx changeset publish`. Changeset rỗng bị xoá ở lần
-`changeset version` sau.
+**Lần đầu (1.0.0) không chạy `changeset version`.** Bốn gói đã ở `1.0.0`, và cho tới tag đầu tiên mọi changeset phải để
+frontmatter rỗng (không bump): một changeset `patch`/`major` còn lại sẽ đẩy cả nhóm lên 1.0.1 hoặc 2.0.0. PR trước tag đầu
+tiên đổi `web/packages/**` thêm changeset rỗng (`npx changeset add --empty`) rồi viết nội dung vào đó và vào CHANGELOG ở gốc
+repo. `make release-check TAG=v1.0.0` (và gate `--tag` của CI) đỏ khi còn changeset có bump. Changeset rỗng bị xoá ở lần
+`changeset version` đầu tiên; nội dung bản 1.0.0 nằm trong CHANGELOG ở gốc repo. Publish 1.0.0: `npm run build` rồi
+`npx changeset publish`.
+
+Bản phát hành publish gói npm phải đặt `WEB_PUBLISHED = true` trong `tools/create-webkit-app/index.mjs` (và sửa test
+`R4-OPS-01` trong `test.mjs`) trong commit "Release vX.Y.Z", trước khi publish `create-webkit-app`. Chỉ đặt khi bản đó
+thật sự publish npm: chừng nào còn `false`, scaffold chỉ sinh dự án với `--webkit-path` hoặc `--allow-unpublished`.
 
 Có thể thay các bước tay bằng `changesets/action` trong workflow: nó mở PR "Version packages" và publish khi PR được merge.
 
@@ -159,12 +163,14 @@ Mọi PR thêm mục `### Breaking` vào CHANGELOG phải cập nhật [guides/u
    mà chưa có tag. Vì vậy PR phát hành đỏ cho tới khi commit "Release vX.Y.Z" của nó được gắn tag: kiểm trước bằng
    `make release-check TAG=vX.Y.Z`, tag đúng commit đó, chạy lại CI của PR rồi merge bằng merge commit (không squash/rebase,
    để tag nằm trên `master`).
-2. `cd web && npx changeset version`, `npm install`, `npm run verify`; sửa `Chart.yaml` (`version`, `appVersion`).
+2. **1.0.0:** không chạy `changeset version` (mục 2); version trong `package.json` và `Chart.yaml` đã là `1.0.0`, chỉ
+   `npm run verify`. **Các bản sau:** `cd web && npx changeset version`, `npm install`, `npm run verify`; sửa `Chart.yaml`
+   (`version`, `appVersion`) và `webkitVersion` trong `tools/create-webkit-app/index.mjs`.
 3. Commit "Release vX.Y.Z".
-4. Tag `vX.Y.Z` và push: CI hiện có build image `ghcr.io/hieunyit/webkit:X.Y.Z`, quét Trivy, SBOM, ký cosign.
-5. Workflow release (cần viết): `changeset publish`, publish `create-webkit-app`, `helm package` + `helm push`,
+4. Tag `vX.Y.Z` và push: CI hiện có build image, quét Trivy, chỉ khi đạt mới push `ghcr.io/hieunyit/webkit:X.Y.Z`, rồi SBOM và ký cosign.
+5. Workflow release (cần viết; npm đang tạm dừng, xem `WEB_PUBLISHED` ở mục 2): `changeset publish`, publish `create-webkit-app`, `helm package` + `helm push`,
    tạo GitHub release kèm phần CHANGELOG.
-6. Kiểm: `go list -m github.com/hieunyit/webkit@vX.Y.Z` (với GOPRIVATE), `npm view @hieunyit/webkit-core@X.Y.Z`,
+6. Kiểm: `go list -m github.com/hieunyit/webkit@vX.Y.Z`, `npm view @hieunyit/webkit-core@X.Y.Z`,
    `helm show chart oci://ghcr.io/hieunyit/charts/webkit --version X.Y.Z`, rồi sinh một dự án bằng
    `create-webkit-app` và build thử.
 

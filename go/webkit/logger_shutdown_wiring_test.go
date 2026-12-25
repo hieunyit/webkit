@@ -173,7 +173,7 @@ func TestEXT_OPS06_RotateKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DELETE FROM core.jobs WHERE name='ext.ops06_foreign'`) })
-	base, err := RotateKeys(ctx, pool, RotateKeysInput{TOTP: newRing, JobSeal: newJob, DryRun: true, Batch: 50})
+	base, err := rotateKeys(ctx, pool, rotateKeysInput{TOTP: newRing, JobSeal: newJob, DryRun: true, Batch: 50})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,8 +192,8 @@ func TestEXT_OPS06_RotateKeys(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	in := RotateKeysInput{TOTP: newRing, JobSeal: newJob, DryRun: true, Batch: 2}
-	rep, err := RotateKeys(ctx, pool, in)
+	in := rotateKeysInput{TOTP: newRing, JobSeal: newJob, DryRun: true, Batch: 2}
+	rep, err := rotateKeys(ctx, pool, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestEXT_OPS06_RotateKeys(t *testing.T) {
 		t.Fatal("dry-run wrote")
 	}
 	in.DryRun = false
-	rep, err = RotateKeys(ctx, pool, in)
+	rep, err = rotateKeys(ctx, pool, in)
 	if err != nil || rep.Rotated["totp:v1"] < 5 || rep.Rotated["job_seal:v1"] < 3 || !maps.Equal(rep.Failed, base.Failed) {
 		t.Fatalf("rotate report %+v (foreign failures before: %v) err=%v", rep, base.Failed, err)
 	}
@@ -225,7 +225,7 @@ func TestEXT_OPS06_RotateKeys(t *testing.T) {
 	if p, err := newJob.Open(sealPurposeEmail, sealed); err != nil || string(p) != `{"subject":"s"}` {
 		t.Fatalf("rotated payload: %v", err)
 	}
-	rep, _ = RotateKeys(ctx, pool, in)
+	rep, _ = rotateKeys(ctx, pool, in)
 	if rep.Rotated["totp:v1"] != 0 || rep.Rotated["job_seal:v1"] != 0 {
 		t.Fatalf("second run must be a no-op: %+v", rep)
 	}

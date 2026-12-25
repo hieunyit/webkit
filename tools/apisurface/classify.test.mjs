@@ -102,8 +102,18 @@ test('command line: compares the working tree with the merge base', (t) => {
   rmSync(join(repo, 'api/a.txt'));
   assert.equal(run().status, 1, 'a deleted snapshot removes every declaration');
   assert.equal(run(['api-break-approved']).status, 1);
+  // --approval (the oasdiff step of ci.yml) answers the same question for the same inputs.
+  const approval = (labels) =>
+    spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL('./classify.mjs', import.meta.url)), '--base', 'base', '--approval'],
+      { cwd: repo, encoding: 'utf8', env: { ...process.env, PR_LABELS: JSON.stringify(labels) } },
+    ).stdout;
+  assert.equal(approval(['api-break-approved']), 'approved=false\n');
   write('docs/DECISIONS.md', '# Decisions\n\n## removed Do\n');
   assert.equal(run(['api-break-approved']).status, 0);
+  assert.equal(approval(['api-break-approved']), 'approved=true\n');
+  assert.equal(approval([]), 'approved=false\n');
 });
 
 test('TypeScript: a new required member of an existing type is breaking, an optional one is not', () => {

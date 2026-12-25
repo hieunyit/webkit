@@ -2,13 +2,13 @@
 // pins them to version 1.0.0 whatever this checkout carries, changes one thing and runs the CLI.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { datedVersions } from './check-release-state.mjs';
+import { bumpingChangesets, datedVersions } from './check-release-state.mjs';
 
 const script = fileURLToPath(new URL('check-release-state.mjs', import.meta.url));
 const repo = fileURLToPath(new URL('../..', import.meta.url));
@@ -42,10 +42,11 @@ function fixture(t, { changelog = UNRELEASED, tags = [], edit = {} } = {}) {
   git('init', '-q');
   git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base', '--allow-empty');
   for (const tag of tags) git('tag', tag);
-  return (...args) => {
+  const run = (...args) => {
     const r = spawnSync(process.execPath, [script, '--root', root, ...args], { encoding: 'utf8' });
     return { status: r.status, output: r.stdout + r.stderr };
   };
+  return Object.assign(run, { root });
 }
 
 const expect = (result, status, pattern) => {
@@ -82,7 +83,7 @@ test('--pr: every version equals the Chart appVersion', (t) => {
 });
 
 test('--pr: the scaffold must refuse an untagged release', (t) => {
-  const edit = { 'tools/create-webkit-app/index.mjs': [['if (published) return', 'if (true) return']] };
+  const edit = { 'tools/create-webkit-app/index.mjs': [['if (published && webPublished) return', 'if (true) return']] };
   expect(fixture(t, { edit })('--pr'), 1, /without --webkit-ref or --webkit-path/);
 });
 
@@ -92,6 +93,24 @@ test('--tag: the tree is that release', (t) => {
   expect(fixture(t, { changelog: DATED })('--tag', 'v1.0.1'), 1, /does not match/);
   const edit = { 'deploy/helm/webkit/Chart.yaml': [['appVersion: "1.0.0"', 'appVersion: "1.0.1"']] };
   expect(fixture(t, { changelog: DATED, edit })('--tag', 'v1.0.0'), 1, /does not match/);
+});
+
+test('--tag: no changeset may still bump a version', (t) => {
+  const run = fixture(t, { changelog: DATED });
+  const dir = join(run.root, 'web/.changeset');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'README.md'), '# Changesets\n');
+  writeFileSync(join(dir, 'notes.md'), '---\n---\n\nText for the release.\n');
+  expect(run('--tag', 'v1.0.0'), 0);
+  writeFileSync(join(dir, 'settings.md'), "---\n'@hieunyit/webkit-core': major\n---\n\nBreaking.\n");
+  expect(run('--tag', 'v1.0.0'), 1, /web\/\.changeset\/settings\.md still bumps a version/);
+});
+
+// The real tree, until 1.0.0 is tagged: "changeset version" must not move the packages away from the target version.
+test('before the first tag no changeset bumps a version', () => {
+  const tags = execFileSync('git', ['-C', repo, 'tag', '--list', 'v*'], { encoding: 'utf8' });
+  if (tags.trim()) return;
+  assert.deepEqual(bumpingChangesets(repo), []);
 });
 
 test('exactly one mode', (t) => {

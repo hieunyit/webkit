@@ -782,3 +782,15 @@ Chi tiết: plugin-contract.md mục R.
 ## 2026-12-25 (COR-14, owner): xoá `Config.HTTP.MaxBodyBytes` và `Config.Seed.Roles`
 - **Quyết định owner:** xoá hai field (thay đổi không additive của `platform/config`, nhãn `api-break-approved`) trước tag `v1.0.0`, để bản 1.x không phải giữ chúng.
 - Key `http.max_body_bytes`, `seed.roles` không có tác dụng và vẫn nằm trong danh sách key chết: còn đặt thì vẫn bị báo (lỗi khởi động dưới `config.strict` mặc định). Trong repo không còn chỗ đọc hai field này.
+
+## 2026-12-25 (ARC4-01, owner): gỡ RotateKeys*, NewCodec và các kiểu đi kèm khỏi API public
+- **Quyết định owner (api-break-approved):** xoá `webkit.RotateKeys`, `webkit.RotateKeysInput`, `webkit.RotateReport`, `pagination.NewCodec`, `pagination.Codec` và `pagination.Cursor` trước tag `v1.0.0`.
+- **Lý do:** chữ ký đòi `*auth.Keyring` và `*keys.Keyring` trong `go/internal`. Downstream không tạo được các giá trị này, còn bản 1.x sẽ phải giữ ba khai báo và đóng băng chữ ký hai kiểu nội bộ.
+- **Thay thế:** xoay khoá qua lệnh `rotate-keys` của app (hàm trở thành không export trong `go/webkit`). Page token dùng `Deps.Pages` hoặc `pagination.NewKeysetCodec`, cả hai chỉ nhận kiểu public; không thêm API mới.
+- **Kiểu đi kèm:** `RotateReport`, `Codec` và `Cursor` không dùng kiểu nội bộ, nhưng sau khi gỡ các hàm trên thì không còn đường public nào trả về báo cáo hay tạo codec dùng được (zero value của `Codec` panic). Giữ lại là phải mang chúng suốt 1.x.
+- **Kiểm:** `go/internal/apisurface/internaltypes_test.go` từ chối kiểu `internal` mới trong chữ ký public.
+
+## 2026-12-25 (API4-01, API4-04): gate oasdiff chặn thật, phản hồi được mở rộng
+- **Quyết định:** job `api-breaking` chạy oasdiff với `fail-on: ERR`, không tải spec lên oasdiff.com (`review: false`), và bỏ qua lỗi theo cùng điều kiện với gate chữ ký (nhãn `api-break-approved` + mục mới ở file này).
+- **Phản hồi:** thêm trường hoặc giá trị enum chỉ là cảnh báo (`docs/spec.md` đã yêu cầu client chịu được cả hai). Xoá trường phản hồi tuỳ chọn, trường request hay tham số là lỗi (`api/oasdiff-severity.txt`).
+- **Chưa làm:** spec của plugin tham chiếu (`plugins/inventory`) chưa qua oasdiff.

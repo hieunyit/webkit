@@ -88,7 +88,11 @@ webkit dùng [SemVer 2.0](https://semver.org/). **Trạng thái hiện tại: ch
 - Đổi chữ ký hoặc xoá định danh export trong các gói Go public thuộc tầng Stable và Test-support (bảng ở `docs/guides/public-api.md`); symbol và gói Experimental ở cùng tài liệu được loại trừ (`docs/adr/ADR-api-stability-tiers.md`).
 - Thêm method vào interface Go mà downstream cài đặt (`impl:user`). Thêm method vào interface chỉ khung cài đặt
   (`impl:framework`) là thay đổi MINOR; danh sách và quy tắc ở `docs/adr/ADR-interface-evolution.md`.
-- Đổi hoặc xoá endpoint, trường, mã lỗi trong `api/core.openapi.yaml` (CI chạy oasdiff `breaking` trên PR).
+- Đổi hoặc xoá endpoint, trường, mã lỗi trong `api/core.openapi.yaml`. CI chạy oasdiff `breaking` trên PR và đỏ khi có
+  thay đổi phá vỡ; chỉ bỏ qua khi PR có nhãn `api-break-approved` và mục mới trong `docs/DECISIONS.md`.
+- **Không** phá vỡ: thêm trường vào phản hồi hoặc thêm giá trị enum. Client của REST API phải bỏ qua trường lạ và chịu được
+  giá trị enum lạ (`docs/spec.md`); client sinh kiểu enum đóng hay từ chối trường lạ phải tự nới. CI chỉ cảnh báo các thay
+  đổi này (`api/oasdiff-severity.txt`).
 - Đổi hoặc xoá export của `@hieunyit/webkit-*`, đổi props bắt buộc của component, bỏ hỗ trợ một major React.
 - Migration không chỉ mở rộng (xoá/đổi cột, bảng trong schema `core`). Bản MINOR chỉ có migration mở rộng để
   rollback image an toàn (`docs/runbook.md` mục 2).

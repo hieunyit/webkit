@@ -130,16 +130,29 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The same approval as the signature gates below: label api-break-approved AND a new docs/DECISIONS.md section.
+      - name: Is an API break approved?
+        id: approval
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: node tools/apisurface/classify.mjs --base "origin/$BASE_REF" --approval >> "$GITHUB_OUTPUT"
+
+      # An approved break is still reported, it only stops failing the job. review: false keeps the specs on the runner.
       - name: Check breaking changes against base branch
         uses: oasdiff/oasdiff-action/breaking@4fc02a4f34e165ff69cb89d6f3e3794f6afeeb7a # main
+        continue-on-error: ${{ steps.approval.outputs.approved == 'true' }}
         with:
           base: origin/${{ github.base_ref }}:api/core.openapi.yaml
           revision: api/core.openapi.yaml
-          fail-on-diff: true
+          config: api/oasdiff.yaml
+          fail-on: ERR
+          review: false
 
       # ARC-03: Go signature gate over go/internal/apisurface/testdata/api. Labels come from the event payload: after
       # adding api-break-approved, push again (re-running the job keeps the old labels).
       - name: Check Go public API signatures against base branch
+        if: "!cancelled()"
         env:
           BASE_REF: ${{ github.base_ref }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
@@ -151,6 +164,7 @@ jobs:
       # ARC-04: the same classifier and approval label over the TypeScript surface of the four npm packages. test-web
       # fails when web/api-surface does not match the built declarations.
       - name: Check TypeScript public API against base branch
+        if: "!cancelled()"
         env:
           BASE_REF: ${{ github.base_ref }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
@@ -715,8 +729,7 @@ jobs:
         with:
           context: .
           file: deploy/Dockerfile
-          load: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-          push: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          load: true # never pushes: the image is scanned first and pushed by "Push the scanned image"
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
@@ -745,12 +758,27 @@ jobs:
           name: sbom-spdx
           path: sbom.spdx.json
 
+      # Only an image that passed Trivy reaches the registry (and the version tag the Helm chart defaults to). The
+      # digest of the push is what gets signed; an empty one fails here instead of in cosign.
+      - name: Push the scanned image
+        id: push
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          while read -r tag; do docker push "$tag"; done <<<"$TAGS"
+          tag=$(head -n 1 <<<"$TAGS")
+          ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$tag" | grep -F "${tag%:*}@sha256:" | head -n 1)
+          test -n "$ref"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
       - name: Sign image & attest SBOM with Cosign (SEC-24)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
       - if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          IMAGE_DIGEST: ${{ steps.push.outputs.ref }}
         run: |
-          IMAGE_DIGEST="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}"
           cosign sign --yes "${IMAGE_DIGEST}"
           cosign attest --yes --predicate sbom.spdx.json --type spdxjson "${IMAGE_DIGEST}"
 
