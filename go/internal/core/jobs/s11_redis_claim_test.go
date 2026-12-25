@@ -27,10 +27,15 @@ func (s11Gate) WrapBatch(_ string, fn plugingate.BatchFunc) plugingate.BatchFunc
 
 func s11Service(t *testing.T, name string, handle func(context.Context, module.Job) error) *jobs.Service {
 	t.Helper()
+	return s11ServiceWith(t, name, 0, handle)
+}
+
+func s11ServiceWith(t *testing.T, name string, lease time.Duration, handle func(context.Context, module.Job) error) *jobs.Service {
+	t.Helper()
 	pool := testPool(t)
 	jm := jobs.New()
 	app := webkit.New(&config.Config{}).UseCore(jm).Use(demoMod{
-		jobs: []module.JobHandler{{Name: name, Handle: handle}},
+		jobs: []module.JobHandler{{Name: name, Handle: handle, Lease: lease}},
 	}).SetDeps(func(d *module.Deps) { d.DB, d.Tx = pool, db.Tx{Pool: pool} })
 	if err := app.Build(context.Background()); err != nil {
 		t.Fatal(err)
