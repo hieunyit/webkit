@@ -149,7 +149,11 @@ value it did not open (a wrapper, the plugin's own pool transaction): there it w
 before. A plugin role can neither write nor read the table. The host deletes a ticket right after a transaction that
 consumed it did not commit, and when the request ends without using it. On the credential scope, the router guard of
 a machine route relies on the exact binding the authentication just matched and does not repeat the lookup;
-`machine_require` remains the final gate.
+`machine_require` remains the final gate. On that scope the binding is therefore checked once, by the authentication
+statement: a revocation committed after it and before the guard is not seen by the guard, so a machine route that
+never calls `RequireInTx` (a read) answers from that authentication. Writes still go through `machine_require` in the
+plugin transaction. The ticket id is always sent as a bound parameter (`QueryExecModeExec`), whatever
+`db.query_exec_mode` the plugin pools use.
 
 After twelve hours, renew the 24-hour credential using a fresh local key and the same request shape at
 `POST /api/v1/auth/machine-renewals`, presenting the current client certificate and bearer. A committed exchange

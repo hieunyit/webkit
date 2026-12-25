@@ -90,12 +90,13 @@ func newGate(t *testing.T) *gateEnv {
 type gateOpts struct {
 	pluginTracer, hostTracer pgx.QueryTracer
 	limits                   string
+	execMode                 pgx.QueryExecMode // plugin pools (db.query_exec_mode); 0: the default
 }
 
 func newGateWith(t *testing.T, o gateOpts) *gateEnv {
 	t.Helper()
 	pluginTracer, hostTracer := o.pluginTracer, o.hostTracer
-	g := &gateEnv{env: setupWith(t, pluginTracer), mgr: plugins.New(plugins.Config{DevAutoApprove: true}, nil), role: uuid.New()}
+	g := &gateEnv{env: setupMode(t, pluginTracer, o.execMode), mgr: plugins.New(plugins.Config{DevAutoApprove: true}, nil), role: uuid.New()}
 	ctx := t.Context()
 	if _, err := g.mgr.Register(gatePlugin{limits: o.limits}); err != nil {
 		t.Fatal(err)

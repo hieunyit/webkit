@@ -3,6 +3,7 @@ package pluginiso_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -292,4 +293,98 @@ func (f guardFunc) Check(ctx context.Context, perm string, scope *module.ScopeRe
 }
 func (guardFunc) ScopeFilter(context.Context, string, string) (module.ScopeSet, error) {
 	return module.ScopeSet{}, nil
+}
+
+// S11-MFOLD: the ticket id stays a bound parameter whatever db.query_exec_mode the plugin pools use. Under the simple
+// protocol pgx would otherwise write it into the statement text, which every session of the plugin role reads in
+// pg_stat_activity.query.
+func TestMachineTicketNotInStatementTextUnderSimpleProtocol(t *testing.T) {
+	m := newMachineHarnessWith(t, newGateWith(t, gateOpts{execMode: pgx.QueryExecModeSimpleProtocol}))
+	cred := m.exchange(t, false)
+	ticket := m.captureTicket(t)
+	var seen []string
+	m.held = func() { // the plugin transaction is open, machine_require was its last statement
+		rows, err := m.g.b.Pool(pid).Query(context.Background(),
+			`SELECT query FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND query LIKE '%machine_require%'`)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		seen, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	if code := m.status(t, runRoute, cred.token, &cred.cert, nil); code != 200 {
+		t.Fatalf("request: %d", code)
+	}
+	if *ticket == uuid.Nil || len(seen) == 0 {
+		t.Fatalf("ticket %v, statements seen %q: the check saw nothing", *ticket, seen)
+	}
+	for _, q := range seen {
+		if strings.Contains(q, ticket.String()) {
+			t.Fatalf("the ticket id is in the statement text other plugin sessions read: %q", q)
+		}
+	}
+}
+
+// S11-MFOLD: the guard skips the binding lookup only on exactly the credential scope (module, kind and id) for the
+// token owner. Another kind, another module, an ancestor, a descendant or another actor is refused or gets the full
+// check (a statement on the host pool).
+func TestMachineRouteGuardShortCircuitOnlyOnExactScope(t *testing.T) {
+	b := newBudget(t)
+	cred := b.m.exchange(t, false)
+	g := b.m.g.intent.Human.Scope // the credential scope
+	ancestor, descendant := uuid.New(), uuid.New()
+	b.parent[g.ID] = ancestor
+	b.parent[descendant] = g.ID
+	hostStmts := func() int { b.host.mu.Lock(); defer b.host.mu.Unlock(); return b.host.stmts }
+	type result struct {
+		err    error
+		lookup bool // the full check ran a statement on the host pool
+	}
+	got := map[string]result{}
+	authz := b.m.guard
+	b.m.guard = guardFunc(func(ctx context.Context, perm string, scope *module.ScopeRef) error {
+		owner, _ := module.ActorFrom(ctx)
+		other := owner
+		other.ID = uuid.New()
+		for name, c := range map[string]struct {
+			ctx   context.Context
+			scope module.ScopeRef
+		}{
+			"exact":      {ctx, *scope},
+			"kind":       {ctx, module.ScopeRef{Module: scope.Module, Kind: "other", ID: scope.ID}},
+			"module":     {ctx, module.ScopeRef{Module: "othermod", Kind: scope.Kind, ID: scope.ID}},
+			"ancestor":   {ctx, module.ScopeRef{Module: scope.Module, Kind: scope.Kind, ID: ancestor}},
+			"descendant": {ctx, module.ScopeRef{Module: scope.Module, Kind: scope.Kind, ID: descendant}},
+			"actor":      {module.WithActor(ctx, other), *scope},
+		} {
+			before := hostStmts()
+			err := authz.Check(c.ctx, perm, &c.scope)
+			got[name] = result{err: err, lookup: hostStmts() > before}
+		}
+		return authz.Check(ctx, perm, scope)
+	})
+	b.host.on.Store(true) // count the host statements of the checks
+	if code := b.m.status(t, runRoute, cred.token, &cred.cert, nil); code != 200 {
+		t.Fatalf("request: %d", code)
+	}
+	if r := got["exact"]; r.err != nil || r.lookup {
+		t.Fatalf("credential scope: %+v, want allowed without a lookup", r)
+	}
+	// Anything else is refused, or gets the full check (whose answer is the usual RBAC one: a binding found by scope
+	// id, inherited from an ancestor).
+	for _, name := range []string{"kind", "module", "ancestor", "descendant", "actor"} {
+		var pe *module.PermissionError
+		if r := got[name]; !errors.As(r.err, &pe) && !r.lookup {
+			t.Errorf("%s: %+v, want a permission error or the full check", name, r)
+		}
+	}
+	for _, name := range []string{"module", "ancestor", "actor"} {
+		var pe *module.PermissionError
+		if r := got[name]; !errors.As(r.err, &pe) {
+			t.Errorf("%s: %+v, want a permission error", name, r)
+		}
+	}
 }

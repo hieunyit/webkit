@@ -203,7 +203,7 @@ func (a machineAdapter) consume(ctx context.Context, tx pgx.Tx, action string, m
 		return err
 	}
 	var runner uuid.UUID
-	if err := tx.QueryRow(ctx, `SELECT core_api.machine_require($1)`, proof).Scan(&runner); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT core_api.machine_require($1)`, pgx.QueryExecModeExec, proof).Scan(&runner); err != nil {
 		// A refused proof may stay unconsumed: remove it now rather than at expiry (SKIP LOCKED, never wait on tx).
 		a.s.dropMachineProof(ctx, proof)
 		if human == nil { // an enrollment maps the error through its human grant (audit, WK401)
@@ -232,7 +232,9 @@ func (a machineAdapter) consumeTicket(ctx context.Context, tx pgx.Tx, m machineR
 		return false, nil
 	}
 	var runner uuid.UUID
-	if err := tx.QueryRow(ctx, `SELECT core_api.machine_require($1)`, t.id).Scan(&runner); err != nil {
+	// Always a bound parameter, whatever db.query_exec_mode the plugin pool uses: under the simple protocol pgx would
+	// write the id into the statement text, which other sessions of the plugin role can read in pg_stat_activity.
+	if err := tx.QueryRow(ctx, machineRequireTicketSQL, pgx.QueryExecModeExec, t.id).Scan(&runner); err != nil {
 		return true, machineGateError(err)
 	}
 	if runner != m.RunnerID {
@@ -240,6 +242,9 @@ func (a machineAdapter) consumeTicket(ctx context.Context, tx pgx.Tx, m machineR
 	}
 	return true, nil
 }
+
+// machineRequireTicketSQL consumes a request ticket in the plugin transaction (consumeTicket).
+const machineRequireTicketSQL = `SELECT core_api.machine_require($1)`
 
 // machineGateError maps a machine_require error: the isolation refusal (202612291000) to ErrMachineTxIsolation, the
 // rest as gateError.

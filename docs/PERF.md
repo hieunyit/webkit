@@ -839,6 +839,9 @@ Load test CronHub đo 7,4 commit mỗi request; phần còn lại là đọc c�
    `rbac.Service.Check` trả cho phép ngay khi quyền thuộc token, scope bằng đúng scope đó và actor là chủ token. Câu xác
    thực của chính request vừa khớp đúng binding `(module, kind, id)` có quyền `<plugin>:runner`, hẹp hơn tra cứu theo tổ
    tiên mà guard làm (bảng Go/SQL trong `docs/architecture/human-transaction-authorization.md`). Scope khác vẫn tra như cũ.
+   Hệ quả: trên scope đó, request máy chỉ được kiểm binding một lần, ở câu xác thực. Thu hồi commit sau câu xác thực mà
+   trước guard thì guard không thấy; route máy không gọi `RequireInTx` (chỉ đọc) trả lời theo kết quả xác thực đó.
+   `machine_require` trong transaction plugin vẫn là cổng cuối cho mọi thao tác ghi.
 4. **Drain audit của request máy chạy trên vòng drain, có backpressure.** `DrainingTx` của request máy
    (`actorctx.MachineRequest`) đánh thức vòng drain (`Manager.RunAuditLoop`, kênh đệm 1) thay vì drain ngay trên đường
    request; request khác giữ read-your-writes. Khi không có vòng drain (harness không chạy `Run`) vẫn drain ngay như cũ.
@@ -944,7 +947,10 @@ Thông lượng ở đây bị giới hạn bởi pool plugin 4 kết nối và 
 
 ### Rủi ro còn lại
 
-- Vé là bearer cho role plugin trong tối đa 15 s nếu id lộ (xem trên); id không bao giờ ra khỏi host trừ dạng tham số bind.
+- Vé là bearer cho role plugin trong tối đa 15 s nếu id lộ (xem trên); id không bao giờ ra khỏi host trừ dạng tham số bind
+  (câu `machine_require` luôn dùng `QueryExecModeExec`, kể cả khi `db.query_exec_mode` là `simple_protocol`).
+- Rollback một savepoint bao quanh `RequireInTx` có thể nhả khoá credential sớm, trên cả hai đường (vé và proof gắn
+  transaction id); theo dõi riêng.
 - Vé ghi cho mọi request máy đã xác thực, kể cả request không tới `RequireInTx`; middleware xoá vé đó lúc request kết thúc
   (một câu, chỉ ở đường lỗi), phần còn sót (process chết) hết hạn sau 15 s và job dọn mỗi 15 phút.
 - Drain của request máy không còn read-your-writes: dòng audit của runner vào `core.audit_events` sau commit, khi vòng

@@ -74,7 +74,10 @@ func (n poolCount) xacts() int      { return n.auto + n.commits }
 func (n poolCount) roundTrips() int { return n.stmts + n.begins + n.commits + n.rbks }
 
 // groupScope is a plugin scope provider reading the plugin's own pool once per Get, like CronHub's group provider.
-type groupScope struct{ pool *pgxpool.Pool }
+type groupScope struct {
+	pool   *pgxpool.Pool
+	parent map[uuid.UUID]uuid.UUID // set before the requests of a test
+}
 
 func (groupScope) Kind() string       { return "group" }
 func (groupScope) Label() module.I18n { return module.I18n{"en": "Group"} }
@@ -83,7 +86,11 @@ func (s groupScope) Get(ctx context.Context, id uuid.UUID) (*module.ScopeInfo, e
 	if err := s.pool.QueryRow(ctx, `SELECT $1::uuid`, id).Scan(&got); err != nil {
 		return nil, err
 	}
-	return &module.ScopeInfo{ID: got}, nil
+	info := &module.ScopeInfo{ID: got}
+	if p, ok := s.parent[got]; ok {
+		info.ParentID = &p
+	}
+	return info, nil
 }
 func (groupScope) List(context.Context, string, int) ([]module.ScopeInfo, error) { return nil, nil }
 func (groupScope) Condition(string, []uuid.UUID, int) (string, []any)            { return "false", nil }
@@ -91,6 +98,7 @@ func (groupScope) Condition(string, []uuid.UUID, int) (string, []any)           
 type budget struct {
 	host, plugin, core *poolCounter
 	m                  *machineHarness
+	parent             map[uuid.UUID]uuid.UUID // group scope parents (groupScope)
 }
 
 // newBudget is the machine harness with the router's guard (rbac.Service.Check with the plugin's scope provider on
@@ -115,7 +123,8 @@ func newBudgetWith(t *testing.T, limits string) *budget {
 	g.audit.DB = core // the drain runs on the core pool
 	b.m = newMachineHarnessWith(t, g)
 	authz := rbac.NewService(g.svc.DB, nil, nil)
-	authz.RegisterScope(pid, groupScope{pool: g.b.Pool(pid)})
+	b.parent = map[uuid.UUID]uuid.UUID{}
+	authz.RegisterScope(pid, groupScope{pool: g.b.Pool(pid), parent: b.parent})
 	b.m.guard = authz
 	g.mgr.SetAuditDrain(g.audit.DrainPlugin)
 	g.mgr.SetAuditPending(g.audit.PluginPending)
