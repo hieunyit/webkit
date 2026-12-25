@@ -163,6 +163,22 @@ tests:
         exp_alerts:
           - exp_labels: {plugin: inventory, severity: warning}
             exp_annotations: {summary: "Plugin inventory đang tắt và tồn đọng event/job trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+  # Plugin audit queue above the threshold for 10m (max over pods: they all measure the same table)
+  - interval: 1m
+    input_series:
+      - series: 'webkit_audit_plugin_pending{pod="a"}'
+        values: '100x5 2500x30'
+      - series: 'webkit_audit_plugin_pending{pod="b"}'
+        values: '100x5 2400x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: WebkitAuditPluginPending
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: WebkitAuditPluginPending
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "Hàng đợi audit của plugin còn 2500 dòng chưa nối chuỗi trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
   # P7: watchdog terminations and forged plugin audit entries fire at once
   - interval: 1m
     input_series:

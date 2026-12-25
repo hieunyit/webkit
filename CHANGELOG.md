@@ -11,6 +11,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Added
 
+- Alert `WebkitAuditPluginPending` (warning): plugin audit entries queued and not chained for 10 minutes above `metrics.prometheusRule.thresholds.auditPluginPending` (default 2000; a plugin's audited writes are refused at 10000). The gauge `webkit_audit_plugin_pending` is now updated by the plugin audit drain loop at least every 15 seconds; before, nothing in the server set it. Runbook: "Plugin bị ngắt hoặc lỗi".
 - Jobs: the claim lease of a run is configurable. `JobHandler.Lease` sets it per job kind, and `jobs.lease_duration` sets the default (5m, unchanged). The lease is renewed every third of it while the handler runs, so a short lease (e.g. 20s) lets another worker take over a job whose replica stopped within seconds instead of minutes. Values under 5s are raised to 5s.
 - Config `jobs.redis_redispatch_after` (default `1m`) and `jobs.redis_dispatch_claim_timeout` (default `5s`) for the Redis job transport: how long a published job may stay queued before it is published again, and how soon another pod takes over a publish that was claimed but never completed.
 - Guide `docs/guides/dev-loop.md`: the daily development loop (dependencies, server, web, code generation, tests, gates, new plugin).

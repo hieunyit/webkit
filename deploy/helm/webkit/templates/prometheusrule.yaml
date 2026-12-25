@@ -183,6 +183,17 @@ spec:
           annotations:
             summary: "Audit của plugin {{ "{{ $labels.plugin }}" }} bị cách ly ({{ "{{ $labels.reason }}" }}) trên {{ include "webkit.fullname" . }}"
             runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
+        # Plugin audit entries queued in core.audit_plugin_pending and not chained yet (all plugins; each pod measures the
+        # same table, hence max). At core.plugin_grants.audit_max_pending (10000 per plugin by default) the plugin's
+        # audited writes are refused, so warn well before.
+        - alert: WebkitAuditPluginPending
+          expr: max(webkit_audit_plugin_pending) > {{ .Values.metrics.prometheusRule.thresholds.auditPluginPending | default 2000 }}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Hàng đợi audit của plugin còn {{ "{{ $value }}" }} dòng chưa nối chuỗi trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
         # P7 (review C2/Low): a queued plugin audit entry did not carry a valid entry MAC (raw SQL on core_api.audit_append).
         - alert: WebkitAuditPluginForged
           expr: sum by (plugin) (increase(webkit_audit_plugin_forged_total[15m])) > 0

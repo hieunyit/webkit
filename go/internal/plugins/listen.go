@@ -122,14 +122,16 @@ func (m *Manager) drainBehind(ctx context.Context) {
 const machineDrainLag = 200
 
 // SetAuditPending wires the count of queued plugin audit entries (audit.Service.PluginPending): the drain loop sets
-// its estimate of how far behind it is (machineDrainLag) from it after a pass that did not bring the estimate to 0.
+// its estimate of how far behind it is (machineDrainLag) from it after a pass that did not bring the estimate to 0,
+// and at least every auditMeasureEvery, and publishes it as webkit_audit_plugin_pending.
 func (m *Manager) SetAuditPending(pending func(context.Context) (int, error)) {
 	m.auditMu.Lock()
 	m.auditPending = pending
 	m.auditMu.Unlock()
 }
 
-// measureAuditBehind sets the drain loop's backlog estimate from the queue (no-op without SetAuditPending).
+// measureAuditBehind sets the drain loop's backlog estimate from the queue and publishes the count as
+// webkit_audit_plugin_pending (no-op without SetAuditPending).
 func (m *Manager) measureAuditBehind(ctx context.Context) {
 	m.auditMu.RLock()
 	p := m.auditPending
@@ -141,8 +143,14 @@ func (m *Manager) measureAuditBehind(ctx context.Context) {
 	defer cancel()
 	if n, err := p(pctx); err == nil {
 		m.auditBehind.Store(int64(n))
+		metrics.AuditPluginPending.Set(float64(n))
 	}
 }
+
+// auditMeasureEvery bounds the time between two measures of the queue by the drain loop when its estimate is 0: the
+// gauge stays fresh for the WebkitAuditPluginPending alert, and an estimate that drifted (entries queued outside a
+// tracked machine transaction, other pods) is corrected. One count(*) per pod per interval.
+const auditMeasureEvery = 15 * time.Second
 
 // SetWatchdog configures the DB watchdog started by Run (P7).
 func (m *Manager) SetWatchdog(cfg WatchdogConfig) { m.watchdog = cfg }
@@ -154,10 +162,13 @@ func (m *Manager) RunAuditLoop(ctx context.Context) {
 	defer m.auditLoopOn.Store(false)
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
+	var measured time.Time
 	for {
 		n := m.drainShared(ctx)
-		if m.auditBehind.Load() > 0 { // what this pass chained did not cover the estimate: measure the queue
+		// What this pass chained did not cover the estimate, or the last measure is old: measure the queue.
+		if m.auditBehind.Load() > 0 || time.Since(measured) >= auditMeasureEvery {
 			m.measureAuditBehind(ctx)
+			measured = time.Now()
 		}
 		if n > 0 && m.auditBehind.Load() > 0 && ctx.Err() == nil {
 			continue // behind (a drain chains at most a batch share per plugin): go on at once
