@@ -32,9 +32,19 @@ Nội dung dưới đây do test chạy trong CI kiểm (tên test ghi cạnh t�
 
 **Rollback được hỗ trợ.** Chỉ rollback **image** (`helm rollback`, hoặc đặt lại `image.tag`), khi bản mới chỉ có migration mở rộng (`docs/COMPATIBILITY.md`, "Thế nào là thay đổi phá vỡ"). Schema ở lại bản mới. Job `migrate` của bản cũ (hook `pre-upgrade` của `helm rollback`) thấy database đã đi trước nó và không làm gì, không lỗi, không đổi dữ liệu, bản duyệt hay quyền (test nâng cấp, bước cuối).
 
-**Kiểm tra binary cũ trên schema mới.** Chạy `tools/contract/rolling-upgrade.sh` từ gốc repo với lịch sử Git đầy đủ, Go theo go.mod, Docker, Bash, jq, curl, OpenSSL và hai cổng trống 18081, 18082. Job CI `rolling-upgrade` dùng cùng lệnh. Vì chưa có tag phát hành, script cố định commit `3b6dd133d6ba1a5da1ff028e3e667b37096d525d` trên master, trước khi thêm `core.service_account_controllers`. Khi chọn mốc mới, cập nhật cả commit và phép kiểm tra thay đổi schema giữa hai bản.
+**Kiểm tra binary cũ trên schema mới.** Chạy `tools/contract/rolling-upgrade.sh` từ gốc repo với lịch sử Git đầy đủ, Go theo go.mod, Docker, Bash, jq, curl, OpenSSL và hai cổng trống 18081, 18082. Job CI `rolling-upgrade` dùng cùng lệnh.
 
-Script tạo PostgreSQL 16 và Redis 7.2 tạm, tách role migrate và app theo `deploy/db-roles.sql`. Server cũ ghi nhóm trước khi nâng cấp và tiếp tục chạy khi binary mới migrate. Script kiểm bảng trên xuất hiện, server mới đọc được nhóm cũ và hai server đọc được nhóm do nhau tạo qua HTTP. Sau khi dừng cả hai, script chỉ khởi động lại server cũ, đọc nhóm của bản mới rồi tạo và đọc nhóm khác trên schema đã nâng cấp. Kết quả chỉ áp dụng cho cặp bản này và luồng tạo/đọc nhóm bằng token quản trị. Chưa kiểm lưu lượng trong lúc DDL, các API khác, worker hay dữ liệu riêng của plugin.
+Mốc so sánh là tag phát hành mới nhất. Cho tới khi có tag `v1.0.0`, script cố định merge commit `b65bf43` trên master (trước các migration `202612290930`–`202612291000`); ngay sau khi gắn tag, đổi `baseline` sang tag đó. `ROLLING_BASELINE` ghi đè tạm thời. Khi đổi mốc, đổi cả phép kiểm tra thay đổi schema (`ticket_column`) và bảo đảm `tools/contract/testdata/rolling-server` (lõi, inventory và một plugin fixture có một route máy, một job) biên dịch được trên mốc: script chép thư mục này vào cây mã cũ.
+
+Script tạo PostgreSQL 16 và Redis 7.2 tạm, tách role migrate và app theo `deploy/db-roles.sql`, chạy cả hai server với TLS trực tiếp và CA máy, rồi kiểm:
+
+- Nhóm: hai bản đọc được nhóm do nhau tạo.
+- Request máy (mTLS và token runner): bản cũ trước và sau khi migrate, bản mới, và bản cũ sau rollback.
+- Job: pod cũ bị kill giữa chừng thì pod mới nhận lại lease; lease đang sống không bị pod khác lấy; 40 job với hai pod chạy đúng một lần.
+- `Idempotency-Key` trên route trả secret (tạo token service account): key dùng lần đầu ở pod mới thì retry ở pod nào cũng không tạo token thứ hai. Key dùng lần đầu ở pod cũ (mốc không có `NoReplayStore`) thì retry có thể chạy lại và tạo token mới, nhưng không trả lại token đầu.
+- Rollback image: chỉ chạy lại server cũ trên schema mới.
+
+Kết quả chỉ áp dụng cho cặp bản này và các luồng trên. Chưa kiểm lưu lượng trong lúc DDL, các API khác hay dữ liệu riêng của plugin.
 
 **Lint expand-only.** `go test ./go/internal/migrations` từ chối phần Up của migration `core` mới nếu có: xoá bảng, schema, cột hoặc ràng buộc; đổi tên; đổi kiểu cột; `SET NOT NULL` không backfill; `ADD COLUMN NOT NULL` không `DEFAULT`; `TRUNCATE`; `DELETE` không `WHERE`; `DROP` hàm hoặc view của `core_api`. Các file trong `expand_baseline.txt` được miễn và danh sách này không thêm được. Ngoại lệ có chủ đích: dòng đầu file là `-- expand-exception: <lý do>`, cần chủ repo duyệt (CODEOWNERS), và bản có migration đó không rollback bằng image. Lint không thấy ràng buộc hay unique index mới mà binary cũ có thể vi phạm: tự kiểm phần đó.
 

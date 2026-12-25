@@ -555,6 +555,13 @@ jobs:
           test -f e2e/playwright.config.ts
           npx playwright install --with-deps chromium
           npx playwright test -c e2e/playwright.config.ts
+      - name: Keep Playwright traces and screenshots of failed tests
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: playwright-mock-results
+          path: web/test-results/
+          retention-days: 7
 
   # R2: real end-to-end (browser -> same-origin server -> Go binary -> Postgres), no mocks. See web/e2e/real/run.sh.
   e2e-real:

@@ -115,6 +115,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Changed
 
+- Tests and CI: the rolling-upgrade check compares with a recent baseline and also covers a machine credential request, job lease takeover and an idempotent retry of a secret-returning route across old and new pods; the mock e2e suite keeps a trace and a screenshot on failure.
 - CI: on a release tag the image is pushed to `ghcr.io` only after the Trivy scan passed (it was pushed first).
 - Web packages: Radix UI primitives (dialog, dropdown-menu, tabs, toast, tooltip) are on their latest minor releases, and the plugin client has a read-only accessor for the configured API base URL.
 - Go test files are now named by the behavior they cover instead of audit or wave codes. Test functions and contents are unchanged; use `git log --follow` for a file's history.

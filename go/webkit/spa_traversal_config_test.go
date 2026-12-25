@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hieunyit/webkit/go/internal/core/jobs"
 	"github.com/hieunyit/webkit/go/internal/platform/middleware"
@@ -49,6 +50,21 @@ func TestEXT2_R2_5_JobsConcurrencyRootKey(t *testing.T) {
 	}
 	if got := jm.Service().Concurrency; got != 7 {
 		t.Fatalf("Concurrency=%d want 7", got)
+	}
+}
+
+// jobs.lease_duration (root key) reaches the jobs service, which uses it for handlers without their own Lease.
+func TestJobsLeaseDurationRootKey(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "webkit.yaml")
+	_ = os.WriteFile(p, []byte("jobs:\n  lease_duration: 90s\n"), 0o600)
+	cfg := mustLoad(t, p)
+	jm := jobs.New()
+	app := New(cfg).UseCore(jm)
+	if err := app.Build(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := jm.Service().LeaseDuration; got != 90*time.Second {
+		t.Fatalf("LeaseDuration=%v want 90s", got)
 	}
 }
 
