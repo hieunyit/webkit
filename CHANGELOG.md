@@ -2,12 +2,14 @@
 
 Mọi thay đổi đáng chú ý của webkit được ghi ở đây. Định dạng theo [Keep a Changelog](https://keepachangelog.com/),
 version theo [SemVer](https://semver.org/) (chính sách: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
-Go module `github.com/hieunyit/webkit` và các gói npm `@hieunyit/webkit-*` cùng version trong 1.x. **Trạng thái: chưa phát
-hành bản nào** (chưa có git tag); 1.0.0 là version mục tiêu. Từ sau 1.0.0, changelog của gói npm sinh bằng changesets
+Go module `github.com/hieunyit/webkit` và các gói npm `@hieunyit/webkit-*` cùng version trong 1.x. Bản phát hành đầu tiên là 1.0.0
+(tag `v1.0.0`): Go module và image; gói npm và Helm chart chưa publish. Từ sau 1.0.0, changelog của gói npm sinh bằng changesets
 (`web/.changeset`); file này tổng hợp cho cả repo.
 Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/upgrading.md](docs/guides/upgrading.md).
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-12-26
 
 ### Added
 
@@ -399,7 +401,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 - Đổi public API Go / npm: `Deps.HTTP` là `module.HTTPClient` (dùng `StdClient()`), `batchTarget` thành `batchItems`, thao tác lô gửi `items: [{id, version}]`, npm scope `@hieunyit`, package inventory chuyển sang `plugins/inventory`.
 - `202612290701` replaces the body of `core_api.human_require` only (same signature and grants); it is safe for a rolling deploy and its Down is a no-op.
 
-### Nền tảng ban đầu (dự kiến 1.0.0, chưa phát hành)
+### Nền tảng ban đầu
 
 Chưa có tag `v1.0.0` và chưa publish (Go module private, npm GitHub Packages và Helm OCI đang tạm dừng). 1.0.0 là version mục tiêu;
 các commit dưới đây mới ở local. Khi gắn tag, mục này chuyển thành `## [1.0.0] - <ngày>` (xem [docs/RELEASING.md](docs/RELEASING.md)).
@@ -462,4 +464,4 @@ bea38c9 Wave I+K: external review fixes, real e2e, ops hardening
 94ba38f webkit 1.0: modular monolith framework (Go + React)
 ```
 
-<!-- Link so sánh [Unreleased]/[1.0.0] sẽ thêm khi gắn tag đầu tiên (hiện chưa có tag). -->
+<!-- Link so sánh [Unreleased]/[1.0.0] thêm sau khi tag v1.0.0 có trên origin (gate release-check đòi tag cho link release). -->

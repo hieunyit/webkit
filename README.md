@@ -4,7 +4,7 @@ webkit là khung (framework) dựng ứng dụng web quản trị nội bộ the
 (`github.com/hieunyit/webkit`) chứa sẵn lõi (đăng nhập, IAM, RBAC, audit, jobs, import/export, privacy...) và
 nạp các module nghiệp vụ của bạn, cộng một shell React (`@hieunyit/webkit-*`) dựng sẵn giao diện quản trị theo mockup
 chuẩn. Dự án mới viết module nghiệp vụ (schema Postgres riêng, route, quyền, trang UI) mà không phải sửa lõi.
-Trạng thái: **chưa phát hành** (pre-release, chưa có git tag). 1.0.0 là version mục tiêu ([CHANGELOG](CHANGELOG.md)).
+Bản phát hành: **1.0.0** (tag `v1.0.0`; Go module và image `ghcr.io/hieunyit/webkit`). Gói npm và Helm chart chưa publish ([CHANGELOG](CHANGELOG.md)).
 
 > Chưa có bản phát hành nào: Go module, npm GitHub Packages và Helm OCI **chưa publish** và đang tạm dừng. Chỉ dùng nội bộ,
 > qua checkout repo này (`--webkit-path` cho `create-webkit-app`). Quy trình tương lai: [docs/RELEASING.md](docs/RELEASING.md) (chưa kích hoạt).
