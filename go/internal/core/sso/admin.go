@@ -58,7 +58,7 @@ func (m *Module) listProviders(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, map[string]any{"id": p.ID, "name": p.Name, "issuer": p.Issuer, "client_id": p.ClientID, "status": status, "last_login_at": last})
 	}
-	pagination.WriteSlice(w, r, "sso", out)
+	pagination.WriteSlice(w, r, "sso", out, "providers")
 }
 
 func (m *Module) testProvider(w http.ResponseWriter, r *http.Request) {
@@ -158,7 +158,7 @@ func (m *Module) listMappings(w http.ResponseWriter, r *http.Request) {
 	for _, x := range rows {
 		out = append(out, map[string]any{"id": x.ID, "provider_id": x.ProviderID, "idp_group": x.IdpGroup, "group_id": x.GroupID, "version": x.Version})
 	}
-	pagination.WriteSlice(w, r, "sso", out)
+	pagination.WriteSlice(w, r, "sso", out, "mappings")
 }
 
 func (m *Module) hasSuperBinding(r *http.Request, group uuid.UUID) (bool, error) {
@@ -309,7 +309,7 @@ func (m *Module) userIdentities(w http.ResponseWriter, r *http.Request) {
 	for _, x := range rows {
 		out = append(out, map[string]any{"id": x.ID, "provider_id": x.ProviderID, "issuer": x.Issuer, "email": x.EmailAtLink, "linked_at": x.LinkedAt, "last_login_at": x.LastLoginAt, "version": x.Version})
 	}
-	pagination.WriteSlice(w, r, "sso", out)
+	pagination.WriteSlice(w, r, "sso", out, "identities", uid.String())
 }
 
 // checkUnlinkTarget lets only another active super admin (or the super admin itself) unlink a super admin, the same rule as
@@ -398,7 +398,7 @@ func (m *Module) listScimTokens(w http.ResponseWriter, r *http.Request) {
 	for _, x := range rows {
 		out = append(out, map[string]any{"id": x.ID, "name": x.Name, "expires_at": x.ExpiresAt, "last_used_at": x.LastUsedAt, "created_at": x.CreatedAt})
 	}
-	pagination.WriteSlice(w, r, "sso", out)
+	pagination.WriteSlice(w, r, "sso", out, "scim-tokens")
 }
 
 func (m *Module) createScimToken(w http.ResponseWriter, r *http.Request) {

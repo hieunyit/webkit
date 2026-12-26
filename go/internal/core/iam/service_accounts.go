@@ -471,7 +471,7 @@ func (s *Service) handleListServiceAccountTokens(w http.ResponseWriter, r *http.
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	pagination.WriteSlice(w, r, "iam", toks)
+	pagination.WriteSlice(w, r, "iam", toks, "service-account-tokens", sa.ID.String())
 }
 
 func (s *Service) serviceAccountEffectivePerms(ctx context.Context, saID uuid.UUID) ([]string, error) {

@@ -868,8 +868,11 @@ make dev-server                  # API ở :8080
 make dev-web                     # terminal khác; mở link mời tại http://localhost:5173
 \`\`\`
 
-Đổi \`api/*.openapi.yaml\` thì chạy \`make gen-api\`. Nếu đổi cổng 5432, 8080 hay 5173, sửa \`.env\` và
-\`web/vite.config.ts\` cho khớp.
+Đổi \`api/*.openapi.yaml\` thì chạy \`make gen-api\`. Khi đổi cổng:
+
+- 5432 (Postgres): sửa phần \`ports\` của \`db\` trong \`compose.yaml\` và \`WEBKIT_DB_URL\` trong \`.env\`.
+- 8080 (API): đặt \`WEBKIT_HTTP_ADDR\` trong \`.env\` và chạy \`WEBKIT_API=http://localhost:<cổng> make dev-web\`.
+- 5173 (web): sửa \`web/vite.config.ts\` và \`WEBKIT_APP_BASE_URL\` trong \`.env\`.
 
 ## Giới hạn hiện tại
 
@@ -1001,8 +1004,8 @@ Options:
   --absolute-paths         write the --webkit-path checkout as an absolute path
   -h, --help               show this help
 
-Without --webkit-path or --webkit-ref the command exits with code 2 while the release is not published.
---webkit-ref pins go.mod only: it also exits with code 2 while the npm packages are not published.
+Without --webkit-path the command exits with code 2 while the release or the npm packages are not published, unless
+--allow-unpublished is given. --webkit-ref pins go.mod only, so it needs --allow-unpublished too.
 `;
 
 const isDirectRun =

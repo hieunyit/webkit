@@ -8,7 +8,7 @@ Các key mà framework đọc từ `webkit.yaml` và từ biến môi trường.
 - Key ghi "env only" là bí mật: đặt nó trong `webkit.yaml` làm app từ chối khởi động.
 - Kiểu `list` là danh sách YAML, hoặc chuỗi phân cách bằng dấu phẩy trong env. Kiểu `duration` viết như `30s`, `5m`, `12h`.
 - Cột "Bắt buộc" để trống nghĩa là key có thể bỏ qua.
-- Key lạ, key chết, giá trị sai kiểu và `WEBKIT_KEYS_PAGE_TOKEN` ngắn làm app từ chối khởi động vì `config.strict` mặc định `true`. `config.strict: false` chỉ ghi cảnh báo, dùng tạm trong giai đoạn chuyển ([runbook](../runbook.md)); riêng ở production, khoá page token ngắn vẫn làm app từ chối khởi động.
+- Key lạ, key chết, giá trị sai kiểu và `WEBKIT_KEYS_PAGE_TOKEN` ngắn làm app từ chối khởi động vì `config.strict` mặc định `true`. Phạm vi: không kiểm key lạ và biến lạ dưới `modules.`, `features.`, `plugins.integrations.`, `sso.providers.` (cùng các tiền tố env tương ứng), và tắt hẳn phần này khi `config.warn_unknown: false`; key chết chỉ bị báo khi có giá trị khác rỗng hoặc 0. `config.strict: false` chỉ ghi cảnh báo, dùng tạm trong giai đoạn chuyển ([runbook](../runbook.md)); riêng ở production, khoá page token ngắn vẫn làm app từ chối khởi động.
 
 ## Key
 
@@ -83,7 +83,7 @@ Các key mà framework đọc từ `webkit.yaml` và từ biến môi trường.
 | `db.query_exec_mode` | `WEBKIT_DB_QUERY_EXEC_MODE` | string | `cache_statement` |  | pgx query exec mode |
 | `db.reserved_conns` | `WEBKIT_DB_RESERVED_CONNS` | int | `3` |  | connections left out of the budget |
 | `db.statement_timeout` | `WEBKIT_DB_STATEMENT_TIMEOUT` | duration | `10s` |  | statement timeout |
-| `db.url` | `WEBKIT_DB_URL` | string |  | luôn | PostgreSQL DSN (env only) |
+| `db.url` | `WEBKIT_DB_URL` | string |  | luôn (`migrate` và `partitions` nhận `db.migrate_url` thay thế; `migrate --plugin-sql` không cần) | PostgreSQL DSN (env only) |
 
 ### events
 
@@ -123,6 +123,7 @@ Các key mà framework đọc từ `webkit.yaml` và từ biến môi trường.
 | `jobs.lease_duration` | `WEBKIT_JOBS_LEASE_DURATION` | duration | `5m` |  | how long a running job stays claimed without a renewal (renewed every third of it while the handler runs); a job whose worker stopped is taken over after it; a JobHandler.Lease overrides it |
 | `jobs.redis_dispatch_claim_timeout` | `WEBKIT_JOBS_REDIS_DISPATCH_CLAIM_TIMEOUT` | duration | `5s` |  | Redis transport: a publish claim not confirmed within this long (dispatcher stopped) is taken over by another pod; capped to jobs.redis_redispatch_after; pod clocks must agree within it, otherwise a job may be published twice (it still runs once) |
 | `jobs.redis_redispatch_after` | `WEBKIT_JOBS_REDIS_REDISPATCH_AFTER` | duration | `1m` |  | Redis transport: a job published to the stream and still queued after this long is published again |
+| `jobs.unregistered_fail_after` | `WEBKIT_JOBS_UNREGISTERED_FAIL_AFTER` | duration | `24h` |  | a worker that claims a job or event delivery whose job or subscription its build does not register puts it back without using an attempt, for a replica that runs it (rolling update, plugin missing on a pod); work that has been put back for this long, so that no replica ran it, is failed (code unregistered_job or unregistered_subscription) unless its plugin is still installed; values under 1h are raised to 1h |
 
 ### keys
 

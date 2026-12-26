@@ -177,7 +177,7 @@ func (m *Module) handleDatasets(w http.ResponseWriter, r *http.Request) {
 		items = append(items, info{DatasetSpec: s, Module: mod, MaxRows: s.EffectiveMaxRows(), TimeoutMS: s.EffectiveTimeout().Milliseconds()})
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	pagination.WriteSlice(w, r, "reports", items)
+	pagination.WriteSlice(w, r, "reports", items, "datasets")
 }
 
 // ---- validation ----
@@ -605,7 +605,7 @@ func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	pagination.WriteSlice(w, r, "reports", items)
+	pagination.WriteSlice(w, r, "reports", items, "reports")
 }
 
 func (m *Module) handleGet(w http.ResponseWriter, r *http.Request) {

@@ -111,16 +111,16 @@ Mỗi mục tương ứng với một gạch đầu dòng trong `### Breaking` c
 
 - **Trước:** giới hạn mặc định thấp hơn (50 req/s, pool 2, 32 đồng thời); migration plugin được viết tự do hơn.
 - **Sau:**
-  - Mỗi plugin đăng nhập bằng role `webkit_plugin_<id>`, kể cả lúc chạy migration. Migration bị từ chối nếu có `DO`, `EXECUTE`, `$$`, `SECURITY DEFINER`, `GRANT`/`REVOKE`, `SET`/`RESET ROLE`, tham chiếu `core.*`, hoặc annotation goose ngoài `Up`, `Down`, `StatementBegin`, `StatementEnd`, `NO TRANSACTION`.
+  - Mỗi plugin `isolated` (mức hiệu lực) đăng nhập bằng role `webkit_plugin_<id>`, kể cả lúc chạy migration; plugin `trusted` vẫn migrate bằng role migrate như module lõi. Migration của plugin `isolated` bị từ chối nếu có `DO`, `EXECUTE`, `$$`, `SECURITY DEFINER`, `GRANT`/`REVOKE`, `SET`/`RESET ROLE`, tham chiếu `core.*`, hoặc annotation goose ngoài `Up`, `Down`, `StatementBegin`, `StatementEnd`, `NO TRANSACTION`.
   - `core_api.audit_append` đổi chữ ký và `core_api.audit_chain_head` bị xoá. Hash duyệt chuyển sang `sha256v2:` (bản duyệt cùng năng lực tự chuyển).
   - `pluginlint` cấm `reflect`, `go/platform/config`, `go/webkit`, `httputil`, `httptest`, `go` trần, và chỉ cho import các gói webkit trong danh sách an toàn. Trong plugin `isolated`, `os.Exit`, `log.Fatal*`, `go` trần và `os/signal` là lỗi của `check`.
-  - Giới hạn mặc định theo `tier`; `standard` là pool 4, 64 đồng thời, 500 req/s, burst 1000. Trần `plugins.max_rate_limit` là 5000.
+  - Giới hạn mặc định theo `tier`; `standard` (mặc định) là pool 4, 64 đồng thời, 500 req/s, burst 1000; `light` là pool 2, 16 đồng thời, 200 req/s, burst 400. Trần `plugins.max_rate_limit` là 5000.
   - Id plugin không được kết thúc bằng `_api`.
 - **Việc cần làm:**
   1. Role migrate có `CREATEROLE` và là owner của database; `pg_hba` cho role plugin đăng nhập từ Job migrate.
   2. Đặt `WEBKIT_PLUGIN_<ID>_DB_PASSWORD` (từ 16 ký tự) cho cả Job migrate và pod app. Helm tự sinh, trừ trường hợp ở [mục 2](#2-helm-secret-và-configmap).
   3. Sửa code và migration plugin cho tới khi `webkit-plugin check` đạt, rồi chạy `webkit-plugin sync`.
-  4. Plugin cần giới hạn cũ: đặt `tier: light` hoặc `limits.*`. Tính lại ngân sách kết nối Postgres.
+  4. Plugin cần giới hạn cũ: đặt rõ `limits.db_pool: 2`, `limits.concurrency: 32`, `limits.rate_limit: 50`, `limits.burst: 100` (`tier: light` không trả lại giới hạn cũ). Tính lại ngân sách kết nối Postgres.
 - **Trong lúc rolling upgrade:** pod bản cũ ghi audit của plugin sẽ lỗi cho tới khi được thay. Giữ thời gian rollout ngắn.
 - **Rollback:** image cũ dùng hàm đã bị xoá, nên rollback image qua thay đổi này không được hỗ trợ.
 
@@ -158,7 +158,7 @@ CHANGELOG ghi mục này dưới `### Changed`.
   node tools/create-webkit-app/index.mjs my-app --webkit-path .
   ```
 
-  Hoặc dùng `--webkit-ref <commit>`, hoặc `--allow-unpublished` nếu bạn tự cung cấp bản phát hành. Cần đường dẫn tuyệt đối thì thêm `--absolute-paths`.
+  Khi gói npm chưa phát hành, `--webkit-ref <commit>` chỉ chạy được cùng `--allow-unpublished` (xem bên dưới); `--allow-unpublished` dùng khi bạn tự cung cấp bản phát hành. Cần đường dẫn tuyệt đối thì thêm `--absolute-paths`.
   Kể cả khi đã có tag, chừng nào gói npm chưa phát hành (đang tạm dừng) thì chỉ `--webkit-path` hoặc `--allow-unpublished`
   sinh được dự án.
   `--webkit-ref` chỉ ghim `go.mod`; `web/package.json` vẫn cần các gói npm `@hieunyit/webkit-*` `^1.0.0`. Khi các gói này chưa phát hành, `--webkit-ref` cũng thoát mã 2, trừ khi có `--allow-unpublished` (bạn tự cung cấp gói web).
@@ -169,8 +169,8 @@ CHANGELOG ghi mục này dưới `### Changed`.
 | Thay đổi | Trước | Sau và việc cần làm | Rollback |
 |---|---|---|---|
 | `Deps.HTTP` | `*http.Client` | `module.HTTPClient`. Nơi cần `*http.Client` (oauth2, SDK) dùng `Deps.HTTP.StdClient()`. | Revert code cùng lúc với phiên bản webkit |
-| QueryClient của plugin | Dùng chung cache với lõi | Plugin có QueryClient riêng; `useAuth().api` không còn `setHooks`, `setCsrfToken`, `getCsrfToken`, `clearEtagCache`. Bỏ các chỗ phụ thuộc. | Revert code |
-| Thao tác lô | `ids` hoặc `filter` | `items: [{id, version}]`; kiểu cũ nhận 428. Trong `webkit-core`, `batchTarget` đổi thành `batchItems`. | Client và server phải cùng phiên bản |
+| QueryClient của plugin | Dùng chung cache với lõi | Plugin có QueryClient riêng; `setHooks`, `setCsrfToken`, `getCsrfToken`, `setCachedEtag`, `clearEtagCache` của `useAuth().api` vẫn có trong type nhưng ném `Error` khi gọi (lỗi lúc chạy, không phải lúc biên dịch). Bỏ các chỗ gọi. | Revert code |
+| Thao tác lô | `ids` hoặc `filter` | Hành động sửa đối tượng có version nhận `items: [{id, version}]`; gửi `ids`/`filter` nhận 428. Hành động không theo version vẫn nhận `ids` (ví dụ `members:batchAdd`) và từ chối `items`. Trong `webkit-core`, `batchTarget` đổi thành `batchItems`. | Client và server phải cùng phiên bản |
 | Component `Alert` | Một `role` cho mọi biến thể | `role="alert"` chỉ với `danger` và `warning`, còn lại là `role="status"`. Sửa test truy vấn theo `role`, hoặc truyền `role`. | Revert code |
 | npm scope | `@hieuny` | `@hieunyit`. Sửa `package.json`, import và cấu hình registry, rồi cài lại để cập nhật lockfile. | Revert `package.json` và lockfile |
 
@@ -193,7 +193,7 @@ CHANGELOG ghi mục này dưới `### Changed`.
 Thông báo trước đây hẹn thay đổi này cho bản major sau; nó có hiệu lực ngay trong bản này.
 
 - **Trước:** cảnh báo cấu hình chỉ được ghi log (`config <key>: ...`), app vẫn khởi động.
-- **Sau:** mỗi cảnh báo là lỗi khởi động `invalid config: ...` liệt kê đủ các key: key lạ trong `webkit.yaml`, biến `WEBKIT_*` lạ, giá trị sai kiểu, key không còn tác dụng (`http.max_body_bytes`, `seed.roles`, `observability.tracing.enabled`, `observability.tracing.endpoint`) và `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte, ở mọi môi trường kể cả `dev`. Thông điệp nêu key và dòng `webkit.yaml` hoặc tên env, không in giá trị.
+- **Sau:** mỗi cảnh báo là lỗi khởi động `invalid config: ...` liệt kê đủ các key: key lạ trong `webkit.yaml`, biến `WEBKIT_*` lạ, giá trị sai kiểu, key không còn tác dụng (`http.max_body_bytes`, `seed.roles`, `observability.tracing.enabled`, `observability.tracing.endpoint`) và `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte, ở mọi môi trường kể cả `dev`. Không bị tính: key và biến thuộc `modules.`, `features.`, `plugins.integrations.`, `sso.providers.`; key không còn tác dụng để giá trị rỗng hoặc 0; key và biến lạ khi `config.warn_unknown: false`. Thông điệp nêu key và dòng `webkit.yaml` hoặc tên env, không in giá trị.
 - **Việc cần làm:** trước khi nâng cấp, chạy bản đang dùng với `WEBKIT_CONFIG_STRICT=true` (hoặc đọc các dòng `WARN config ...` trong log), rồi sửa từng key. Key của riêng dự án đặt dưới `modules.<name>`. Đổi `WEBKIT_KEYS_PAGE_TOKEN` ngắn bằng giá trị `openssl rand -base64 32`, theo hệ quả ở [runbook mục 2.2](../runbook.md#22-xoay-khoá). Dự án sinh bằng `create-webkit-app` trước bản này: xoá khối `seed: {roles: ...}` khỏi `webkit.yaml` (key không có tác dụng).
 - **Đường lùi tạm thời:** `config.strict: false` (env `WEBKIT_CONFIG_STRICT=false`) trở lại hành vi cũ, chỉ ghi cảnh báo. Đây là lối thoát cho giai đoạn chuyển, không phải cấu hình lâu dài. Ngoại lệ: ở `deploy_env=production`, `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte vẫn làm app từ chối khởi động dù `config.strict` là `false`; thay khoá trước khi nâng cấp.
 - **Rollback:** đặt `WEBKIT_CONFIG_STRICT=false` (không áp dụng cho khoá page token ngắn ở production), hoặc quay về binary cũ. Không có dữ liệu bị ảnh hưởng.
@@ -220,9 +220,9 @@ Thông báo trước đây hẹn thay đổi này cho bản major sau; nó có h
 
 ### 15. Schema zod `Settings*PatchSchema` nhận `null`
 
-- **Trước:** `Settings*PatchSchema` của `@hieunyit/webkit-core` là `ZodObject`.
-- **Sau:** là `ZodNullable<ZodObject>`; gửi `null` cho một key của `PATCH /settings` xoá giá trị đã lưu. HTTP chỉ nới rộng.
-- **Việc cần làm:** mã TypeScript đọc `.shape` đổi thành `.unwrap().shape`.
+- **Trước:** mọi `Settings*PatchSchema` của `@hieunyit/webkit-core` là `ZodObject`.
+- **Sau:** schema của từng giá trị (`Brand`, `PasswordPolicy`, `Session`, `Smtp`, `Banner`, `Maintenance`, `Audit`, `Privacy`, `Mcp`) là `ZodNullable<ZodObject>`; `SettingsMessagePatchSchema`, `SettingsCorePatchSchema`, `SettingsPoliciesPatchSchema` và `SettingsPatchSchema` vẫn là `ZodObject`. gửi `null` cho một key của `PATCH /settings` xoá giá trị đã lưu. HTTP chỉ nới rộng.
+- **Việc cần làm:** mã TypeScript đọc `.shape` của các schema nullable ở trên đổi thành `.unwrap().shape`; bốn schema còn lại giữ `.shape`.
 - **Rollback:** quay về gói cũ. Không có dữ liệu bị ảnh hưởng.
 
 ### 16. Go API `coreapi`: object lồng nhau có kiểu tên
@@ -241,7 +241,7 @@ Các thay đổi này không nằm trong `### Breaking` nhưng có thể ảnh h
 | Job ẩn danh audit chỉ chạy bằng quyền của role `webkit_privacy`. Không đặt `WEBKIT_DB_PRIVACY_URL` thì login của app phải là thành viên role này; nếu không job báo lỗi. `deploy/db-roles.sql` nay cấp quyền này cho `webkit_login`; database đã cài trước đó chưa có. | Đặt `WEBKIT_DB_PRIVACY_URL`, hoặc DBA chạy `GRANT webkit_privacy TO webkit_login WITH INHERIT FALSE, SET TRUE;` (thay bằng tên login của app). |
 | Kiểm tra TLS production đọc cấu hình TLS mà driver thực sự dùng, trên `db.url`, `db.migrate_url`, `db.listen_url`. | Mỗi DSN có đúng một `sslmode=verify-full`, không kèm `ssl=true`. |
 | Ngoài `deploy_env=dev`, issuer OIDC phải là `https`. | Sửa cấu hình SSO. |
-| App kiểm ngân sách kết nối lúc khởi động và từ chối chạy khi vượt `max_connections`. Pool plugin mặc định 2, trần 8. | Giảm pool hoặc replica, dùng [PgBouncer](pgbouncer.md), hoặc đặt `db.allow_overcommit: true`. |
+| App kiểm ngân sách kết nối lúc khởi động và từ chối chạy khi vượt `max_connections`. Pool plugin mặc định theo `tier` (`standard` 4, `light` 2), trần 8. | Giảm pool hoặc replica, dùng [PgBouncer](pgbouncer.md), hoặc đặt `db.allow_overcommit: true`. |
 | Metric `webkit_db_pool_*` có thêm nhãn `plugin`. | Lọc `{plugin=""}` trong truy vấn chỉ muốn pool lõi. |
 | `plugins.workspace.dir` chứa dữ liệu không do webkit tạo làm app từ chối khởi động. | Trỏ tới thư mục riêng. |
 | Helm đặt `GOMEMLIMIT` bằng 80% `resources.limits.memory` (409MiB với 512Mi). Tỷ lệ chưa đo dưới tải. | Theo dõi CPU do GC. Đổi bằng `runtime.goMemLimit`, tắt bằng `off`; `GOMEMLIMIT` trong `extraEnv` được giữ. Rollback chart bỏ biến này. |
@@ -251,6 +251,7 @@ Các thay đổi này không nằm trong `### Breaking` nhưng có thể ảnh h
 | `Build` dừng khi app có component audit lõi mà `Deps.Audit` bị bọc bởi lớp không chuyển tiếp đủ method. | Wrapper audit phải chuyển tiếp `RecordOutcome` và `RecordDenied`. |
 | Đang bảo trì thì super admin vẫn đăng nhập được; có thêm lệnh `webkit maintenance on\|off\|status` ([runbook](../runbook.md)). | Không cần. |
 | `human_tx`, `machine_tx`, `CoreStats` là Experimental. | Không dựa vào chúng ổn định qua các bản MINOR ([public-api.md](public-api.md)). |
+| Hash audit tính số trong `changes` theo dạng PostgreSQL trả về từ `jsonb` ([DECISIONS](../DECISIONS.md)). Hàng cũ vẫn verify được. Trong lúc nâng cấp cuốn chiếu, kiểm chuỗi chạy trên pod bản cũ có thể báo `event_hash_mismatch` sai cho hàng mới có float từ 1e21 trở lên hoặc dưới 1e-6. Số trong `changes` mà một số mũ lớn làm nở quá 1024 chữ số bị từ chối khi ghi. | Chỉ chạy `GET /audit/verify` (hay job kiểm chuỗi) khi mọi pod đã lên bản mới. |
 | Test tích hợp từ chối xoá schema `core`, và `testkit` (`ResetModuleSchema`, `NewWithDB`) từ chối xoá schema module, trên database có tên không giống DB test. | Đổi tên DB test, hoặc đặt `WEBKIT_TEST_ALLOW_DROP=1`. Dùng `WEBKIT_TEST_DB`. |
 
 

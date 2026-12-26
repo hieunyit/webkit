@@ -417,9 +417,11 @@ Now:
    duplicates; alerts `WebkitAuditPluginForged`, `WebkitAuditPluginQuarantined`). A transient error (lock, connection)
    leaves the row queued for the next pass.
 5. Replays are refused at append time: an id is single-use (`23505` when it is queued, chained or quarantined).
-6. Flood guard: a plugin queues at most `plugins.audit_max_pending` entries (default 10000, `54000` beyond); the core
-   chains at most 500 entries per transaction and 200 per plugin per batch, so the chain-head lock is held for one
-   bounded batch and one plugin cannot delay the others.
+6. Flood guard: once a plugin has about `plugins.audit_max_pending` entries queued (default 10000), its audited writes
+   are refused (`54000`). The limit is a soft cap: the count takes no lock, so concurrent transactions of the plugin
+   can each pass it and overshoot it by the entries they have in flight. The core chains at most 500 entries per
+   transaction and 200 per plugin per batch, so the chain-head lock is held for one bounded batch and one plugin cannot
+   delay the others; a drain goes on with the next batch while one is full or a plugin filled its share.
 
 Guarantees: one linear chain whose head only the core locks; `VerifyChain` covers plugin rows; a plugin cannot record
 another actor, another prefix, or a row the core did not sign. The entry commits or rolls back with the plugin's data;

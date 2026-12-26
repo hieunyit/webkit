@@ -93,7 +93,11 @@ func (s *Service) WriteDeferred(tx pgx.Tx, entries []auditport.DeferredEntry) er
 		}
 		run = append(run, p)
 	}
-	return s.appendPrepared(entries[0].Ctx, tx, run)
+	if err := s.appendPrepared(entries[0].Ctx, tx, run); err != nil {
+		return err
+	}
+	countWritten(run)
+	return nil
 }
 
 func WithActorInfo(ctx context.Context, name, email string) context.Context {
@@ -157,24 +161,6 @@ func sanitizeValue(v any) any {
 	default:
 		return v
 	}
-}
-
-// CanonicalJSON produces deterministic compact JSON with sorted keys so hash verification matches across jsonb round-trips.
-func CanonicalJSON(v any) ([]byte, error) {
-	if v == nil {
-		return []byte("{}"), nil
-	}
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return nil, err
-	}
-	var norm any
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	if err := dec.Decode(&norm); err != nil {
-		return raw, nil
-	}
-	return json.Marshal(norm)
 }
 
 func ComputePIIDigest(key []byte, ip, ua, actorName, actorEmail string) []byte {
@@ -451,7 +437,11 @@ func (s *Service) inTx(ctx context.Context, tx pgx.Tx, e module.AuditEntry, plug
 	if err != nil {
 		return err
 	}
-	return s.appendPrepared(ctx, tx, []prepared{p})
+	if err := s.appendPrepared(ctx, tx, []prepared{p}); err != nil {
+		return err
+	}
+	countWritten([]prepared{p})
+	return nil
 }
 
 // prepared is one audit entry with everything computed that does not depend on the chain head (Q1: done before the
@@ -591,7 +581,8 @@ func (s *Service) prepare(ctx context.Context, e module.AuditEntry, plugin strin
 // appendPrepared writes prepared entries in order. Plugin entries go through core_api one by one (it locks the head
 // itself). With tamper evidence, the core entries lock the chain head (FOR UPDATE on its single row) once, are hashed
 // in Go and appended in one statement (one entry) or one pgx batch (several): the lock is held for those two round
-// trips plus the rest of the caller's transaction (S1, Q1).
+// trips plus the rest of the caller's transaction (S1, Q1). It updates no metric: its callers count what they wrote
+// (countWritten, drainOnce).
 func (s *Service) appendPrepared(ctx context.Context, tx pgx.Tx, items []prepared) error {
 	s.publishRecorded(ctx, tx, items) // outbox inserts, before the head is locked
 	q := store.New(tx)
@@ -606,7 +597,7 @@ func (s *Service) appendPrepared(ctx context.Context, tx pgx.Tx, items []prepare
 		core = append(core, it)
 	}
 	if len(core) == 0 {
-		return s.countAll(items)
+		return nil
 	}
 	if !s.TamperEvidence {
 		for _, it := range core {
@@ -623,7 +614,7 @@ func (s *Service) appendPrepared(ctx context.Context, tx pgx.Tx, items []prepare
 				return fmt.Errorf("insert audit_pii: %w", err)
 			}
 		}
-		return s.countAll(items)
+		return nil
 	}
 	head, err := q.LockChainHead(ctx)
 	if err != nil {
@@ -648,7 +639,7 @@ func (s *Service) appendPrepared(ctx context.Context, tx pgx.Tx, items []prepare
 		if err := q.AppendChainedEvent(ctx, rows[0]); err != nil {
 			return fmt.Errorf("insert audit_events: %w", err)
 		}
-		return s.countAll(items)
+		return nil
 	}
 	batch := make([]store.AppendChainedEventBatchParams, len(rows))
 	for i, r := range rows {
@@ -667,16 +658,20 @@ func (s *Service) appendPrepared(ctx context.Context, tx pgx.Tx, items []prepare
 	if berr != nil {
 		return fmt.Errorf("insert audit_events: %w", berr)
 	}
-	return s.countAll(items)
+	return nil
 }
 
-// countAll updates the audit metrics once the entries are written.
-func (s *Service) countAll(items []prepared) error {
+// countWritten updates the audit metrics for entries written in the caller's transaction. A core entry counts in
+// webkit_audit_events_total here: the caller commits, and nothing tells this package when (a rolled-back write may
+// have been counted). A plugin entry is only queued here; it counts once the drain that chains it has committed
+// (drainOnce), so it is not counted twice. Security events are counted here for both (countSecurityEvent).
+func countWritten(items []prepared) {
 	for _, it := range items {
-		metrics.AuditEvents.WithLabelValues(it.row.Result).Inc()
+		if it.plugin == "" {
+			metrics.AuditEvents.WithLabelValues(it.row.Result).Inc()
+		}
 		countSecurityEvent(it.row.Action, it.row.Result, it.sanitized)
 	}
-	return nil
 }
 
 // pluginFields is the allowlist of a plugin entry: the fields declared with the action (AuditAction.WithFields),
@@ -838,29 +833,34 @@ func (s *Service) verifyKeys() [][]byte {
 }
 
 func (s *Service) verifyRow(r store.ChainForVerifyPageRow, epoch int64, anonymizedUsers map[uuid.UUID]bool, res *VerifyResult) {
-	// Changes that cannot be decoded cannot be checked against the hash: they are a mismatch.
-	var chMap any
-	readable := len(r.Changes) == 0 || json.Unmarshal(r.Changes, &chMap) == nil
-	canon, err := CanonicalJSON(chMap)
-	readable = readable && err == nil
+	// Changes that cannot be decoded cannot be checked against the hash: they are a mismatch. A row is hashed over the
+	// canonical form of its changes or, written before the canonical number form, over the exact legacy one
+	// (legacyChanges), tried only when the canonical one fails.
 	keys := s.verifyKeys()
-	hashMatched := false
-	if r.Seq >= epoch { // keyed hash over every column; the epoch is fixed by migration, read-only for the app
+	matches := func(changes []byte) bool {
+		if r.Seq < epoch { // unkeyed hash of the rows before the keyed one; the epoch is fixed by migration
+			return bytes.Equal(ComputeEventHash(r.PrevHash, r.Seq, r.OccurredAt, r.ActorType, r.ActorID, r.Action, r.TargetType,
+				r.TargetID, r.Result, changes, r.PiiDigest), r.EventHash)
+		}
 		in := EventHashInput{
 			PrevHash: r.PrevHash, Seq: r.Seq, OccurredAt: r.OccurredAt, ActorType: r.ActorType, ActorID: r.ActorID,
 			SessionIDHash: r.SessionIDHash, Action: r.Action, Module: r.Module, TargetType: r.TargetType, TargetID: r.TargetID,
-			ScopeModule: r.ScopeModule, ScopeKind: r.ScopeKind, ScopeID: r.ScopeID, Result: r.Result, CanonicalChanges: canon,
+			ScopeModule: r.ScopeModule, ScopeKind: r.ScopeKind, ScopeID: r.ScopeID, Result: r.Result, CanonicalChanges: changes,
 			Reason: r.Reason, BatchID: r.BatchID, RequestID: r.RequestID, PIIDigest: r.PiiDigest,
 		}
 		for _, k := range keys {
 			if bytes.Equal(ComputeEventHashV2(k, in), r.EventHash) {
-				hashMatched = true
-				break
+				return true
 			}
 		}
-	} else {
-		wantHash := ComputeEventHash(r.PrevHash, r.Seq, r.OccurredAt, r.ActorType, r.ActorID, r.Action, r.TargetType, r.TargetID, r.Result, canon, r.PiiDigest)
-		hashMatched = bytes.Equal(wantHash, r.EventHash)
+		return false
+	}
+	canon, readable := canonicalChanges(r.Changes)
+	hashMatched := readable && matches(canon)
+	if readable && !hashMatched {
+		if legacy, ok := legacyChanges(r.Changes, canon); ok {
+			hashMatched = matches(legacy)
+		}
 	}
 	if !hashMatched || !readable {
 		res.Valid = false

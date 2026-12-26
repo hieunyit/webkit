@@ -27,6 +27,148 @@ func (q *Queries) AdvanceSchedule(ctx context.Context, arg AdvanceScheduleParams
 	return err
 }
 
+const bounceDeliveries = `-- name: BounceDeliveries :many
+WITH batch AS (
+    SELECT b.event_id FROM core.event_deliveries b
+    WHERE b.status = 'pending' AND b.subscription = $2 AND b.next_attempt_at <= $3::timestamptz
+    ORDER BY b.next_attempt_at
+    LIMIT 500
+    FOR UPDATE SKIP LOCKED
+), ids AS (
+    SELECT batch.event_id FROM batch UNION ALL SELECT $4::uuid
+)
+UPDATE core.event_deliveries AS d
+SET status = CASE WHEN (d.unregistered_since < statement_timestamp() - make_interval(secs => $1::float8)
+         AND NOT EXISTS (SELECT 1 FROM core.plugins p WHERE p.id = split_part(d.subscription, '.', 1))) THEN 'failed' ELSE d.status END,
+    last_error = CASE WHEN (d.unregistered_since < statement_timestamp() - make_interval(secs => $1::float8)
+         AND NOT EXISTS (SELECT 1 FROM core.plugins p WHERE p.id = split_part(d.subscription, '.', 1))) THEN 'unregistered_subscription' ELSE d.last_error END,
+    next_attempt_at = CASE WHEN (d.unregistered_since < statement_timestamp() - make_interval(secs => $1::float8)
+         AND NOT EXISTS (SELECT 1 FROM core.plugins p WHERE p.id = split_part(d.subscription, '.', 1))) THEN d.next_attempt_at ELSE statement_timestamp() + LEAST(GREATEST((statement_timestamp() - COALESCE(d.unregistered_since, statement_timestamp())) / 4,
+             interval '30 seconds'), interval '5 minutes') * (1 + random() * 0.2) END,
+    unregistered_since = COALESCE(d.unregistered_since, statement_timestamp())
+WHERE d.subscription = $2 AND d.status = 'pending'
+  AND d.event_id IN (SELECT ids.event_id FROM ids)
+RETURNING d.event_id, d.status
+`
+
+type BounceDeliveriesParams struct {
+	FailAfterSeconds float64
+	Subscription     string
+	Now              time.Time
+	EventID          uuid.UUID
+}
+
+type BounceDeliveriesRow struct {
+	EventID uuid.UUID
+	Status  string
+}
+
+// As BounceJobs, for the claimed pending delivery (@event_id, @subscription) whose subscription this build does not
+// register (for example the subscription row of an uninstalled plugin in core.event_subscriptions) and up to 500 more
+// due deliveries of that subscription. Dead-lettered (last_error unregistered_subscription) after @fail_after_seconds,
+// unless the subscription's prefix (the part before the first dot: plugins name their subscriptions <plugin>.<name>,
+// a convention, not enforced) is a plugin with a core.plugins row.
+func (q *Queries) BounceDeliveries(ctx context.Context, arg BounceDeliveriesParams) ([]BounceDeliveriesRow, error) {
+	rows, err := q.db.Query(ctx, bounceDeliveries,
+		arg.FailAfterSeconds,
+		arg.Subscription,
+		arg.Now,
+		arg.EventID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BounceDeliveriesRow{}
+	for rows.Next() {
+		var i BounceDeliveriesRow
+		if err := rows.Scan(&i.EventID, &i.Status); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const bounceJobs = `-- name: BounceJobs :many
+WITH batch AS (
+    SELECT b.id FROM core.jobs b
+    WHERE b.status = 'queued' AND b.name = $4 AND b.run_at <= $2::timestamptz
+    ORDER BY b.run_at, b.id
+    LIMIT 500
+    FOR UPDATE SKIP LOCKED
+), ids AS (
+    SELECT batch.id FROM batch UNION ALL SELECT $5::uuid
+)
+UPDATE core.jobs AS j
+SET status = CASE WHEN (j.unregistered_since < statement_timestamp() - make_interval(secs => $1::float8)
+         AND NOT EXISTS (SELECT 1 FROM core.plugins p WHERE p.id = j.module)) THEN 'failed' ELSE j.status END,
+    finished_at = CASE WHEN (j.unregistered_since < statement_timestamp() - make_interval(secs => $1::float8)
+         AND NOT EXISTS (SELECT 1 FROM core.plugins p WHERE p.id = j.module)) THEN $2::timestamptz ELSE j.finished_at END,
+    last_error = CASE WHEN (j.unregistered_since < statement_timestamp() - make_interval(secs => $1::float8)
+         AND NOT EXISTS (SELECT 1 FROM core.plugins p WHERE p.id = j.module)) THEN $3::jsonb ELSE j.last_error END,
+    run_at = CASE WHEN (j.unregistered_since < statement_timestamp() - make_interval(secs => $1::float8)
+         AND NOT EXISTS (SELECT 1 FROM core.plugins p WHERE p.id = j.module)) THEN j.run_at ELSE statement_timestamp() + LEAST(GREATEST((statement_timestamp() - COALESCE(j.unregistered_since, statement_timestamp())) / 4,
+             interval '30 seconds'), interval '5 minutes') * (1 + random() * 0.2) END,
+    unregistered_since = COALESCE(j.unregistered_since, statement_timestamp()),
+    redis_published_at = NULL, updated_at = $2::timestamptz
+WHERE j.status = 'queued' AND j.id IN (SELECT ids.id FROM ids)
+RETURNING j.id, j.status, j.created_by
+`
+
+type BounceJobsParams struct {
+	FailAfterSeconds float64
+	Now              time.Time
+	LastError        []byte
+	Name             string
+	ID               uuid.UUID
+}
+
+type BounceJobsRow struct {
+	ID        uuid.UUID
+	Status    string
+	CreatedBy *uuid.UUID
+}
+
+// The worker claimed (and holds the row lock of) job @id, whose handler its build does not register: a newer build's
+// kind during a rolling update, a plugin this pod lacks. The attempt is not used: that job, and up to 500 more due jobs
+// of the same name that no other session holds, go back to the queue in this one statement (one transaction, one
+// wake-up at most: the notify trigger skips rows bounced into the future), so a backlog of N such jobs costs about
+// N/500 transactions, not N. Each is due again after a delay: a quarter of the time it has been bouncing, at least
+// 30 s (a replica that registers it claims it on one of its next polls) and at most 5 min, plus up to 20% jitter.
+// unregistered_since keeps the first bounce (database clock). A job bounced for @fail_after_seconds is one no replica
+// runs (kind removed, a name nobody registers) and is failed with @last_error, unless its module is a plugin that
+// still has a core.plugins row (installed: disabled, or missing on some pods): that work keeps waiting.
+// The version is bumped by every bounce (jobs_bump_version), like any update of the row.
+func (q *Queries) BounceJobs(ctx context.Context, arg BounceJobsParams) ([]BounceJobsRow, error) {
+	rows, err := q.db.Query(ctx, bounceJobs,
+		arg.FailAfterSeconds,
+		arg.Now,
+		arg.LastError,
+		arg.Name,
+		arg.ID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BounceJobsRow{}
+	for rows.Next() {
+		var i BounceJobsRow
+		if err := rows.Scan(&i.ID, &i.Status, &i.CreatedBy); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const cancelJob = `-- name: CancelJob :execrows
 UPDATE core.jobs SET status = 'cancelled', finished_at = $1::timestamptz, lease_until = NULL, updated_at = $1::timestamptz
 WHERE id = $2 AND status IN ('queued','running') AND cancellable = true
@@ -978,7 +1120,8 @@ func (q *Queries) MarkJobFailed(ctx context.Context, arg MarkJobFailedParams) (i
 
 const markJobSucceeded = `-- name: MarkJobSucceeded :execrows
 UPDATE core.jobs
-SET status = 'succeeded', progress = 100, finished_at = $1::timestamptz, lease_until = NULL, updated_at = $1::timestamptz
+SET status = 'succeeded', progress = 100, finished_at = $1::timestamptz, lease_until = NULL, last_error = NULL,
+    updated_at = $1::timestamptz
 WHERE id = $2 AND status = 'running' AND worker_id = $3 AND attempt = $4
 `
 
@@ -989,6 +1132,7 @@ type MarkJobSucceededParams struct {
 	Attempt  int32
 }
 
+// last_error is cleared: an error of an earlier attempt does not describe a job that succeeded.
 func (q *Queries) MarkJobSucceeded(ctx context.Context, arg MarkJobSucceededParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markJobSucceeded,
 		arg.DoneAt,
@@ -1272,7 +1416,7 @@ func (q *Queries) SetJobResult(ctx context.Context, arg SetJobResultParams) (int
 }
 
 const startDeliveries = `-- name: StartDeliveries :exec
-UPDATE core.event_deliveries SET status = 'running', attempt = attempt + 1, started_at = $1::timestamptz
+UPDATE core.event_deliveries SET status = 'running', attempt = attempt + 1, started_at = $1::timestamptz, unregistered_since = NULL
 WHERE subscription = $2 AND event_id = ANY($3::uuid[])
 `
 
@@ -1288,7 +1432,7 @@ func (q *Queries) StartDeliveries(ctx context.Context, arg StartDeliveriesParams
 }
 
 const startDelivery = `-- name: StartDelivery :exec
-UPDATE core.event_deliveries SET status = 'running', attempt = $1, started_at = $2::timestamptz
+UPDATE core.event_deliveries SET status = 'running', attempt = $1, started_at = $2::timestamptz, unregistered_since = NULL
 WHERE event_id = $3 AND subscription = $4
 `
 
@@ -1312,7 +1456,8 @@ func (q *Queries) StartDelivery(ctx context.Context, arg StartDeliveryParams) er
 const startJob = `-- name: StartJob :exec
 UPDATE core.jobs
 SET status = 'running', attempt = $1, started_at = COALESCE(started_at, $2::timestamptz), worker_id = $3,
-    lease_until = statement_timestamp() + make_interval(secs => $4::float8), updated_at = $2::timestamptz
+    lease_until = statement_timestamp() + make_interval(secs => $4::float8), unregistered_since = NULL,
+    updated_at = $2::timestamptz
 WHERE id = $5
 `
 

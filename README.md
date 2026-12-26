@@ -19,7 +19,7 @@ Trạng thái: **chưa phát hành** (pre-release, chưa có git tag). 1.0.0 là
 | Jobs / events | Hàng đợi job trong Postgres (retry, cron, huỷ, tiến độ), event outbox, đánh thức bằng `LISTEN/NOTIFY`; payload email được seal |
 | Dữ liệu | Import CSV (dry-run, upsert theo khoá tự nhiên), export, tìm kiếm Ctrl+K, bộ lọc đã lưu |
 | Privacy | Thông báo quyền riêng tư (gate), xuất dữ liệu cá nhân (DSAR), ẩn danh hoá, `anonymize-copy` cho DB non-prod |
-| Bulk actions | `POST /<collection>:batch<Action>` theo danh sách id hoặc theo bộ lọc; DataTable chọn nhiều dòng, thanh thao tác hàng loạt |
+| Bulk actions | `POST /<collection>:batch<Action>`: hành động sửa đối tượng có version nhận `items: [{id, version}]`, hành động khác nhận `ids` (một số nhận `filter`); DataTable chọn nhiều dòng, thanh thao tác hàng loạt |
 | Admin UI | Shell React: người dùng, nhóm, vai trò, audit, jobs, import, cài đặt hệ thống, inbox thông báo; i18n vi/en; Storybook có kiểm tra axe |
 | Observability | `/metrics` Prometheus trên cổng ops riêng, OpenTelemetry tracing, log có che dữ liệu nhạy cảm, dashboard Grafana và PrometheusRule trong Helm chart |
 
@@ -47,7 +47,7 @@ cmd/server (main của bạn)
 
 Chạy lần đầu, từng bước kèm kết quả mong đợi: [docs/getting-started.md](docs/getting-started.md).
 
-Yêu cầu: Docker, Node.js ≥ 20 (CI dùng 24), Go 1.26 (hoặc dùng image `golang:1.26` qua `make`). Phiên bản chi tiết:
+Yêu cầu: Docker, Node.js ^22.22.2, ^24.15.0 hoặc ≥ 26 (CI dùng 24), Go 1.26 (hoặc dùng image `golang:1.26` qua `make`). Phiên bản chi tiết:
 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 ### 1. Hạ tầng dev
@@ -80,15 +80,17 @@ dùng `host.docker.internal` thay cho `localhost`.
 ### 3. Chạy server demo (lõi + plugin `plugins/inventory`)
 
 Cấu hình đọc từ `webkit.yaml` (đổi bằng `WEBKIT_CONFIG`), env `WEBKIT_<KHOÁ>` ghi đè. Bí mật chỉ đặt qua env.
-Key lạ, giá trị sai kiểu hoặc khoá quá ngắn làm app từ chối khởi động (`config.strict` mặc định `true`, [runbook](docs/runbook.md#20c-cảnh-báo-cấu-hình-lúc-khởi-động)).
-Khoá có dạng `<phiên bản>:<base64 32 byte>`:
+Key lạ, giá trị sai kiểu hoặc khoá page token ngắn hơn 32 byte làm app từ chối khởi động (`config.strict` mặc định `true`; phạm vi và ngoại lệ ở [tham chiếu cấu hình](docs/reference/config.md), xử lý ở [runbook](docs/runbook.md#20c-cảnh-báo-cấu-hình-lúc-khởi-động)).
+Keyring TOTP, CSRF và cookie SSO có dạng `<phiên bản>:<base64 32 byte>`; `WEBKIT_KEYS_PAGE_TOKEN` là một chuỗi bí mật, không đánh phiên bản:
 
 ```sh
 k() { echo "1:$(openssl rand -base64 32)"; }
 export WEBKIT_DB_URL='postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable'
-export WEBKIT_KEYS_PAGE_TOKEN="$(k)" WEBKIT_KEYS_TOTP="$(k)" WEBKIT_KEYS_CSRF="$(k)" WEBKIT_KEYS_SSO_COOKIE="$(k)"
+export WEBKIT_KEYS_PAGE_TOKEN="$(openssl rand -base64 32)"
+export WEBKIT_KEYS_TOTP="$(k)" WEBKIT_KEYS_CSRF="$(k)" WEBKIT_KEYS_SSO_COOKIE="$(k)"
 export WEBKIT_SMTP_URL='smtp://localhost:1025?tls=none'   # Mailpit; tls=none chỉ hợp lệ khi app.deploy_env=dev
 export WEBKIT_REDIS_URL='redis://localhost:6379/0'         # bắt buộc khi serve (docs/guides/redis.md)
+export WEBKIT_APP_BASE_URL='https://localhost:4174'        # địa chỉ trình duyệt sẽ mở (bước 4); link mời của create-admin dùng địa chỉ này
 
 go run ./cmd/server migrate                                   # lõi + plugin: tạo role webkit_plugin_inventory (dev: mật khẩu dẫn xuất)
 go run ./cmd/server create-admin admin@example.test "Admin"   # in ra link mời để đặt mật khẩu
@@ -108,26 +110,28 @@ npm run storybook                              # Storybook của @hieunyit/webki
 ```
 
 Chạy giao diện nối với server thật: cookie phiên luôn `Secure`/`__Host-`, nên phục vụ SPA qua HTTPS cùng origin với API.
-Script `web/e2e/real/serve.mjs` làm việc đó (chứng chỉ tự ký, proxy `/api` tới Go):
+Script `web/e2e/real/serve.mjs` làm việc đó (chứng chỉ tự ký, proxy `/api` tới Go). Giữ server ở bước 3 đang chạy (đã đặt
+`WEBKIT_APP_BASE_URL=https://localhost:4174`) và mở terminal thứ hai:
 
 ```sh
-export WEBKIT_APP_BASE_URL=https://localhost:4174          # đặt trước khi chạy `serve` ở bước 3
 cd web && E2E_API=http://127.0.0.1:8080 node e2e/real/serve.mjs   # mở https://localhost:4174
 ```
 
-Hoặc đặt `WEBKIT_WEB_DIR=web/apps/demo/dist` để server Go tự phục vụ SPA (như trong image Docker).
+Nếu đổi cổng API bằng `WEBKIT_HTTP_ADDR`, đổi cả `E2E_API`. Hoặc đặt `WEBKIT_WEB_DIR=web/apps/demo/dist` để server Go tự phục vụ SPA (như trong image Docker); khi đó `WEBKIT_APP_BASE_URL` phải là địa chỉ bạn mở.
 
 ### 5. Tạo dự án mới: `create-webkit-app`
 
 ```sh
-node tools/create-webkit-app/index.mjs my-app --module orders [--dir ../my-app] [--go-module example.com/my-app] \
-  [--base-url https://my-app.example.com] [--primary '#2563eb'] [--owner @org/team] [--webkit-path /path/to/webkit]
+node tools/create-webkit-app/index.mjs my-app --module orders --webkit-path . --dir ../my-app
 ```
+
+Cờ tuỳ chọn: `--go-module example.com/my-app`, `--base-url https://my-app.example.com`, `--primary '#2563eb'`, `--owner @org/team`
+(danh sách đầy đủ: `--help`).
 
 Sinh repo theo spec mục 2: `cmd/`, `modules/orders`, `web/`, `deploy/`, `api/`, `webkit.yaml`, `README.md`.
 `go.mod` require `github.com/hieunyit/webkit v1.0.0`, nhưng tag `v1.0.0` và gói npm `@hieunyit/webkit-*` **chưa có** (npm đang tạm dừng): hiện phải dùng `--webkit-path` trỏ tới checkout này
 (sinh `replace` cho Go và dependency `file:` cho npm; chạy `npm run build:libs` trong `web/` của checkout trước).
-Chạy lần đầu: làm theo mục "Chạy lần đầu" trong `README.md` của dự án sinh ra (`make env db migrate`, `make admin`, `make dev-server`, `make dev-web`).
+Chạy lần đầu: làm theo mục "Chạy lần đầu" trong `README.md` của dự án sinh ra (`make env db migrate`, `make admin EMAIL=you@example.com`, `make dev-server`, `make dev-web`).
 
 ## Viết module
 
