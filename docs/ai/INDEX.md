@@ -1,25 +1,66 @@
 # Tra cứu theo nhiệm vụ
 
-[Context CLI và Developer MCP](DEVELOPER-MCP.md) cho phép lấy riêng một chủ đề hoặc chữ ký API.
+Chọn **một** hàng. Đọc trang ở cột giữa, rồi mở tệp nguồn mà trang đó trỏ tới. Đừng đọc cả bộ.
 
-Chọn hướng dẫn ngắn ở cột giữa. Mở ví dụ hoặc nguồn ở cột cuối khi cần theo luồng xuyên nhiều lớp.
+Lấy đúng một chủ đề bằng CLI: `node tools/webkit-plugin/bin/webkit-plugin.mjs context <topic>` ([cài đặt](DEVELOPER-MCP.md)). Cột "Chủ đề" là tên `<topic>`.
 
-| Cần làm | Đọc trước | Đọc thêm |
+## Bắt đầu
+
+| Cần làm | Đọc trước | Chủ đề | Đọc thêm |
+|---|---|---|---|
+| Biết luật cứng và bằng chứng cần có | [Quy tắc](RULES.md) | `rules` | [Quy ước](../CONVENTIONS.md) |
+| Chạy, sinh mã, test, gate | [Lệnh](TASKS.md) | `tasks` | [Vòng lặp dev](../guides/dev-loop.md) |
+| Hiểu các lớp, đi theo một request | [Kiến trúc](ARCHITECTURE.md) | `architecture` | [Quyết định](../DECISIONS.md) |
+| Tìm chữ ký, props, capability, lệnh | [Tra cứu](LOOKUP.md) | — | [Developer MCP](DEVELOPER-MCP.md) |
+| Chọn module hay plugin | [Bảng quyết định](../guides/module-vs-plugin.md) | — | [Cách ly plugin](../guides/plugin-isolation.md) |
+
+## Ví dụ đầu cuối
+
+| Cần làm | Ví dụ | Chủ đề (`example <tên>`) |
 |---|---|---|
-| Chạy dev, sinh lại mã, test và gate | [Vòng lặp dev](../guides/dev-loop.md) | [Lệnh theo phạm vi](TASKS.md) |
-| Chọn module hay plugin | [Bảng quyết định](../guides/module-vs-plugin.md) | [Cách ly plugin](../guides/plugin-isolation.md) |
-| Tạo plugin, thêm trường | [CRUD](backend/crud.md) | [Từ generator đến test](examples/simple-crud.md) |
-| JOIN, migration, hiệu năng | [Database](backend/database.md) | [Danh bạ SQL](../guides/core-api/directory.md) |
-| Chọn user, group | [Directory SDK](backend/directory.md) | [Giao việc](examples/user-assignment.md) |
-| Kiểm tra scope, xử lý 403 | [Quyền backend](backend/permissions.md) | [Quyền UI](frontend/permissions.md) |
-| Thay đổi trạng thái | [Audit](backend/audit.md) | [Ví dụ phê duyệt](examples/approval.md) |
-| Xử lý nền, tích hợp | [Jobs](backend/jobs.md) | [Events](backend/events.md) |
-| Thông báo, inbox | [Notify](backend/notifications.md) | [Toast](../../web/packages/webkit-ui/src/components/Toast.tsx) |
-| Đính kèm tài liệu | [Storage](backend/storage.md) | [UploadField](../../web/packages/webkit-ui/src/components/UploadField.tsx) |
-| Duyệt capability, plugin `missing`, workspace | [Vòng đời plugin](backend/plugin-lifecycle.md) | [Hướng dẫn plugin](../guides/plugins.md) |
-| Dashboard, chỉ số | [Datasets](backend/datasets.md) | [Báo cáo](examples/reporting.md) |
-| Bảng, bộ lọc | [Trang danh sách](frontend/list-page.md) | [Trang chi tiết](frontend/detail-page.md) |
-| Tạo, sửa, xác thực | [Form và dialog](frontend/form-dialog.md) | [vi/en](frontend/i18n.md) |
-| MCP, token cá nhân | [MCP](../guides/mcp.md) | [Extensions](../../go/module/ext.go) |
+| Plugin CRUD mới, từ generator đến preflight | [CRUD](examples/simple-crud.md) | `simple-crud` |
+| Gán người phụ trách | [Gán người dùng](examples/user-assignment.md) | `user-assignment` |
+| Trạng thái gửi/duyệt/từ chối | [Phê duyệt](examples/approval.md) | `approval` |
+| Số liệu và widget | [Báo cáo](examples/reporting.md) | `reporting` |
 
-**Khi bị kẹt** dùng [tra cứu symbol](LOOKUP.md) hoặc [lệnh kiểm tra](TASKS.md). Khi sửa chính framework, xem [kiến trúc](ARCHITECTURE.md), [quy tắc](RULES.md) và [quyết định đã ghi nhận](../DECISIONS.md).
+## Backend
+
+| Cần làm | Đọc trước | Chủ đề | Đọc thêm |
+|---|---|---|---|
+| CRUD, thêm trường | [CRUD](backend/crud.md) | `crud` | [Ví dụ](examples/simple-crud.md) |
+| SQL, JOIN, migration | [Database](backend/database.md) | `database` | [Danh bạ SQL](../guides/core-api/directory.md) |
+| Đọc user, group | [Directory](backend/directory.md) | `directory` | [Gán người dùng](examples/user-assignment.md) |
+| Quyền, scope, 403 | [Quyền](backend/permissions.md) | `permissions` | [Quyền UI](frontend/permissions.md) |
+| Ghi dữ liệu có audit | [Audit](backend/audit.md) | `audit` | [`module.Write`](../../go/module/write.go) |
+| Việc nền, lịch | [Jobs](backend/jobs.md) | `jobs` | [Events](backend/events.md) |
+| Phát và nhận sự kiện | [Events](backend/events.md) | `events` | [Jobs](backend/jobs.md) |
+| Thông báo, inbox | [Notify](backend/notifications.md) | `notifications` | [Toast](../../web/packages/webkit-ui/src/components/Toast.tsx) |
+| Lưu file | [Storage](backend/storage.md) | `storage` | [Upload UI](frontend/uploads.md) |
+| Dataset, báo cáo | [Datasets](backend/datasets.md) | `datasets` | [Reporting](../guides/reporting.md) |
+| Duyệt capability, plugin bị chặn | [Vòng đời plugin](backend/plugin-lifecycle.md) | `plugin-lifecycle` | [Plugin](../guides/plugins.md) |
+| Thao tác hàng loạt | [Bulk actions](../guides/bulk-actions.md) | — | [Bulk UI](frontend/bulk-actions.md) |
+| MCP, token cá nhân | [MCP](../guides/mcp.md) | — | [Extensions](../../go/module/ext.go) |
+
+## Frontend
+
+| Cần làm | Đọc trước | Chủ đề | Đọc thêm |
+|---|---|---|---|
+| Đăng ký route, nav, slot | [Routing](frontend/routing.md) | `frontend-routing` | [Kiểu module](../../web/packages/webkit-core/src/modules/types.ts) |
+| Gọi API, query, mutation, lỗi | [Dữ liệu](frontend/data-fetching.md) | `frontend-data` | [API của Inventory](../../plugins/inventory/frontend/api/client.ts) |
+| Bảng, bộ lọc, phân trang | [Trang danh sách](frontend/list-page.md) | `frontend-list` | [ResourceList](../../plugins/inventory/frontend/pages/ResourceList.tsx) |
+| Trang một bản ghi | [Trang chi tiết](frontend/detail-page.md) | `frontend-detail` | [PageTemplates](../../web/packages/webkit-ui/src/templates/PageTemplates.tsx) |
+| Tạo, sửa, xung đột 412 | [Form và dialog](frontend/form-dialog.md) | `frontend-form` | [Form](../../web/packages/webkit-ui/src/components/Form.tsx) |
+| Ẩn/khoá theo quyền | [Quyền UI](frontend/permissions.md) | `frontend-permissions` | [Quyền backend](backend/permissions.md) |
+| Chữ vi/en, ngày số | [i18n](frontend/i18n.md) | `i18n` | [check-i18n](../../web/scripts/check-i18n.mjs) |
+| Ô trang chủ, số liệu | [Widget](frontend/widgets.md) | `frontend-widgets` | [Datasets](backend/datasets.md) |
+| Tải file lên | [Upload](frontend/uploads.md) | `frontend-uploads` | [Storage](backend/storage.md) |
+| Chọn nhiều dòng, import, export | [Bulk](frontend/bulk-actions.md) | `frontend-bulk` | [Hợp đồng bulk](../guides/bulk-actions.md) |
+| Màu, token, sáng/tối | [Theming](frontend/theming.md) | `frontend-theming` | [tokens.css](../../web/packages/webkit-ui/src/styles/tokens.css) |
+| Test UI, e2e | [Kiểm thử](frontend/testing.md) | `frontend-testing` | [testkit](../../web/packages/webkit-testkit/src/index.tsx) |
+
+## Khi bị kẹt
+
+1. Đọc nguyên thông báo lỗi và mã `WEBKIT-...` hoặc `code` problem.
+2. `webkit-plugin doctor <id>` chỉ ra manifest, file sinh, lock và capability thiếu.
+3. [Tra symbol](LOOKUP.md) thay vì đoán chữ ký.
+4. Đọc test gần nhất với mã đang sửa.
