@@ -116,6 +116,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Changed
 
+- Plugin audit: `core_api.audit_append` refuses an entry whose `changes` is larger than 1 MiB (1048576 bytes of its `jsonb` text) with SQLSTATE `22023`, and the plugin transaction rolls back. Record ids, changed fields and short summaries, not whole documents. Core audit entries are unchanged. Migration `202612291500_audit_append_changes_cap`.
 - `web/package.json` `engines` now states the Node.js range the locked web dependencies need: `^22.22.2 || ^24.15.0 || >=26.0.0` (was `>=20`, which `npm ci` in `web/` could not actually satisfy on Node 20). The CLIs in `tools/` keep `>=20`.
 - Docs: `Machines.RequireInTx` (experimental) must be called on the transaction `Deps.Tx.WithTx` passed in, not inside a savepoint that may be rolled back; rolling back that savepoint undoes the check and releases the credential lock before the commit. The architecture document no longer says the lock is held through commit in every case.
 - Tests and CI: the rolling-upgrade check compares with a recent baseline and also covers a machine credential request, job lease takeover and an idempotent retry of a secret-returning route across old and new pods; the mock e2e suite keeps a trace and a screenshot on failure.
