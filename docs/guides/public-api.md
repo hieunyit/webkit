@@ -6,6 +6,8 @@ Mọi gói khác nằm trong `go/internal/...`; quy tắc `internal` của Go ch
 
 ## Danh sách gói public
 
+Tham chiếu chi tiết từng gói: [docs/reference/go](../reference/go/README.md).
+
 Cột **Tier** là nguồn tầng ổn định ([ADR](../adr/ADR-api-stability-tiers.md); symbol Experimental trong gói `stable` xem mục Experimental bên dưới): `stable` (mặc định, áp dụng đủ cam kết bên dưới), `experimental` (có thể đổi ở MINOR), `test-support` (hàm/kiểu export theo SemVer, bản giả có thể thêm method ở MINOR). Danh sách này phải khớp từng dòng với `public` trong `go/internal/apisurface/apisurface_test.go`; số gói không ghi bằng chữ ở nơi khác, hãy trỏ về bảng này.
 
 | Gói | Tier | Dùng cho |

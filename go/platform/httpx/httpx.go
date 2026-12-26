@@ -19,8 +19,8 @@ const (
 	MaxURLLen    = impl.MaxURLLen
 )
 
-// Decode reads a strict JSON body into v: 415 on wrong Content-Type, 413 on >1MB, 400 on bad syntax/unknown
-// fields/excessive depth or array length (SEC-20).
+// Decode reads a strict JSON body into v: 415 on wrong Content-Type, 413 on >1MB, 422 on an unknown field, 400 on
+// bad syntax or excessive depth or array length (SEC-20).
 func Decode(r *http.Request, v any) error { return impl.Decode(r, v) }
 
 // DecodeOptional is like Decode but accepts an empty body (leaves v untouched).
