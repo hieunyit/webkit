@@ -13,6 +13,23 @@ Chạy từ gốc repo. Xem [README](../../README.md) để dựng môi trườn
 | Trang web | Test tệp liên quan, ví dụ `npm --prefix web test -- packages/webkit-ui/src/o3.templates.test.tsx` | `npm --prefix web run typecheck`, `npm --prefix web run lint`, `npm --prefix web run check:i18n` |
 | Shell, import mới | `npm --prefix web run build` | `npm --prefix web run check:budget` trên bản vừa build |
 
+## Lần đầu trên checkout mới
+
+```sh
+(cd web && npm ci)
+npm ci --prefix tools/webkit-plugin --ignore-scripts   # cho context CLI và test CLI
+make db                                                 # Postgres cho dev
+```
+
+DB test nên tách riêng, ví dụ `webkit_test`:
+
+```sh
+docker compose exec db createdb -U webkit webkit_test
+export WEBKIT_TEST_DB='postgres://webkit:webkit@127.0.0.1:5432/webkit_test?sslmode=disable'
+```
+
+Thông tin đăng nhập phải khớp [compose](../../docker-compose.yml) của bạn. Target Go của Makefile chạy trong Docker.
+
 ## Vòng lặp nhanh và bước chốt
 
 Khi đang sửa, chỉ chạy kiểm tra sát thay đổi. Gate đầy đủ để cho bước chốt.

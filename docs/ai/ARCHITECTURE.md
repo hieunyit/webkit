@@ -2,6 +2,22 @@
 
 Webkit ghép các module Go vào một binary. [Điểm khởi động](../../cmd/server/) đăng ký plugin được biên dịch cùng ứng dụng. [Shell React](../../web/packages/webkit-app/src/) nạp giao diện của workspace qua registry sinh tự động. Cài thêm mã plugin cần đồng bộ và build lại. Bật/tắt plugin đã có là thao tác runtime.
 
+## Thư mục
+
+| Thư mục | Vai trò |
+|---|---|
+| `cmd/` | Binary; `plugins_gen.go` đăng ký plugin được biên dịch |
+| `go/` | Core và gói công khai ([go/AGENTS](../../go/AGENTS.md)) |
+| `web/` | Thư viện React, shell, app demo ([web/AGENTS](../../web/AGENTS.md)) |
+| `plugins/` | Nghiệp vụ ([plugins/AGENTS](../../plugins/AGENTS.md)) |
+| `api/` | OpenAPI của core |
+| `contracts/` | Catalog SQL `core_api` và profile |
+| `tools/` | CLI `webkit-plugin`, docs-check |
+
+## Đường đi của một request
+
+Trang React → client typed (`Csrf-Token`, `Idempotency-Key`, `If-Match`) → middleware core (phiên, CSRF, kiểm quyền của route) → handler của module → transaction (dữ liệu và audit) → problem+json khi lỗi.
+
 ## Theo dấu một request
 
 | Lớp | Nơi đọc | Câu hỏi |

@@ -1,17 +1,34 @@
 # Webkit cho coding agent
 
-Nếu đã cài dependency cho [Context CLI và Developer MCP](docs/ai/DEVELOPER-MCP.md), dùng `node tools/webkit-plugin/bin/webkit-plugin.mjs context list` hoặc gọi `webkit_context`. Chỉ lấy chủ đề liên quan.
+Webkit là khung ứng dụng nội bộ: Go modular monolith và shell React. Nghiệp vụ mới nằm trong plugin `plugins/<id>/`.
 
-Đọc [luật cứng hay vấp](docs/ai/RULES.md#luật-cứng-hay-vấp) trước khi sửa. Bắt đầu từ [bảng tra theo nhiệm vụ](docs/ai/INDEX.md). Chọn một hàng và mở đúng tệp nguồn liên quan. Với thay đổi nhỏ, đọc test gần nhất trước khi mở thêm tài liệu. Các lệnh trong bộ hướng dẫn chạy từ gốc repo trừ khi ghi rõ thư mục khác.
+## Làm theo thứ tự
+
+1. **Đọc [luật cứng hay vấp](docs/ai/RULES.md#luật-cứng-hay-vấp).** Vài lỗi trong đó làm hỏng migration hoặc CI.
+2. **Mở [bảng tra theo nhiệm vụ](docs/ai/INDEX.md)**, chọn một hàng, đọc đúng trang và tệp nguồn của nó. Nếu đã cài dependency cho [Context CLI và Developer MCP](docs/ai/DEVELOPER-MCP.md), dùng `node tools/webkit-plugin/bin/webkit-plugin.mjs context list` hoặc gọi `webkit_context`. Chỉ lấy chủ đề liên quan.
+3. Đọc test gần nhất trước khi sửa. Đừng đoán chữ ký: [tra cứu trực tiếp](docs/ai/LOOKUP.md).
+4. `git status --short` trước và sau khi sinh mã. Giữ nguyên thay đổi ngoài phạm vi.
+5. Sửa, chạy kiểm tra sát thay đổi, rồi chạy bước chốt.
+
+Lệnh chạy từ gốc repo trừ khi ghi rõ khác. CLI không có trên `PATH`; `webkit-plugin` nghĩa là `node tools/webkit-plugin/bin/webkit-plugin.mjs`.
 
 ## Chọn phạm vi
 
-- Nghiệp vụ mới dùng [plugin](plugins/AGENTS.md). Backend và frontend của plugin cùng nằm trong `plugins/<id>/`. Tham khảo [Inventory](plugins/inventory/plugin.yaml) theo từng chức năng.
-- Khi sửa nền tảng, đọc hướng dẫn [Go](go/AGENTS.md) hoặc [web](web/AGENTS.md) gần mã đang sửa. [Bản đồ kiến trúc](docs/ai/ARCHITECTURE.md) dùng khi thay đổi qua nhiều lớp.
-- Kiểm tra `git status --short` trước và sau khi sinh mã. Giữ nguyên thay đổi ngoài phạm vi. Phân biệt kế hoạch trong docs với chức năng có trong checkout bằng [tra cứu trực tiếp](docs/ai/LOOKUP.md).
+| Bạn đang làm | Đọc |
+|---|---|
+| Nghiệp vụ mới | [plugins/AGENTS.md](plugins/AGENTS.md). Tạo bằng `webkit-plugin new <id> --crud` |
+| Sửa nền tảng Go | [go/AGENTS.md](go/AGENTS.md) |
+| Sửa thư viện hoặc shell web | [web/AGENTS.md](web/AGENTS.md) |
+| Thay đổi qua nhiều lớp | [Bản đồ kiến trúc](docs/ai/ARCHITECTURE.md) |
+
+Tài liệu trong `docs/` có cả kế hoạch. Chỉ coi một chức năng là có khi thấy nó trong mã.
 
 ## Khi thay đổi hợp đồng
 
-1. Sửa nguồn OpenAPI, manifest hoặc catalog trước, rồi dùng [lệnh đồng bộ tương ứng](docs/ai/TASKS.md). Kiểm tra diff của mã sinh, quyền, lockfile và migration.
-2. Tách quyền kỹ thuật của plugin khỏi quyền và scope của người dùng. Kiểm cả trường hợp bị từ chối. Xem [quy tắc chung](docs/ai/RULES.md) cho thao tác ghi, PII và API.
-3. Chạy test sát thay đổi rồi mở rộng theo phạm vi ảnh hưởng ([vòng lặp nhanh và bước chốt](docs/ai/TASKS.md#vòng-lặp-nhanh-và-bước-chốt)). Báo lệnh đã chạy, kết quả, bước bị bỏ qua và rủi ro chưa kiểm chứng. Khi chia việc, chuyển đường dẫn, symbol và lỗi cụ thể thay vì toàn bộ log.
+1. Sửa nguồn trước (OpenAPI, `plugin.yaml`, catalog), rồi chạy [lệnh đồng bộ tương ứng](docs/ai/TASKS.md). Đọc diff của mã sinh, quyền, lockfile và migration.
+2. Tách ba thứ: capability của plugin, permission của người dùng, scope dữ liệu. Test cả trường hợp bị từ chối.
+3. Chạy test sát thay đổi rồi mở rộng theo phạm vi ảnh hưởng ([vòng lặp nhanh và bước chốt](docs/ai/TASKS.md#vòng-lặp-nhanh-và-bước-chốt)).
+
+## Báo cáo khi xong
+
+Nêu lệnh đã chạy, kết quả, bước bị bỏ qua (kể cả test `SKIP` vì thiếu DB) và rủi ro chưa kiểm chứng. Khi giao việc cho agent khác, gửi đường dẫn, symbol và lỗi cụ thể thay vì toàn bộ log.

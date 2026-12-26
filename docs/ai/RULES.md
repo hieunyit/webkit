@@ -4,6 +4,9 @@
 
 | Đừng | Hãy |
 |---|---|
+| Đoán chữ ký, props, tên capability | [Tra cứu](LOOKUP.md) trong checkout |
+| Gọi `fetch`, import plugin khác, JOIN `core.*` trong plugin | Client typed, service/slot, SDK hoặc view được cấp |
+| Sửa `manifest.go`, `plugins_gen.*`, `plugins.lock` bằng tay | Sửa `plugin.yaml` rồi `webkit-plugin sync` |
 | Sửa migration đã phát hành (kể cả thêm một dòng) | Tạo migration mới với timestamp lớn hơn file cuối cùng |
 | Sửa tay mã sinh: `store/*.sql.go` của sqlc, `oapi`, `schema.d.ts`, `schema.zod.ts` | Sửa query/spec nguồn rồi chạy generator. sqlc: `docker run --rm -v "$PWD":/src -w /src/<thư mục có sqlc.yaml> sqlc/sqlc:1.27.0 generate`. Chỉ commit file sinh thuộc thay đổi của mình |
 | Sửa `api/*.openapi.yaml` mà không ghi lại | Thêm mục `x-changelog`, chạy `make gen-api` và `npm --prefix web run gen:api` |
@@ -16,6 +19,13 @@
 | Chép nguyên plugin Inventory | `webkit-plugin new <id> --crud`, tra Inventory theo từng chức năng ([plugins/AGENTS.md](../../plugins/AGENTS.md)) |
 | Ghi CHANGELOG ở cuối file hay mục phiên bản cũ | Ghi dưới `## [Unreleased]`, viết tiếng Anh trong mục `### Added` / `### Changed` / `### Fixed` / `### Breaking` / `### Migration notes` |
 | Gọi `make gen` | Không có target này; xem [lệnh theo phạm vi](TASKS.md) |
+
+## Vì sao có các luật này
+
+- Migration đã phát hành đã chạy ở nơi khác; sửa nó làm DB các môi trường lệch nhau.
+- Mã sinh bị ghi đè ở lần sinh sau, và gate so file sinh với nguồn.
+- `code` ổn định là thứ client rẽ nhánh và dịch; message có thể đổi.
+- Scanner nới ra thì lỗi sau cùng loại cũng lọt.
 
 Test Go cần DB chạy với Postgres test riêng: đặt `WEBKIT_TEST_DB` (`WEBKIT_TEST_DB_URL` là bí danh cũ, chỉ dùng khi biến chuẩn trống). Test thiếu DB thì skip, dùng `go test -v` để thấy.
 

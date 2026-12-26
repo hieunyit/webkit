@@ -9,6 +9,10 @@ const topics = {
     .split(' ').map(id => [id, 'backend/' + id])),
   'frontend-list': 'frontend/list-page', 'frontend-detail': 'frontend/detail-page',
   'frontend-form': 'frontend/form-dialog', 'frontend-permissions': 'frontend/permissions',
+  'frontend-routing': 'frontend/routing', 'frontend-data': 'frontend/data-fetching',
+  'frontend-widgets': 'frontend/widgets', 'frontend-uploads': 'frontend/uploads',
+  'frontend-theming': 'frontend/theming', 'frontend-bulk': 'frontend/bulk-actions',
+  'frontend-testing': 'frontend/testing',
   i18n: 'frontend/i18n', architecture: 'ARCHITECTURE', rules: 'RULES', tasks: 'TASKS',
 };
 const examples = ['simple-crud', 'user-assignment', 'approval', 'reporting'];
