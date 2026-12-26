@@ -788,7 +788,7 @@ jobs:
     permissions:
       contents: read
     needs: [build-image]
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+    # No event filter: ci-gate needs this job on every event (pull requests, master, tags, manual runs).
     services:
       postgres:
         image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
@@ -932,7 +932,7 @@ jobs:
     permissions:
       contents: read
     if: always() # a gate that is skipped counts as passed for a required check
-    needs: [lint, actionlint, api-breaking, core-api-compat, rolling-upgrade, test-go, plugins, plugin-scaffold, test-web, test-contract, e2e-real, security-scan, contract-fuzz]
+    needs: [lint, actionlint, api-breaking, core-api-compat, rolling-upgrade, test-go, plugins, plugin-scaffold, test-web, test-contract, e2e-real, security-scan, contract-fuzz, build-image, dast]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Every required job succeeded
