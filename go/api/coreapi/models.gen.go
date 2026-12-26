@@ -72,13 +72,13 @@ func (e BatchFailedProblemCode) Valid() bool {
 
 // Defines values for BatchFailedProblemStatus.
 const (
-	N422 BatchFailedProblemStatus = 422
+	BatchFailedProblemStatusN422 BatchFailedProblemStatus = 422
 )
 
 // Valid indicates whether the value is a known member of the BatchFailedProblemStatus enum.
 func (e BatchFailedProblemStatus) Valid() bool {
 	switch e {
-	case N422:
+	case BatchFailedProblemStatusN422:
 		return true
 	default:
 		return false
@@ -105,16 +105,16 @@ func (e BatchItemResultStatus) Valid() bool {
 
 // Defines values for BatchResultMode.
 const (
-	AllOrNothing BatchResultMode = "all_or_nothing"
-	PerItem      BatchResultMode = "per_item"
+	BatchResultModeAllOrNothing BatchResultMode = "all_or_nothing"
+	BatchResultModePerItem      BatchResultMode = "per_item"
 )
 
 // Valid indicates whether the value is a known member of the BatchResultMode enum.
 func (e BatchResultMode) Valid() bool {
 	switch e {
-	case AllOrNothing:
+	case BatchResultModeAllOrNothing:
 		return true
-	case PerItem:
+	case BatchResultModePerItem:
 		return true
 	default:
 		return false
@@ -123,28 +123,28 @@ func (e BatchResultMode) Valid() bool {
 
 // Defines values for ChartType.
 const (
-	Area  ChartType = "area"
-	Bar   ChartType = "bar"
-	Donut ChartType = "donut"
-	Kpi   ChartType = "kpi"
-	Line  ChartType = "line"
-	Table ChartType = "table"
+	ChartTypeArea  ChartType = "area"
+	ChartTypeBar   ChartType = "bar"
+	ChartTypeDonut ChartType = "donut"
+	ChartTypeKpi   ChartType = "kpi"
+	ChartTypeLine  ChartType = "line"
+	ChartTypeTable ChartType = "table"
 )
 
 // Valid indicates whether the value is a known member of the ChartType enum.
 func (e ChartType) Valid() bool {
 	switch e {
-	case Area:
+	case ChartTypeArea:
 		return true
-	case Bar:
+	case ChartTypeBar:
 		return true
-	case Donut:
+	case ChartTypeDonut:
 		return true
-	case Kpi:
+	case ChartTypeKpi:
 		return true
-	case Line:
+	case ChartTypeLine:
 		return true
-	case Table:
+	case ChartTypeTable:
 		return true
 	default:
 		return false
@@ -153,16 +153,16 @@ func (e ChartType) Valid() bool {
 
 // Defines values for DatasetColumnRole.
 const (
-	Dimension DatasetColumnRole = "dimension"
-	Metric    DatasetColumnRole = "metric"
+	DatasetColumnRoleDimension DatasetColumnRole = "dimension"
+	DatasetColumnRoleMetric    DatasetColumnRole = "metric"
 )
 
 // Valid indicates whether the value is a known member of the DatasetColumnRole enum.
 func (e DatasetColumnRole) Valid() bool {
 	switch e {
-	case Dimension:
+	case DatasetColumnRoleDimension:
 		return true
-	case Metric:
+	case DatasetColumnRoleMetric:
 		return true
 	default:
 		return false
@@ -228,28 +228,28 @@ func (e DatasetFilterOps) Valid() bool {
 
 // Defines values for DatasetMetricAggregation.
 const (
-	Avg           DatasetMetricAggregation = "avg"
-	Count         DatasetMetricAggregation = "count"
-	CountDistinct DatasetMetricAggregation = "count_distinct"
-	Max           DatasetMetricAggregation = "max"
-	Min           DatasetMetricAggregation = "min"
-	Sum           DatasetMetricAggregation = "sum"
+	DatasetMetricAggregationAvg           DatasetMetricAggregation = "avg"
+	DatasetMetricAggregationCount         DatasetMetricAggregation = "count"
+	DatasetMetricAggregationCountDistinct DatasetMetricAggregation = "count_distinct"
+	DatasetMetricAggregationMax           DatasetMetricAggregation = "max"
+	DatasetMetricAggregationMin           DatasetMetricAggregation = "min"
+	DatasetMetricAggregationSum           DatasetMetricAggregation = "sum"
 )
 
 // Valid indicates whether the value is a known member of the DatasetMetricAggregation enum.
 func (e DatasetMetricAggregation) Valid() bool {
 	switch e {
-	case Avg:
+	case DatasetMetricAggregationAvg:
 		return true
-	case Count:
+	case DatasetMetricAggregationCount:
 		return true
-	case CountDistinct:
+	case DatasetMetricAggregationCountDistinct:
 		return true
-	case Max:
+	case DatasetMetricAggregationMax:
 		return true
-	case Min:
+	case DatasetMetricAggregationMin:
 		return true
-	case Sum:
+	case DatasetMetricAggregationSum:
 		return true
 	default:
 		return false
@@ -645,19 +645,19 @@ func (e ImportRowStatus) Valid() bool {
 
 // Defines values for IntegrationPolicyAuthType.
 const (
-	Basic  IntegrationPolicyAuthType = "basic"
-	Bearer IntegrationPolicyAuthType = "bearer"
-	Header IntegrationPolicyAuthType = "header"
+	IntegrationPolicyAuthTypeBasic  IntegrationPolicyAuthType = "basic"
+	IntegrationPolicyAuthTypeBearer IntegrationPolicyAuthType = "bearer"
+	IntegrationPolicyAuthTypeHeader IntegrationPolicyAuthType = "header"
 )
 
 // Valid indicates whether the value is a known member of the IntegrationPolicyAuthType enum.
 func (e IntegrationPolicyAuthType) Valid() bool {
 	switch e {
-	case Basic:
+	case IntegrationPolicyAuthTypeBasic:
 		return true
-	case Bearer:
+	case IntegrationPolicyAuthTypeBearer:
 		return true
-	case Header:
+	case IntegrationPolicyAuthTypeHeader:
 		return true
 	default:
 		return false
@@ -666,34 +666,34 @@ func (e IntegrationPolicyAuthType) Valid() bool {
 
 // Defines values for IntegrationPolicyChangeField.
 const (
-	AllowHttp     IntegrationPolicyChangeField = "allow_http"
-	AllowPrivate  IntegrationPolicyChangeField = "allow_private"
-	AllowedCidrs  IntegrationPolicyChangeField = "allowed_cidrs"
-	Auth          IntegrationPolicyChangeField = "auth"
-	Hosts         IntegrationPolicyChangeField = "hosts"
-	MaxResponseMb IntegrationPolicyChangeField = "max_response_mb"
-	Ports         IntegrationPolicyChangeField = "ports"
-	TimeoutMs     IntegrationPolicyChangeField = "timeout_ms"
+	IntegrationPolicyChangeFieldAllowHttp     IntegrationPolicyChangeField = "allow_http"
+	IntegrationPolicyChangeFieldAllowPrivate  IntegrationPolicyChangeField = "allow_private"
+	IntegrationPolicyChangeFieldAllowedCidrs  IntegrationPolicyChangeField = "allowed_cidrs"
+	IntegrationPolicyChangeFieldAuth          IntegrationPolicyChangeField = "auth"
+	IntegrationPolicyChangeFieldHosts         IntegrationPolicyChangeField = "hosts"
+	IntegrationPolicyChangeFieldMaxResponseMb IntegrationPolicyChangeField = "max_response_mb"
+	IntegrationPolicyChangeFieldPorts         IntegrationPolicyChangeField = "ports"
+	IntegrationPolicyChangeFieldTimeoutMs     IntegrationPolicyChangeField = "timeout_ms"
 )
 
 // Valid indicates whether the value is a known member of the IntegrationPolicyChangeField enum.
 func (e IntegrationPolicyChangeField) Valid() bool {
 	switch e {
-	case AllowHttp:
+	case IntegrationPolicyChangeFieldAllowHttp:
 		return true
-	case AllowPrivate:
+	case IntegrationPolicyChangeFieldAllowPrivate:
 		return true
-	case AllowedCidrs:
+	case IntegrationPolicyChangeFieldAllowedCidrs:
 		return true
-	case Auth:
+	case IntegrationPolicyChangeFieldAuth:
 		return true
-	case Hosts:
+	case IntegrationPolicyChangeFieldHosts:
 		return true
-	case MaxResponseMb:
+	case IntegrationPolicyChangeFieldMaxResponseMb:
 		return true
-	case Ports:
+	case IntegrationPolicyChangeFieldPorts:
 		return true
-	case TimeoutMs:
+	case IntegrationPolicyChangeFieldTimeoutMs:
 		return true
 	default:
 		return false
@@ -702,16 +702,16 @@ func (e IntegrationPolicyChangeField) Valid() bool {
 
 // Defines values for IntegrationPolicyChangeKind.
 const (
-	Narrow IntegrationPolicyChangeKind = "narrow"
-	Widen  IntegrationPolicyChangeKind = "widen"
+	IntegrationPolicyChangeKindNarrow IntegrationPolicyChangeKind = "narrow"
+	IntegrationPolicyChangeKindWiden  IntegrationPolicyChangeKind = "widen"
 )
 
 // Valid indicates whether the value is a known member of the IntegrationPolicyChangeKind enum.
 func (e IntegrationPolicyChangeKind) Valid() bool {
 	switch e {
-	case Narrow:
+	case IntegrationPolicyChangeKindNarrow:
 		return true
-	case Widen:
+	case IntegrationPolicyChangeKindWiden:
 		return true
 	default:
 		return false
@@ -720,19 +720,19 @@ func (e IntegrationPolicyChangeKind) Valid() bool {
 
 // Defines values for IntegrationPolicyStatusStatus.
 const (
-	Approved   IntegrationPolicyStatusStatus = "approved"
-	Pending    IntegrationPolicyStatusStatus = "pending"
-	Unapproved IntegrationPolicyStatusStatus = "unapproved"
+	IntegrationPolicyStatusStatusApproved   IntegrationPolicyStatusStatus = "approved"
+	IntegrationPolicyStatusStatusPending    IntegrationPolicyStatusStatus = "pending"
+	IntegrationPolicyStatusStatusUnapproved IntegrationPolicyStatusStatus = "unapproved"
 )
 
 // Valid indicates whether the value is a known member of the IntegrationPolicyStatusStatus enum.
 func (e IntegrationPolicyStatusStatus) Valid() bool {
 	switch e {
-	case Approved:
+	case IntegrationPolicyStatusStatusApproved:
 		return true
-	case Pending:
+	case IntegrationPolicyStatusStatusPending:
 		return true
-	case Unapproved:
+	case IntegrationPolicyStatusStatusUnapproved:
 		return true
 	default:
 		return false
@@ -888,16 +888,16 @@ func (e PermissionSourceViaType) Valid() bool {
 
 // Defines values for PluginApprovalMode.
 const (
-	Git PluginApprovalMode = "git"
-	Ui  PluginApprovalMode = "ui"
+	PluginApprovalModeGit PluginApprovalMode = "git"
+	PluginApprovalModeUi  PluginApprovalMode = "ui"
 )
 
 // Valid indicates whether the value is a known member of the PluginApprovalMode enum.
 func (e PluginApprovalMode) Valid() bool {
 	switch e {
-	case Git:
+	case PluginApprovalModeGit:
 		return true
-	case Ui:
+	case PluginApprovalModeUi:
 		return true
 	default:
 		return false
@@ -906,19 +906,19 @@ func (e PluginApprovalMode) Valid() bool {
 
 // Defines values for PluginIsolation.
 const (
-	Isolated PluginIsolation = "isolated"
-	Remote   PluginIsolation = "remote"
-	Trusted  PluginIsolation = "trusted"
+	PluginIsolationIsolated PluginIsolation = "isolated"
+	PluginIsolationRemote   PluginIsolation = "remote"
+	PluginIsolationTrusted  PluginIsolation = "trusted"
 )
 
 // Valid indicates whether the value is a known member of the PluginIsolation enum.
 func (e PluginIsolation) Valid() bool {
 	switch e {
-	case Isolated:
+	case PluginIsolationIsolated:
 		return true
-	case Remote:
+	case PluginIsolationRemote:
 		return true
-	case Trusted:
+	case PluginIsolationTrusted:
 		return true
 	default:
 		return false
@@ -957,31 +957,31 @@ func (e PluginState) Valid() bool {
 
 // Defines values for PluginStateReason.
 const (
-	BreakerExhausted    PluginStateReason = "breaker_exhausted"
-	BreakerTripped      PluginStateReason = "breaker_tripped"
-	CapabilityViolation PluginStateReason = "capability_violation"
-	DependencyMissing   PluginStateReason = "dependency_missing"
-	DepsFailed          PluginStateReason = "deps_failed"
-	Incompatible        PluginStateReason = "incompatible"
-	InitFailed          PluginStateReason = "init_failed"
+	PluginStateReasonBreakerExhausted    PluginStateReason = "breaker_exhausted"
+	PluginStateReasonBreakerTripped      PluginStateReason = "breaker_tripped"
+	PluginStateReasonCapabilityViolation PluginStateReason = "capability_violation"
+	PluginStateReasonDependencyMissing   PluginStateReason = "dependency_missing"
+	PluginStateReasonDepsFailed          PluginStateReason = "deps_failed"
+	PluginStateReasonIncompatible        PluginStateReason = "incompatible"
+	PluginStateReasonInitFailed          PluginStateReason = "init_failed"
 )
 
 // Valid indicates whether the value is a known member of the PluginStateReason enum.
 func (e PluginStateReason) Valid() bool {
 	switch e {
-	case BreakerExhausted:
+	case PluginStateReasonBreakerExhausted:
 		return true
-	case BreakerTripped:
+	case PluginStateReasonBreakerTripped:
 		return true
-	case CapabilityViolation:
+	case PluginStateReasonCapabilityViolation:
 		return true
-	case DependencyMissing:
+	case PluginStateReasonDependencyMissing:
 		return true
-	case DepsFailed:
+	case PluginStateReasonDepsFailed:
 		return true
-	case Incompatible:
+	case PluginStateReasonIncompatible:
 		return true
-	case InitFailed:
+	case PluginStateReasonInitFailed:
 		return true
 	default:
 		return false
@@ -1011,16 +1011,16 @@ func (e PluginTier) Valid() bool {
 
 // Defines values for PluginCapabilitiesCoreReferences.
 const (
-	Groups PluginCapabilitiesCoreReferences = "groups"
-	Users  PluginCapabilitiesCoreReferences = "users"
+	PluginCapabilitiesCoreReferencesGroups PluginCapabilitiesCoreReferences = "groups"
+	PluginCapabilitiesCoreReferencesUsers  PluginCapabilitiesCoreReferences = "users"
 )
 
 // Valid indicates whether the value is a known member of the PluginCapabilitiesCoreReferences enum.
 func (e PluginCapabilitiesCoreReferences) Valid() bool {
 	switch e {
-	case Groups:
+	case PluginCapabilitiesCoreReferencesGroups:
 		return true
-	case Users:
+	case PluginCapabilitiesCoreReferencesUsers:
 		return true
 	default:
 		return false

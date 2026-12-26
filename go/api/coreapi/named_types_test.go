@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"strings"
 	"testing"
 )
 
@@ -46,6 +47,38 @@ func TestGeneratedModelsHaveNoAnonymousStructs(t *testing.T) {
 					owner = ts.Name.Name + "." + field.Names[0].Name
 				}
 				check(owner, field.Type)
+			}
+		}
+	}
+}
+
+// TestEnumConstantsCarryTheirTypeName keeps enum constants from competing for one name: without the type prefix,
+// two enums with the same value (pending, user...) would make oapi-codegen pick a different name for one of them the
+// day the second enum is added, renaming a constant downstream code already uses. oapi-codegen.yaml sets
+// compatibility.always-prefix-enum-values; this test fails if that option is dropped.
+func TestEnumConstantsCarryTheirTypeName(t *testing.T) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "models.gen.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, decl := range f.Decls {
+		gd, ok := decl.(*ast.GenDecl)
+		if !ok || gd.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			vs := spec.(*ast.ValueSpec)
+			typ, ok := vs.Type.(*ast.Ident)
+			if !ok {
+				continue
+			}
+			for _, name := range vs.Names {
+				if !strings.HasPrefix(name.Name, typ.Name) {
+					t.Errorf("%s: enum constant %s does not start with its type name %s; keep "+
+						"compatibility.always-prefix-enum-values in go/api/coreapi/oapi-codegen.yaml",
+						fset.Position(name.Pos()), name.Name, typ.Name)
+				}
 			}
 		}
 	}

@@ -228,7 +228,7 @@ Thông báo trước đây hẹn thay đổi này cho bản major sau; nó có h
 ### 16. Go API `coreapi`: object lồng nhau có kiểu tên
 
 - **Trước:** model trong `go/api/coreapi` dùng struct ẩn danh cho object lồng nhau, ví dụ `User.Groups` là `*[]struct{Id Id; Name string}`. Thêm một trường tuỳ chọn vào object đó trong spec làm code Go dùng struct ẩn danh không còn biên dịch.
-- **Sau:** mỗi object lồng nhau là schema có tên, field dùng kiểu Go có tên (`User.Groups` là `*[]coreapi.UserGroupRef`, `Job.Progress` là `coreapi.JobProgress`, `Plugin.Routes` là `[]coreapi.PluginRoute`...). Một số kiểu enum đổi tên theo, ví dụ `DatasetMetricsAggregation` thành `DatasetMetricAggregation`, ba kiểu role của cột gộp thành `DatasetColumnRole`. Danh sách đầy đủ ở CHANGELOG. HTTP API và kiểu TypeScript của các trường không đổi.
+- **Sau:** mỗi object lồng nhau là schema có tên, field dùng kiểu Go có tên (`User.Groups` là `*[]coreapi.UserGroupRef`, `Job.Progress` là `coreapi.JobProgress`, `Plugin.Routes` là `[]coreapi.PluginRoute`...). Một số kiểu enum đổi tên theo, ví dụ `DatasetMetricsAggregation` thành `DatasetMetricAggregation`, ba kiểu role của cột gộp thành `DatasetColumnRole`. Hằng enum luôn mang tiền tố là tên kiểu, ví dụ `Pending` thành `IntegrationPolicyStatusStatusPending`, `Bar` thành `ChartTypeBar`. Danh sách đầy đủ ở CHANGELOG. HTTP API và kiểu TypeScript của các trường không đổi.
 - **Việc cần làm:** thay literal và khai báo struct ẩn danh bằng kiểu có tên, đổi tên kiểu và hằng enum theo CHANGELOG. Trình biên dịch chỉ ra mọi chỗ cần sửa.
 - **Rollback:** revert code cùng lúc với phiên bản webkit. Không có dữ liệu bị ảnh hưởng.
 
