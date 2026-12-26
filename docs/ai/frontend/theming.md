@@ -9,7 +9,7 @@ Không viết màu cứng. Dùng component của `@hieunyit/webkit-ui`; khi cầ
 <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">…</p>
 ```
 
-Dạng đầu dùng [preset Tailwind](../../../web/packages/tailwind.preset.js) (`bg-wk-surface`, `border-wk-border`, `text-wk-danger`, `p-wk-4`...). Cả hai dạng đều được.
+Dạng đầu dùng [preset Tailwind](../../../web/tailwind.preset.js) (`bg-wk-surface`, `border-wk-border`, `text-wk-danger`, `p-wk-4`...). Cả hai dạng đều được.
 
 | Nhóm | Token |
 |---|---|
