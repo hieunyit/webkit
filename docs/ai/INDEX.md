@@ -38,7 +38,14 @@ Lấy đúng một chủ đề bằng CLI: `node tools/webkit-plugin/bin/webkit-
 | Lưu file | [Storage](backend/storage.md) | `storage` | [Upload UI](frontend/uploads.md) |
 | Dataset, báo cáo | [Datasets](backend/datasets.md) | `datasets` | [Reporting](../guides/reporting.md) |
 | Duyệt capability, plugin bị chặn | [Vòng đời plugin](backend/plugin-lifecycle.md) | `plugin-lifecycle` | [Plugin](../guides/plugins.md) |
-| Thao tác hàng loạt | [Bulk actions](../guides/bulk-actions.md) | — | [Bulk UI](frontend/bulk-actions.md) |
+| Route, đọc body, validate, mã lỗi | [Route và lỗi](backend/routes-and-errors.md) | `routes-and-errors` | [Tham chiếu httpx](../reference/go/httpx.md) |
+| Idempotency-Key, thao tác hàng loạt | [Batch và idempotency](backend/batch-and-idempotency.md) | `batch-and-idempotency` | [Bulk UI](frontend/bulk-actions.md) |
+| Cấu hình, setting, secret | [Config](backend/config.md) | `config` | [Khoá cấu hình](../reference/config.md) |
+| Gọi HTTP ra ngoài, integration | [HTTP ra ngoài](backend/http-egress.md) | `http-egress` | [Luật bảo mật plugin](../guides/plugin-security-rules.md) |
+| File tạm khi xử lý | [Workspace](backend/workspace.md) | `workspace` | [Jobs](backend/jobs.md) |
+| Tìm kiếm, quyền sở hữu, privacy, import/export | [Extensions](backend/extensions.md) | `extensions` | [`module.Extensions`](../../go/module/ext.go) |
+| Test backend | [Kiểm thử backend](backend/testing.md) | `testing` | [Tham chiếu testkit](../reference/go/testkit.md) |
+| Thao tác hàng loạt (hợp đồng API) | [Bulk actions](../guides/bulk-actions.md) | — | [Bulk UI](frontend/bulk-actions.md) |
 | MCP, token cá nhân | [MCP](../guides/mcp.md) | — | [Extensions](../../go/module/ext.go) |
 
 ## Frontend
@@ -58,9 +65,18 @@ Lấy đúng một chủ đề bằng CLI: `node tools/webkit-plugin/bin/webkit-
 | Màu, token, sáng/tối | [Theming](frontend/theming.md) | `frontend-theming` | [tokens.css](../../web/packages/webkit-ui/src/styles/tokens.css) |
 | Test UI, e2e | [Kiểm thử](frontend/testing.md) | `frontend-testing` | [testkit](../../web/packages/webkit-testkit/src/index.tsx) |
 
+## Tham chiếu SDK
+
+| Cần | Đọc |
+|---|---|
+| Chữ ký, mặc định, lỗi của từng gói Go public | [SDK Go](../reference/go/README.md) |
+| Export của `@webkit/core`, `ui`, `app`, `testkit` | [SDK web](../reference/web/README.md) |
+| Khoá cấu hình `webkit.yaml` | [Cấu hình](../reference/config.md) |
+
 ## Khi bị kẹt
 
 1. Đọc nguyên thông báo lỗi và mã `WEBKIT-...` hoặc `code` problem.
 2. `webkit-plugin doctor <id>` chỉ ra manifest, file sinh, lock và capability thiếu.
 3. [Tra symbol](LOOKUP.md) thay vì đoán chữ ký.
 4. Đọc test gần nhất với mã đang sửa.
+5. Tra [xử lý sự cố](../guides/troubleshooting.md) theo mã lỗi.
