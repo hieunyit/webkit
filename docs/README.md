@@ -6,6 +6,8 @@ Bắt đầu từ [README của repo](../README.md). Chạy lần đầu: [getti
 
 - [Kiến trúc](ARCHITECTURE.md), [quy ước](CONVENTIONS.md), [tương thích và phiên bản](COMPATIBILITY.md), [đặc tả](spec.md)
 - [Hướng dẫn](guides/): [viết module](guides/module-authoring.md), [plugin](guides/plugins.md), [API công khai](guides/public-api.md), [nâng cấp](guides/upgrading.md)
+- Tham chiếu: [SDK Go](reference/go/README.md), [SDK web](reference/web/README.md), [cấu hình](reference/config.md)
+- Gặp lỗi: [xử lý sự cố](guides/troubleshooting.md)
 
 ## Vận hành
 

@@ -5,7 +5,8 @@ import path from 'node:path';
 import { CliError, yaml } from './util.mjs';
 
 const topics = {
-  ...Object.fromEntries('crud database directory permissions audit jobs events storage datasets notifications plugin-lifecycle'
+  ...Object.fromEntries(('crud database directory permissions audit jobs events storage datasets notifications plugin-lifecycle'
+    + ' routes-and-errors batch-and-idempotency config http-egress workspace extensions testing')
     .split(' ').map(id => [id, 'backend/' + id])),
   'frontend-list': 'frontend/list-page', 'frontend-detail': 'frontend/detail-page',
   'frontend-form': 'frontend/form-dialog', 'frontend-permissions': 'frontend/permissions',
@@ -16,7 +17,10 @@ const topics = {
   i18n: 'frontend/i18n', architecture: 'ARCHITECTURE', rules: 'RULES', tasks: 'TASKS',
 };
 const examples = ['simple-crud', 'user-assignment', 'approval', 'reporting'];
-const aliases = { notify: 'notifications', dataset: 'datasets', reporting: 'datasets' };
+const aliases = {
+  notify: 'notifications', dataset: 'datasets', reporting: 'datasets',
+  errors: 'routes-and-errors', idempotency: 'batch-and-idempotency', secrets: 'config', egress: 'http-egress',
+};
 
 export const tools = {
   context: ['webkit_context', 'Task guides. Comma-separated IDs, e.g. crud,directory,audit,notify,dataset.'],
