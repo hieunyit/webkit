@@ -1,13 +1,74 @@
 # Dataset báo cáo
 
-Đăng ký provider trong `Extensions().Datasets`. Provider có `Dataset() module.DatasetSpec` và `Query(ctx context.Context, q module.DatasetQuery) (*module.DatasetResult, error)`. Khai báo ID dạng `<module>.<name>`, metrics, dimensions, filters, quyền, và trần thời gian/số dòng. Plugin khai báo ID được cung cấp trong `capabilities.datasets`. [Hợp đồng dataset](../../../go/module/dataset.go), [Extensions](../../../go/module/ext.go).
+Dataset đưa số liệu **đã gộp** ra dashboard và cho plugin khác, qua allowlist chỉ số, chiều và bộ lọc. Không dùng để trả dòng thô.
 
-- Registry chuẩn hóa query và kiểm quyền theo actor từ context. Với `DatasetSpec.Scoped`, provider gọi `d.Authz.ScopeFilter` và thu hẹp mọi truy vấn xuống scope cho phép. Dùng pool của chính module/plugin. `RowLevelPermission` là quyền toàn hệ thống riêng nếu dataset cho phép đọc từng dòng.
-- Gọi `dataset.Run(ctx, pool, spec, q, src)` cho aggregate SQL. Điền biểu thức tĩnh của provider vào `dataset.Source.Columns`, `Metrics` và `From`. Truyền tham số scope qua `Where`/`Args`. Với time dimension, `Source.Time` là cột thời gian gốc dùng cho khoảng `[From, To)`. [SQL helper](../../../go/platform/dataset/dataset.go).
-- Module tiêu thụ dùng `d.Datasets.Catalog(ctx)` hoặc `d.Datasets.Query(ctx, id, q)`. Plugin tiêu thụ cần `capabilities.datasets_read` khớp ID. [Reporting](../../guides/reporting.md).
+## Phục vụ dataset
 
-- Dataset lõi nằm trong mục `datasets:` của [catalog core_api](../../../contracts/core-api/catalog.yaml) (`core.users_by_status`, `core.logins_daily`, `core.audit_daily`, `core.jobs`, `core.plugins`). Không phải đối tượng SQL, nên không có grant DB. Plugin đọc bằng `capabilities.datasets_read: [core.audit_daily]` rồi `d.Datasets.Query`; quyền người xem và scope vẫn áp.
-- Mục `logical_capabilities:` của catalog (`reporting.audit.aggregate`, `reporting.logins.aggregate`, `reporting.users.aggregate`, `reporting.jobs.aggregate`, `reporting.plugins.aggregate`) là tên gọi cho một tập `core_read` cố định (`maps_to`, hiện tại các view `stats_*`), trạng thái `experimental`. Chưa khai được trong `plugin.yaml`: plugin vẫn khai `core_read` tường minh. Tra bằng `node tools/webkit-plugin/bin/webkit-plugin.mjs capabilities describe reporting.audit.aggregate`.
-- Báo cáo lõi có khoảng thời gian nửa mở `[from, to)`. `GET /audit-events` nhận `occurred_after` và `occurred_until` (loại trừ, không dùng chung với `occurred_before` bao gồm). Dùng `occurred_until` cho code mới. [OpenAPI](../../../api/core.openapi.yaml).
+```yaml
+capabilities:
+  datasets: [inventory.resources]
+```
 
-Đối chiếu [provider Inventory](../../../plugins/inventory/backend/ext.go). Kiểm tra scope, query sai field/filter, timeout và kết quả `Truncated` khi dư số hàng. Chạy `go test ./go/platform/dataset ./plugins/inventory/backend`.
+```go
+type DatasetProvider interface {
+	Dataset() module.DatasetSpec
+	Query(ctx context.Context, q module.DatasetQuery) (*module.DatasetResult, error)
+}
+// đăng ký: module.Extensions{Datasets: []module.DatasetProvider{resourcesDataset{m}}}
+```
+
+`DatasetSpec`: `ID` là `<module>.<tên>`; `Title` vi và en; `Metrics` (`count`, `count_distinct`, `sum`, `avg`, `min`, `max`); `Dimensions`; `Filters` (toán tử mặc định `eq,ne,in`, thêm `gte,lte`); `Permissions` (ít nhất một); `Scoped`; `TimeDimension`, `DefaultDays` 30, `MaxDays` 731; `MaxRows` mặc định 1000, trần 10000; `Timeout` mặc định 5s, trần 15s; `DrillDown`. Spec sai thì plugin bị đánh dấu failed.
+
+`platform/dataset` dựng SQL an toàn từ spec:
+
+```go
+return dataset.Run(ctx, m.pool, spec, q, dataset.Source{
+	From:    "inventory.resources r",
+	Columns: map[string]string{"kind": "r.kind"},
+	Metrics: map[string]string{"count": "count(*)"},
+	Time:    "r.created_at", // bắt buộc khi có TimeDimension
+	Where:   []string{...}, // lọc scope của người xem
+	Args:    []any{...},
+})
+```
+
+Core kiểm quyền của người xem và allowlist trước khi gọi `Query`. Dataset `Scoped` thì provider phải tự thu hẹp theo `Authz.ScopeFilter`. Ví dụ: `resourcesDataset` trong [`ext.go`](../../../plugins/inventory/backend/ext.go). Khoảng thời gian là nửa mở `[From, To)`.
+
+## Đọc dataset
+
+```yaml
+capabilities:
+  datasets_read: [core.jobs, "inventory.*"]
+```
+
+```go
+res, err := d.Datasets.Query(ctx, "core.jobs", module.DatasetQuery{Metrics: []string{"count"}, GroupBy: []string{"state"}})
+```
+
+`datasets_read` nhận id chính xác, `<module>.*` hoặc `*`. Dataset core: `core.users_by_status`, `core.logins_daily`, `core.audit_daily`, `core.jobs`, `core.plugins` ([catalog](../../../contracts/core-api/catalog.yaml)). `Deps.Datasets` nil khi ứng dụng không có reporting.
+
+HTTP: `GET /datasets`, `POST /datasets/{dataset_id}:query`. Tối đa 20 bộ lọc, 100 giá trị mỗi bộ.
+
+## Lỗi
+
+| Tình huống | Lỗi, HTTP |
+|---|---|
+| Không có hoặc không được thấy | `ErrNotFound`, 404 |
+| Thiếu quyền | `*PermissionError`, 403 |
+| Metric, chiều, filter, khoảng ngày sai | `*DatasetQueryError`, 422 |
+
+`logical_capabilities` (`reporting.*`) trong catalog là thử nghiệm và không khai được trong `plugin.yaml`; xem bằng `node tools/webkit-plugin/bin/webkit-plugin.mjs capabilities describe reporting.audit.aggregate`. Số liệu audit: `GET /audit-events` nhận `occurred_after` và `occurred_until` (loại trừ), không đi cùng `occurred_before` (bao gồm).
+
+## Test
+
+`moduletest` có fake `Datasets`: id ngoài `datasets_read` trả `ErrNotFound`. Test provider bằng PostgreSQL ([`reporting_dataset_test.go`](../../../plugins/inventory/backend/reporting_dataset_test.go)): người chỉ có một scope không thấy số của scope khác.
+
+## Sai lầm hay gặp
+
+- Chiều có giá trị là PII (email, tên).
+- Bỏ lọc scope trong `Query`.
+- Xuất dòng chi tiết qua dataset; dùng [export CSV](extensions.md).
+
+## Nguồn
+
+[`dataset.go`](../../../go/module/dataset.go), [`platform/dataset`](../../../go/platform/dataset), [hướng dẫn báo cáo](../../guides/reporting.md), [ví dụ](../examples/reporting.md).
