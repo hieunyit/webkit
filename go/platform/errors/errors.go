@@ -75,7 +75,9 @@ func RegisterI18n(code string, status int, titleVI, titleEN string) {
 // As reports whether err wraps an *Error and returns it.
 func As(err error) (*Error, bool) { return impl.As(err) }
 
-// From converts any error to an *Error (unknown errors become 500 internal, DB constraint errors are mapped).
+// From converts any error to an *Error: module.PermissionError/ErrPermissionDenied become 403, ErrNotFound 404,
+// ErrReauthenticationRequired 403; a context deadline and the Postgres statement/lock timeout, deadlock and
+// serialization failures become 503; every other error becomes 500 internal. Constraint violations are not mapped.
 func From(err error) *Error { return impl.From(err) }
 
 // HasCode reports whether err wraps an *Error with the given code.

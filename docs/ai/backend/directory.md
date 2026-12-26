@@ -1,18 +1,88 @@
 # Directory cho plugin
 
-`d.Directory` chứa `Users`, `Groups`, `Memberships`. Plugin isolated truy vấn bằng pool/role của chính nó qua `core_api`. Plugin trusted có cùng interface, kiểu, phân trang và lỗi, đọc `core.*` trên pool role core và giữ cùng quy tắc tìm kiếm, sắp xếp và phân trang với `core_api`. Kiểm tra `d.Directory.Available()` nếu code cũng chạy ngoài isolation. Quyền được duyệt trong `capabilities.core_read` quyết định dữ liệu trả về. [Directory SDK](../../../go/module/directory.go), [adapter](../../../go/internal/platform/pluginiso/sdk_directory.go).
+Đọc người dùng, nhóm và thành viên của core mà không đụng bảng `core.*`. Dùng cho ô chọn người, gán việc, hiện tên. Chỉ cần tên theo id thì `Deps.Users` cũng đủ.
 
-| Phương thức | Capability |
-| --- | --- |
-| `Users.Get`, `Users.GetMany` | `users_directory` hoặc `users_public` |
-| `Users.Search`, `Users.Page` | `users_directory` |
+## API
+
+```go
+d.Directory.Users.Get(ctx, id)            // (module.DirectoryUser, error)
+d.Directory.Users.GetMany(ctx, ids)       // map theo id
+d.Directory.Users.Search(ctx, q, page)    // theo tiền tố tên
+d.Directory.Users.Page(ctx, page)
+d.Directory.Groups.Get / GetMany / Search / Page
+d.Directory.Memberships.MembersPage(ctx, groupID, page)
+d.Directory.Memberships.UserGroupsPage(ctx, userID, page)
+d.Directory.Memberships.HasMember(...)
+
+type PageRequest struct{ After module.Cursor; Limit int }
+type Page[T] struct{ Items []T; Next module.Cursor } // Page.HasMore()
+type DirectoryUser struct{ ID uuid.UUID; Name, Status string; CreatedAt time.Time }
+```
+
+Giới hạn: mặc định 50, tối đa 100 (thành viên 200), batch 500, mỗi lời gọi 5s. `Directory.Users.Available()` cho biết có dùng được không. Helper: `module.LoadUsers`, `LoadGroups`, `UserNames`, `BatchLoad`, `ClampLimit`.
+
+## Capability
+
+```yaml
+capabilities:
+  core_read: [users_directory, groups_public, group_members_public]
+```
+
+| Lời gọi | Cần |
+|---|---|
+| `Users.Get/GetMany` | `users_directory` hoặc `users_public` |
+| `Users.Search/Page` | `users_directory` |
 | `Groups.*` | `groups_public` |
 | `Memberships.*` | `group_members_public` |
 
-Bổ sung tên vào danh sách bằng `module.LoadUsers(ctx, d.Directory.Users, ids)` hoặc `module.UserNames(ctx, d.Directory.Users, ids)`. Helper loại ID trùng/rỗng, chia tối đa 500 ID mỗi truy vấn và bỏ ID không tồn tại khỏi map. Directory trả tên, trạng thái và thời gian tạo nếu quyền cho phép. Dùng `d.Users` với `users_contact` cho email.
+`Deps.Users` cần `users_public`; thêm `users_contact` mới có email, và email là PII ([users_contact](../../guides/plugin-isolation.md#users_contact-e-mail-is-personal-data)).
 
-Dùng `Users.Search(ctx, query, module.PageRequest{After: cursor, Limit: 50})`. Lấy `page.Next` cho lần sau với cùng query. `Next` chỉ có khi còn dòng phía sau trang (đọc trước một dòng), nên trang cuối không rỗng. Để kiểm tra thành viên theo lô, dùng `Memberships.MembersPage` rồi lấy tên bằng `LoadUsers`.
+## Ví dụ: kiểm người được gán
 
-Phía isolated, `core_api.users_search` dùng khoảng tiền tố trên chỉ mục tên đã chuẩn hóa và chỉ mục từ trong tên. `core.plugin_may_read` tái sử dụng kế hoạch truy vấn theo phiên PostgreSQL và đọc grant cùng bản duyệt hiện tại ở mỗi lượt gọi. [Migration tìm kiếm](../../../go/internal/migrations/core/202612290500_users_search_plan.sql), [migration kiểm quyền](../../../go/internal/migrations/core/202612290501_plugin_read_plan.sql).
+```go
+func (m *M) checkOwner(ctx context.Context, id uuid.UUID) error {
+	_, err := m.deps.Users.Get(ctx, id)
+	if errors.Is(err, module.ErrNotFound) {
+		return apierr.Validation(apierr.Field("/owner_user_id", "not_found_reference", "Owner not found"))
+	}
+	return err
+}
+```
 
-Hỏi quyền đã duyệt trước khi đồng bộ bằng `d.Capabilities.Has(module.CapUsersDirectory)` hoặc `d.Capabilities.Require(module.CapUsersDirectory)` (trả `*module.PermissionError`). Kiểm tra quyền thiếu qua `errors.Is(err, module.ErrPermissionDenied)`, cursor lỗi qua `ErrInvalidArgument` và ID thiếu qua `ErrNotFound` cho `Get`. Xem [hướng dẫn Directory](../../guides/core-api/directory.md) và [fake test](../../../go/testkit/directory.go).
+Hiện tên cho cả trang: gom id rồi `GetMany` một lần (không gọi `Get` trong vòng lặp). Xem `expandOwners` trong [`handlers.go`](../../../plugins/inventory/backend/handlers.go).
+
+## Lỗi
+
+| Lỗi | Khi | HTTP |
+|---|---|---|
+| `*module.PermissionError` | thiếu hoặc chưa duyệt capability | 403 |
+| `module.ErrNotFound` | không có id | 404 |
+| `module.ErrInvalidArgument` | cursor hoặc tham số sai | handler đổi sang `apierr.InvalidRequest` |
+| `module.ErrUnavailable` | core không đáp | handler đổi sang `apierr.Unavailable` |
+
+`httpx.Fail` không ánh xạ hai lỗi cuối.
+
+Người trong danh bạ không được mặc nhiên có quyền trên dữ liệu của bạn. Kiểm quyền bằng [Authz](permissions.md).
+
+## Test
+
+```go
+k := moduletest.New(t)
+u := k.Directory.AddUser("Nguyễn Văn An")
+g := k.Directory.AddGroup("Phòng Hà Nội")
+k.Directory.AddMember(g.ID, u.ID)
+deps := k.Deps()
+k.Capabilities.Revoke(module.CapUsersDirectory) // mọi lời gọi trả PermissionError
+```
+
+Ví dụ `Example_picker` và `Example_enrichment`: [`directory_test.go`](../../../go/module/moduletest/directory_test.go).
+
+## Sai lầm hay gặp
+
+- Lấy hết danh bạ về lọc ở Go. Dùng `Search` và phân trang.
+- Lưu bản sao tên, email vào bảng của plugin.
+- Tự đọc `core.users`: bị từ chối.
+
+## Nguồn
+
+[`directory.go`](../../../go/module/directory.go), [`sdk_directory.go`](../../../go/internal/platform/pluginiso/sdk_directory.go), [danh bạ SQL](../../guides/core-api/directory.md), [giao việc](../examples/user-assignment.md).

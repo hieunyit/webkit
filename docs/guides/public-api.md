@@ -6,6 +6,8 @@ Mọi gói khác nằm trong `go/internal/...`; quy tắc `internal` của Go ch
 
 ## Danh sách gói public
 
+Tham chiếu chi tiết từng gói: [docs/reference/go](../reference/go/README.md).
+
 Cột **Tier** là nguồn tầng ổn định ([ADR](../adr/ADR-api-stability-tiers.md); symbol Experimental trong gói `stable` xem mục Experimental bên dưới): `stable` (mặc định, áp dụng đủ cam kết bên dưới), `experimental` (có thể đổi ở MINOR), `test-support` (hàm/kiểu export theo SemVer, bản giả có thể thêm method ở MINOR). Danh sách này phải khớp từng dòng với `public` trong `go/internal/apisurface/apisurface_test.go`; số gói không ghi bằng chữ ở nơi khác, hãy trỏ về bảng này.
 
 | Gói | Tier | Dùng cho |
@@ -42,7 +44,7 @@ Module vẫn nhận các lỗi đó qua `apierr.As/HasCode` vì kiểu là một
 - Plugin mẫu `plugins/inventory` chỉ import gói public ở trên (kiểm bằng `webkit-plugin check`, analyzer). Gói của nó
   (`plugins/inventory`, `plugins/inventory/backend`, `.../store`) là code ứng dụng, không phải API của khung.
 - `go/platform/idempotency`: không lưu (nên không phát lại) phản hồi 401, 403 và 429, như 5xx. Client gửi lại cùng
-  `Idempotency-Key` sau khi xác thực lại (403 `reauth_required`) giờ chạy handler thật. Chỉ thêm hành vi, không đổi chữ ký.
+  `Idempotency-Key` sau khi xác thực lại (403 `reauthentication_required`) giờ chạy handler thật. Chỉ thêm hành vi, không đổi chữ ký.
 - `Deps.Events` của plugin có thêm `SetBatchHandler(name, size, maxAttempts, fn)` (type assertion, như audit forwarder),
   chỉ nhận subscription của chính plugin. `Deps.Users` của plugin khai `core_read: [users_contact]` thì trả cả email.
 - Fixture `plugins/_evil` và `plugins/_e2edep` (thư mục bắt đầu bằng `_`) không bao giờ nằm trong bản build: chỉ file

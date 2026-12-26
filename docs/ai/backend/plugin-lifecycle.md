@@ -1,25 +1,66 @@
 # Duyệt capability lần cài đầu, trạng thái plugin và workspace
 
-Mỗi plugin có một dòng trong `core.plugins` (`state`: `active`, `pending_approval`, `failed`, `tripped`, `missing`; `enabled` là ý định của quản trị viên; `tripped` do cầu dao có hạn `tripped_until` và tự về `active` khi hết hạn, `:disable` thì không bao giờ tự bật lại: docs/DECISIONS.md "2026-12-23: cầu dao plugin tự phục hồi"). Lõi đối chiếu bản build với dòng này khi khởi động ([`reconcile`](../../../go/internal/plugins/plugins.go)) và mọi pod nhận thay đổi qua `LISTEN webkit_plugins`.
+Đọc trang này khi plugin không chạy, mới cài, mới nâng cấp, hoặc thêm capability. Capability đã khai trong `plugin.yaml` chỉ có hiệu lực sau khi được duyệt.
 
-## Duyệt khi cài và khi nâng cấp
+## Trạng thái
 
-- **Cài lần đầu, plugin `isolated`**: duyệt tự động với `approval_mode: git` và mục khớp trong `plugins.capabilities.json`, hoặc qua công tắc dev bên dưới. Nếu chưa được duyệt thì `pending_approval`, tập được duyệt rỗng, chờ super admin duyệt trong phiên đã xác thực nâng cao.
-- **Cài lần đầu, plugin `trusted`**: chỉ snapshot Git khớp (`plugins.capabilities.json`, CODEOWNERS) mới duyệt. Không có thì `pending_approval`, tập được duyệt rỗng. Chỉ bản deploy mang snapshot khớp mới phê duyệt được. API duyệt qua UI trả `409 capability_not_approved`.
-- **Nâng cấp** đổi hash duyệt (gồm capability và các trường bảo mật của manifest): plugin chờ duyệt vào `pending_approval`. Tập capability hiệu lực là giao của bản duyệt cũ và manifest mới. Một số đường truy cập yêu cầu trạng thái `active`, như `plugin_read` bên dưới.
-- Dòng `core.plugins` thiếu nghĩa là bản duyệt rỗng. Core chặn quyền đọc qua `core_api` và `plugin_read` của role đó.
-- Công tắc dev `plugins.approval.dev_auto_approve` (hoặc `WEBKIT_PLUGINS_APPROVAL_DEV_AUTO_APPROVE`), mặc định tắt: bản deploy duyệt lần cài đầu của plugin `isolated`; không áp dụng cho `trusted`; Build bị từ chối nếu bật cùng `deploy_env: production`. Nguồn: [go/webkit/plugins.go](../../../go/webkit/plugins.go), `Manager.firstInstallUnapproved` trong [caps.go](../../../go/internal/plugins/caps.go).
+`core.plugins.state`: `active`, `pending_approval`, `failed`, `tripped`, `missing`. `enabled` là ý muốn của quản trị, tách khỏi state.
 
-Chi tiết: [hướng dẫn plugin](../../guides/plugins.md) mục Approval mode, [quyết định duyệt lần cài đầu](../../DECISIONS.md), [API duyệt](../../../go/internal/plugins/api.go) và test khởi động trong [go/webkit](../../../go/webkit/plugin_bootstrap_test.go).
+- `failed`: khởi tạo lỗi (role, mật khẩu, migration, spec dataset). Sửa nguyên nhân rồi khởi động lại.
+- `tripped`: cầu dao mở do lỗi liên tục; tự phục hồi sau `tripped_until` ([quyết định](../../DECISIONS.md)). `:disable` không tự phục hồi.
+- `missing`: bản build không còn plugin. Dòng, approval và dữ liệu được giữ.
 
-## Đọc dữ liệu giữa các plugin
+Plugin không `active` trả 404 `plugin_disabled` hoặc 503 `plugin_unavailable`; job và delivery của nó chờ, trừ việc `Obligation`.
 
-Plugin đọc khai báo `requires: [target]` và `capabilities.plugin_read: [target.summary]`. Plugin đích khai báo `capabilities.exports: [summary]` và tạo đối tượng trong schema `target_api` bằng migration. Core cấp `SELECT` cho role plugin đọc khi cả hai plugin đều `active`, `enabled` và mục tương ứng đã được duyệt ở cả hai phía. Đọc qua pool của plugin đọc. Khi trạng thái hoặc bản duyệt thay đổi, core đối chiếu lại grant, kể cả khi plugin đọc đã rời bản build. [Kiểm tra manifest](../../../go/webkit/plugins.go), [áp quyền SQL](../../../go/internal/migrations/core/202612231204_plugin_read_active.sql), [test thu hồi grant](../../../go/webkit/plugin_approval_security_test.go).
+## Cài lần đầu
+
+Plugin cách ly (`isolation: isolated`, mặc định):
+
+1. Tự duyệt nếu `approval_mode: git` và `plugins.capabilities.json` có mục khớp (tệp được CODEOWNERS xem xét), hoặc bật công tắc dev.
+2. Nếu không, `pending_approval` với tập quyền rỗng. Super admin duyệt trong phiên đã nâng quyền.
+
+Plugin `trusted` chỉ nhận snapshot git khớp; duyệt trên UI trả 409 `capability_not_approved`.
+
+Công tắc dev `plugins.approval.dev_auto_approve` (`WEBKIT_PLUGINS_APPROVAL_DEV_AUTO_APPROVE`) mặc định tắt, chỉ cho plugin cách ly; `Build` từ chối khi `deploy_env` là production.
+
+Thiếu dòng approval nghĩa là quyền rỗng.
+
+## Nâng cấp
+
+Đổi tập capability làm đổi approval hash: `pending_approval`. Quyền hiệu lực là giao của approval cũ và manifest mới, nên quyền mới chưa dùng được và quyền đã bỏ mất hiệu lực. Duyệt với hash không còn khớp trả 409 `capability_hash_mismatch`.
+
+Sau khi sửa manifest: chạy `node tools/webkit-plugin/bin/webkit-plugin.mjs sync` và `check`, rồi cập nhật approval theo [hướng dẫn](../../guides/plugins.md#isolation-levels-tiers-and-approval).
+
+## Phụ thuộc giữa plugin
+
+```yaml
+requires: [inventory]
+capabilities:
+  plugin_read: [inventory.resources_summary]   # phía đọc
+  exports: [resources_summary]                 # phía cho đọc
+```
+
+View của plugin đích nằm trong schema `<id>_api`. `SELECT` chỉ được cấp khi cả hai plugin active, enabled và đã duyệt. Tắt plugin đang được phụ thuộc trả 409 `plugin_required_by`; bật khi phụ thuộc đang tắt: 409 `dependency_disabled`.
 
 ## Nhiều replica
 
-`Prepare`/`Sync` lấy cùng khóa dòng `core.locks plugins.sync`, nên pod khởi động cùng lúc chỉ ghi một lần. Pod có bản build **thiếu** plugin đánh dấu dòng của plugin đó là `missing` cho cả cụm (không xóa dòng, bản duyệt hay dữ liệu); khi pod có plugin khởi động lại, dòng về `active`. Khi rollback hoặc rolling update, plugin tạm bị chặn trên các pod còn lại.
+`Prepare`/`Sync` khoá `core.locks` `plugins.sync`. Một bản build thiếu plugin đánh dấu `missing` cho cả cụm, nên rollback giữa hai bản khác tập plugin cần chú ý.
 
 ## Workspace
 
-`d.Workspace` là thư mục riêng của plugin (mode 0700, quota, TTL, dọn định kỳ). Bố cục trên đĩa: `<plugins.workspace.dir>/webkit-workspaces/<deployment>/<plugin>`; thư mục deployment có file `.webkit-workspace`, và app từ chối khởi động nếu `dir` chứa dữ liệu không do webkit tạo. Khóa cấu hình: `plugins.workspace.dir`, `deployment` (mặc định suy từ `app.name`), `quota_mb` (256), `max_file_mb`, `ttl` (1h), `cleanup_interval` (10m). Thư mục plugin bị xóa khi plugin không `active` hoặc không còn trong bản build. Hai pod dùng chung một volume cùng deployment thì chung thư mục plugin và chung các lần xóa: dùng một volume cho mỗi pod ([runbook 2.0b](../../runbook.md)). Nguồn: [workspace.go](../../../go/internal/platform/workspace/workspace.go), [wirePluginWorkspace](../../../go/webkit/plugins.go).
+Mỗi plugin có một thư mục tạm trên máy chủ: xem [Workspace](workspace.md). Đặt `plugins.workspace.dir` là thư mục rỗng hoặc đã có `webkit-workspaces`; ứng dụng từ chối khởi động nếu thư mục có dữ liệu khác. Nên một volume cho mỗi pod ([runbook](../../runbook.md)).
+
+## Gỡ lỗi
+
+1. `GET /plugins` xem state và lý do.
+2. Log lúc khởi động: `deps_failed`, capability thiếu.
+3. Lỗi `permission_denied` hoặc `PermissionError "capabilities.x"` trong plugin: capability chưa khai hoặc chưa duyệt.
+4. `node tools/webkit-plugin/bin/webkit-plugin.mjs check` trước khi push.
+
+## Test
+
+`moduletest`: `Capabilities.Revoke(..)` để chạy đường bị từ chối. Luồng duyệt đầy đủ cần DB: [`plugin_bootstrap_test.go`](../../../go/webkit/plugin_bootstrap_test.go).
+
+## Nguồn
+
+[`plugins.go`](../../../go/internal/plugins/plugins.go), [`caps.go`](../../../go/internal/plugins/caps.go), [`api.go`](../../../go/internal/plugins/api.go), [hướng dẫn plugin](../../guides/plugins.md), [cách ly](../../guides/plugin-isolation.md).
