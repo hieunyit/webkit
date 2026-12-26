@@ -403,7 +403,8 @@ Now:
    the denylist (`AuditEntry.Fields` can only narrow the action's fields), PII digest, and an **entry MAC**
    (HMAC-SHA256 over every field with a key derived from the audit key).
 2. `core_api.audit_append` re-checks what raw SQL could fake (name and allowlist, `module` forced, own `scope_module`,
-   `occurred_at` within ±5 min, the denylist in SQL) and inserts the entry into `core.audit_plugin_pending` in the plugin's
+   `occurred_at` within ±5 min, `changes` at most 1 MiB (1048576 bytes of its `jsonb` text, fixed; larger is refused
+   with `22023` before any other field check), the denylist in SQL) and inserts the entry into `core.audit_plugin_pending` in the plugin's
    transaction. No lock on the head and no NOTIFY: a NOTIFY would make every such commit wait for a cluster-wide lock.
 3. The core chains queued entries on **its own pool** (`audit.Service.DrainPlugin`): after each committed plugin
    `Deps.Tx` transaction that queued an entry through `Deps.Audit` (read-your-writes), on a `webkit_audit_pending`

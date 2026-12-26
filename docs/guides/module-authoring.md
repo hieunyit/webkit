@@ -388,6 +388,7 @@ func (*Module) AuditActions() []module.AuditAction {
 - Denylist (`password`, `token`, `secret`, `api_key`, ...) vẫn áp ở mọi cấp, kể cả với trường đã cho phép.
 - Action không khai báo allowlist thì dùng mặc định tương thích ngược: giữ giá trị vô hướng, danh sách giá trị vô hướng và cặp before/after của chúng. Object lồng tự do bị bỏ, và log cảnh báo một lần cho mỗi action.
 - Allowlist của các action lõi nằm ở `go/internal/core/audit/redact.go` (`coreAuditFields`).
+- Plugin: `changes` của một entry tối đa 1 MiB (1048576 byte, đo trên dạng text của `jsonb`, cố định). Lớn hơn thì `core_api.audit_append` từ chối với SQLSTATE `22023` và cả transaction của plugin rollback. Ghi id, trường đã đổi và tóm tắt ngắn, không ghi nguyên tài liệu hay danh sách lớn.
 
 ### Thao tác ghi bị handler từ chối được audit tự động
 
