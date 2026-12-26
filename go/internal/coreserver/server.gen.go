@@ -157,75 +157,18 @@ func (e ChartType) Valid() bool {
 	}
 }
 
-// Defines values for DatasetFiltersOps.
+// Defines values for DatasetColumnRole.
 const (
-	DatasetFiltersOpsEq  DatasetFiltersOps = "eq"
-	DatasetFiltersOpsGte DatasetFiltersOps = "gte"
-	DatasetFiltersOpsIn  DatasetFiltersOps = "in"
-	DatasetFiltersOpsLte DatasetFiltersOps = "lte"
-	DatasetFiltersOpsNe  DatasetFiltersOps = "ne"
+	Dimension DatasetColumnRole = "dimension"
+	Metric    DatasetColumnRole = "metric"
 )
 
-// Valid indicates whether the value is a known member of the DatasetFiltersOps enum.
-func (e DatasetFiltersOps) Valid() bool {
+// Valid indicates whether the value is a known member of the DatasetColumnRole enum.
+func (e DatasetColumnRole) Valid() bool {
 	switch e {
-	case DatasetFiltersOpsEq:
+	case Dimension:
 		return true
-	case DatasetFiltersOpsGte:
-		return true
-	case DatasetFiltersOpsIn:
-		return true
-	case DatasetFiltersOpsLte:
-		return true
-	case DatasetFiltersOpsNe:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for DatasetMetricsAggregation.
-const (
-	Avg           DatasetMetricsAggregation = "avg"
-	Count         DatasetMetricsAggregation = "count"
-	CountDistinct DatasetMetricsAggregation = "count_distinct"
-	Max           DatasetMetricsAggregation = "max"
-	Min           DatasetMetricsAggregation = "min"
-	Sum           DatasetMetricsAggregation = "sum"
-)
-
-// Valid indicates whether the value is a known member of the DatasetMetricsAggregation enum.
-func (e DatasetMetricsAggregation) Valid() bool {
-	switch e {
-	case Avg:
-		return true
-	case Count:
-		return true
-	case CountDistinct:
-		return true
-	case Max:
-		return true
-	case Min:
-		return true
-	case Sum:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for DatasetMetricsType.
-const (
-	DatasetMetricsTypeInteger DatasetMetricsType = "integer"
-	DatasetMetricsTypeNumber  DatasetMetricsType = "number"
-)
-
-// Valid indicates whether the value is a known member of the DatasetMetricsType enum.
-func (e DatasetMetricsType) Valid() bool {
-	switch e {
-	case DatasetMetricsTypeInteger:
-		return true
-	case DatasetMetricsTypeNumber:
+	case Metric:
 		return true
 	default:
 		return false
@@ -262,45 +205,102 @@ func (e DatasetFieldType) Valid() bool {
 	}
 }
 
-// Defines values for DatasetQueryFiltersOp.
+// Defines values for DatasetFilterOps.
 const (
-	DatasetQueryFiltersOpEq  DatasetQueryFiltersOp = "eq"
-	DatasetQueryFiltersOpGte DatasetQueryFiltersOp = "gte"
-	DatasetQueryFiltersOpIn  DatasetQueryFiltersOp = "in"
-	DatasetQueryFiltersOpLte DatasetQueryFiltersOp = "lte"
-	DatasetQueryFiltersOpNe  DatasetQueryFiltersOp = "ne"
+	DatasetFilterOpsEq  DatasetFilterOps = "eq"
+	DatasetFilterOpsGte DatasetFilterOps = "gte"
+	DatasetFilterOpsIn  DatasetFilterOps = "in"
+	DatasetFilterOpsLte DatasetFilterOps = "lte"
+	DatasetFilterOpsNe  DatasetFilterOps = "ne"
 )
 
-// Valid indicates whether the value is a known member of the DatasetQueryFiltersOp enum.
-func (e DatasetQueryFiltersOp) Valid() bool {
+// Valid indicates whether the value is a known member of the DatasetFilterOps enum.
+func (e DatasetFilterOps) Valid() bool {
 	switch e {
-	case DatasetQueryFiltersOpEq:
+	case DatasetFilterOpsEq:
 		return true
-	case DatasetQueryFiltersOpGte:
+	case DatasetFilterOpsGte:
 		return true
-	case DatasetQueryFiltersOpIn:
+	case DatasetFilterOpsIn:
 		return true
-	case DatasetQueryFiltersOpLte:
+	case DatasetFilterOpsLte:
 		return true
-	case DatasetQueryFiltersOpNe:
+	case DatasetFilterOpsNe:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for DatasetResultColumnsRole.
+// Defines values for DatasetMetricAggregation.
 const (
-	DatasetResultColumnsRoleDimension DatasetResultColumnsRole = "dimension"
-	DatasetResultColumnsRoleMetric    DatasetResultColumnsRole = "metric"
+	Avg           DatasetMetricAggregation = "avg"
+	Count         DatasetMetricAggregation = "count"
+	CountDistinct DatasetMetricAggregation = "count_distinct"
+	Max           DatasetMetricAggregation = "max"
+	Min           DatasetMetricAggregation = "min"
+	Sum           DatasetMetricAggregation = "sum"
 )
 
-// Valid indicates whether the value is a known member of the DatasetResultColumnsRole enum.
-func (e DatasetResultColumnsRole) Valid() bool {
+// Valid indicates whether the value is a known member of the DatasetMetricAggregation enum.
+func (e DatasetMetricAggregation) Valid() bool {
 	switch e {
-	case DatasetResultColumnsRoleDimension:
+	case Avg:
 		return true
-	case DatasetResultColumnsRoleMetric:
+	case Count:
+		return true
+	case CountDistinct:
+		return true
+	case Max:
+		return true
+	case Min:
+		return true
+	case Sum:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DatasetMetricType.
+const (
+	DatasetMetricTypeInteger DatasetMetricType = "integer"
+	DatasetMetricTypeNumber  DatasetMetricType = "number"
+)
+
+// Valid indicates whether the value is a known member of the DatasetMetricType enum.
+func (e DatasetMetricType) Valid() bool {
+	switch e {
+	case DatasetMetricTypeInteger:
+		return true
+	case DatasetMetricTypeNumber:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DatasetQueryFilterOp.
+const (
+	DatasetQueryFilterOpEq  DatasetQueryFilterOp = "eq"
+	DatasetQueryFilterOpGte DatasetQueryFilterOp = "gte"
+	DatasetQueryFilterOpIn  DatasetQueryFilterOp = "in"
+	DatasetQueryFilterOpLte DatasetQueryFilterOp = "lte"
+	DatasetQueryFilterOpNe  DatasetQueryFilterOp = "ne"
+)
+
+// Valid indicates whether the value is a known member of the DatasetQueryFilterOp enum.
+func (e DatasetQueryFilterOp) Valid() bool {
+	switch e {
+	case DatasetQueryFilterOpEq:
+		return true
+	case DatasetQueryFilterOpGte:
+		return true
+	case DatasetQueryFilterOpIn:
+		return true
+	case DatasetQueryFilterOpLte:
+		return true
+	case DatasetQueryFilterOpNe:
 		return true
 	default:
 		return false
@@ -931,27 +931,6 @@ func (e PluginIsolation) Valid() bool {
 	}
 }
 
-// Defines values for PluginLimitsTier.
-const (
-	PluginLimitsTierHeavy    PluginLimitsTier = "heavy"
-	PluginLimitsTierLight    PluginLimitsTier = "light"
-	PluginLimitsTierStandard PluginLimitsTier = "standard"
-)
-
-// Valid indicates whether the value is a known member of the PluginLimitsTier enum.
-func (e PluginLimitsTier) Valid() bool {
-	switch e {
-	case PluginLimitsTierHeavy:
-		return true
-	case PluginLimitsTierLight:
-		return true
-	case PluginLimitsTierStandard:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for PluginState.
 const (
 	PluginStateDisabled        PluginState = "disabled"
@@ -1054,60 +1033,45 @@ func (e PluginCapabilitiesCoreReferences) Valid() bool {
 	}
 }
 
-// Defines values for ReportSourceResultColumnsRole.
+// Defines values for PluginLimitsTier.
 const (
-	ReportSourceResultColumnsRoleDimension ReportSourceResultColumnsRole = "dimension"
-	ReportSourceResultColumnsRoleMetric    ReportSourceResultColumnsRole = "metric"
+	PluginLimitsTierHeavy    PluginLimitsTier = "heavy"
+	PluginLimitsTierLight    PluginLimitsTier = "light"
+	PluginLimitsTierStandard PluginLimitsTier = "standard"
 )
 
-// Valid indicates whether the value is a known member of the ReportSourceResultColumnsRole enum.
-func (e ReportSourceResultColumnsRole) Valid() bool {
+// Valid indicates whether the value is a known member of the PluginLimitsTier enum.
+func (e PluginLimitsTier) Valid() bool {
 	switch e {
-	case ReportSourceResultColumnsRoleDimension:
+	case PluginLimitsTierHeavy:
 		return true
-	case ReportSourceResultColumnsRoleMetric:
+	case PluginLimitsTierLight:
+		return true
+	case PluginLimitsTierStandard:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for ReportSourceResultErrorCode.
+// Defines values for ReportSourceErrorCode.
 const (
-	ReportSourceResultErrorCodeNotFound         ReportSourceResultErrorCode = "not_found"
-	ReportSourceResultErrorCodePermissionDenied ReportSourceResultErrorCode = "permission_denied"
-	ReportSourceResultErrorCodeUnavailable      ReportSourceResultErrorCode = "unavailable"
-	ReportSourceResultErrorCodeValidationFailed ReportSourceResultErrorCode = "validation_failed"
+	ReportSourceErrorCodeNotFound         ReportSourceErrorCode = "not_found"
+	ReportSourceErrorCodePermissionDenied ReportSourceErrorCode = "permission_denied"
+	ReportSourceErrorCodeUnavailable      ReportSourceErrorCode = "unavailable"
+	ReportSourceErrorCodeValidationFailed ReportSourceErrorCode = "validation_failed"
 )
 
-// Valid indicates whether the value is a known member of the ReportSourceResultErrorCode enum.
-func (e ReportSourceResultErrorCode) Valid() bool {
+// Valid indicates whether the value is a known member of the ReportSourceErrorCode enum.
+func (e ReportSourceErrorCode) Valid() bool {
 	switch e {
-	case ReportSourceResultErrorCodeNotFound:
+	case ReportSourceErrorCodeNotFound:
 		return true
-	case ReportSourceResultErrorCodePermissionDenied:
+	case ReportSourceErrorCodePermissionDenied:
 		return true
-	case ReportSourceResultErrorCodeUnavailable:
+	case ReportSourceErrorCodeUnavailable:
 		return true
-	case ReportSourceResultErrorCodeValidationFailed:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for ReportSourceResultPreviousColumnsRole.
-const (
-	ReportSourceResultPreviousColumnsRoleDimension ReportSourceResultPreviousColumnsRole = "dimension"
-	ReportSourceResultPreviousColumnsRoleMetric    ReportSourceResultPreviousColumnsRole = "metric"
-)
-
-// Valid indicates whether the value is a known member of the ReportSourceResultPreviousColumnsRole enum.
-func (e ReportSourceResultPreviousColumnsRole) Valid() bool {
-	switch e {
-	case ReportSourceResultPreviousColumnsRoleDimension:
-		return true
-	case ReportSourceResultPreviousColumnsRoleMetric:
+	case ReportSourceErrorCodeValidationFailed:
 		return true
 	default:
 		return false
@@ -2164,43 +2128,20 @@ type DashboardFilter struct {
 
 // Dataset defines model for Dataset.
 type Dataset struct {
-	DefaultDays *int  `json:"default_days,omitempty"`
-	Description *I18n `json:"description,omitempty"`
-	Dimensions  []struct {
-		Label I18n             `json:"label"`
-		Name  string           `json:"name"`
-		Type  DatasetFieldType `json:"type"`
-
-		// ValueLabels Display labels (vi/en) for each value in values; a value without a label is shown as is
-		ValueLabels *map[string]I18n `json:"value_labels,omitempty"`
-		Values      *[]string        `json:"values,omitempty"`
-	} `json:"dimensions"`
+	DefaultDays *int               `json:"default_days,omitempty"`
+	Description *I18n              `json:"description,omitempty"`
+	Dimensions  []DatasetDimension `json:"dimensions"`
 
 	// DrillDown An in-app page listing the underlying records of a result row. The UI opens path with query, setting each params[].param to the value of dimension params[].dimension in that row; for datasets with a time range, from_param / to_param receive the queried range (YYYY-MM-DD, UTC). A row is clickable only when every dimension and filter of the query is in params.
 	DrillDown *DatasetDrillDown `json:"drill_down,omitempty"`
-	Filters   []struct {
-		Label I18n   `json:"label"`
-		Name  string `json:"name"`
-
-		// Ops Default eq, ne, in
-		Ops  *[]DatasetFiltersOps `json:"ops,omitempty"`
-		Type DatasetFieldType     `json:"type"`
-
-		// Values Set of allowed values (enum)
-		Values *[]string `json:"values,omitempty"`
-	} `json:"filters"`
+	Filters   []DatasetFilter   `json:"filters"`
 
 	// Id <module>.<name> (core datasets are core.*)
-	Id       string `json:"id"`
-	IsScoped bool   `json:"is_scoped"`
-	MaxDays  *int   `json:"max_days,omitempty"`
-	MaxRows  int    `json:"max_rows"`
-	Metrics  []struct {
-		Aggregation DatasetMetricsAggregation `json:"aggregation"`
-		Label       I18n                      `json:"label"`
-		Name        string                    `json:"name"`
-		Type        DatasetMetricsType        `json:"type"`
-	} `json:"metrics"`
+	Id       string          `json:"id"`
+	IsScoped bool            `json:"is_scoped"`
+	MaxDays  *int            `json:"max_days,omitempty"`
+	MaxRows  int             `json:"max_rows"`
+	Metrics  []DatasetMetric `json:"metrics"`
 
 	// Module Providing module (core for core datasets)
 	Module string `json:"module"`
@@ -2213,22 +2154,31 @@ type Dataset struct {
 	Title              I18n     `json:"title"`
 }
 
-// DatasetFiltersOps defines model for Dataset.Filters.Ops.
-type DatasetFiltersOps string
+// DatasetColumn defines model for DatasetColumn.
+type DatasetColumn struct {
+	Name string            `json:"name"`
+	Role DatasetColumnRole `json:"role"`
+	Type DatasetFieldType  `json:"type"`
+}
 
-// DatasetMetricsAggregation defines model for Dataset.Metrics.Aggregation.
-type DatasetMetricsAggregation string
+// DatasetColumnRole defines model for DatasetColumn.Role.
+type DatasetColumnRole string
 
-// DatasetMetricsType defines model for Dataset.Metrics.Type.
-type DatasetMetricsType string
+// DatasetDimension defines model for DatasetDimension.
+type DatasetDimension struct {
+	Label I18n             `json:"label"`
+	Name  string           `json:"name"`
+	Type  DatasetFieldType `json:"type"`
+
+	// ValueLabels Display labels (vi/en) for each value in values; a value without a label is shown as is
+	ValueLabels *map[string]I18n `json:"value_labels,omitempty"`
+	Values      *[]string        `json:"values,omitempty"`
+}
 
 // DatasetDrillDown An in-app page listing the underlying records of a result row. The UI opens path with query, setting each params[].param to the value of dimension params[].dimension in that row; for datasets with a time range, from_param / to_param receive the queried range (YYYY-MM-DD, UTC). A row is clickable only when every dimension and filter of the query is in params.
 type DatasetDrillDown struct {
-	FromParam *string `json:"from_param,omitempty"`
-	Params    []struct {
-		Dimension string `json:"dimension"`
-		Param     string `json:"param"`
-	} `json:"params"`
+	FromParam *string                 `json:"from_param,omitempty"`
+	Params    []DatasetDrillDownParam `json:"params"`
 
 	// Path In-app path, for example /admin/iam
 	Path string `json:"path"`
@@ -2238,19 +2188,51 @@ type DatasetDrillDown struct {
 	ToParam *string            `json:"to_param,omitempty"`
 }
 
+// DatasetDrillDownParam defines model for DatasetDrillDownParam.
+type DatasetDrillDownParam struct {
+	Dimension string `json:"dimension"`
+	Param     string `json:"param"`
+}
+
 // DatasetFieldType defines model for DatasetFieldType.
 type DatasetFieldType string
+
+// DatasetFilter defines model for DatasetFilter.
+type DatasetFilter struct {
+	Label I18n   `json:"label"`
+	Name  string `json:"name"`
+
+	// Ops Default eq, ne, in
+	Ops  *[]DatasetFilterOps `json:"ops,omitempty"`
+	Type DatasetFieldType    `json:"type"`
+
+	// Values Set of allowed values (enum)
+	Values *[]string `json:"values,omitempty"`
+}
+
+// DatasetFilterOps defines model for DatasetFilter.Ops.
+type DatasetFilterOps string
+
+// DatasetMetric defines model for DatasetMetric.
+type DatasetMetric struct {
+	Aggregation DatasetMetricAggregation `json:"aggregation"`
+	Label       I18n                     `json:"label"`
+	Name        string                   `json:"name"`
+	Type        DatasetMetricType        `json:"type"`
+}
+
+// DatasetMetricAggregation defines model for DatasetMetric.Aggregation.
+type DatasetMetricAggregation string
+
+// DatasetMetricType defines model for DatasetMetric.Type.
+type DatasetMetricType string
 
 // DatasetQuery defines model for DatasetQuery.
 type DatasetQuery struct {
 	// EndAt Exclusive (defaults to the start of tomorrow, UTC)
-	EndAt   *time.Time `json:"end_at,omitempty"`
-	Filters *[]struct {
-		Field  string                 `json:"field"`
-		Op     *DatasetQueryFiltersOp `json:"op,omitempty"`
-		Values []string               `json:"values"`
-	} `json:"filters,omitempty"`
-	GroupBy *[]string `json:"group_by,omitempty"`
+	EndAt   *time.Time            `json:"end_at,omitempty"`
+	Filters *[]DatasetQueryFilter `json:"filters,omitempty"`
+	GroupBy *[]string             `json:"group_by,omitempty"`
 
 	// IsRowLevel Only for datasets with row_level_permission when the caller holds that permission system-wide
 	IsRowLevel *bool `json:"is_row_level,omitempty"`
@@ -2259,37 +2241,40 @@ type DatasetQuery struct {
 	Limit *int `json:"limit,omitempty"`
 
 	// Metrics Empty = all metrics
-	Metrics *[]string `json:"metrics,omitempty"`
-	OrderBy *[]struct {
-		Field  string `json:"field"`
-		IsDesc *bool  `json:"is_desc,omitempty"`
-	} `json:"order_by,omitempty"`
+	Metrics *[]string              `json:"metrics,omitempty"`
+	OrderBy *[]DatasetQueryOrderBy `json:"order_by,omitempty"`
 
 	// StartAt Inclusive (defaults to end_at minus default_days days)
 	StartAt *time.Time `json:"start_at,omitempty"`
 }
 
-// DatasetQueryFiltersOp defines model for DatasetQuery.Filters.Op.
-type DatasetQueryFiltersOp string
+// DatasetQueryFilter defines model for DatasetQueryFilter.
+type DatasetQueryFilter struct {
+	Field  string                `json:"field"`
+	Op     *DatasetQueryFilterOp `json:"op,omitempty"`
+	Values []string              `json:"values"`
+}
+
+// DatasetQueryFilterOp defines model for DatasetQueryFilter.Op.
+type DatasetQueryFilterOp string
+
+// DatasetQueryOrderBy defines model for DatasetQueryOrderBy.
+type DatasetQueryOrderBy struct {
+	Field  string `json:"field"`
+	IsDesc *bool  `json:"is_desc,omitempty"`
+}
 
 // DatasetResult defines model for DatasetResult.
 type DatasetResult struct {
-	Columns []struct {
-		Name string                   `json:"name"`
-		Role DatasetResultColumnsRole `json:"role"`
-		Type DatasetFieldType         `json:"type"`
-	} `json:"columns"`
-	DatasetId   string     `json:"dataset_id"`
-	EndAt       *time.Time `json:"end_at,omitempty"`
-	IsTruncated bool       `json:"is_truncated"`
+	Columns     []DatasetColumn `json:"columns"`
+	DatasetId   string          `json:"dataset_id"`
+	EndAt       *time.Time      `json:"end_at,omitempty"`
+	IsTruncated bool            `json:"is_truncated"`
 
 	// Rows One value per column in each row (string, number, boolean or null), in the order of columns
 	Rows    [][]*any   `json:"rows"`
 	StartAt *time.Time `json:"start_at,omitempty"`
 }
-
-// DatasetResultColumnsRole defines model for DatasetResult.Columns.Role.
-type DatasetResultColumnsRole string
 
 // EmailTemplate defines model for EmailTemplate.
 type EmailTemplate struct {
@@ -2438,17 +2423,12 @@ type Import struct {
 	ExpiresAt Timestamp `json:"expires_at"`
 
 	// Id UUIDv7 string
-	Id      Id           `json:"id"`
-	Kind    string       `json:"kind"`
-	Mode    ImportMode   `json:"mode"`
-	Scope   *ScopeRef    `json:"scope,omitempty"`
-	Status  ImportStatus `json:"status"`
-	Summary *struct {
-		Errors    int `json:"errors"`
-		ToCreate  int `json:"to_create"`
-		ToUpdate  int `json:"to_update"`
-		Unchanged int `json:"unchanged"`
-	} `json:"summary,omitempty"`
+	Id      Id             `json:"id"`
+	Kind    string         `json:"kind"`
+	Mode    ImportMode     `json:"mode"`
+	Scope   *ScopeRef      `json:"scope,omitempty"`
+	Status  ImportStatus   `json:"status"`
+	Summary *ImportSummary `json:"summary,omitempty"`
 
 	// Version Row version, the source of the ETag "v<version>" (If-Match)
 	Version int64 `json:"version"`
@@ -2462,14 +2442,10 @@ type ImportStatus string
 
 // ImportRow defines model for ImportRow.
 type ImportRow struct {
-	Changes []struct {
-		After  any    `json:"after,omitempty"`
-		Before any    `json:"before,omitempty"`
-		Field  string `json:"field"`
-	} `json:"changes"`
-	Errors []FieldError    `json:"errors"`
-	Line   int             `json:"line"`
-	Status ImportRowStatus `json:"status"`
+	Changes []ImportRowChange `json:"changes"`
+	Errors  []FieldError      `json:"errors"`
+	Line    int               `json:"line"`
+	Status  ImportRowStatus   `json:"status"`
 
 	// TargetId UUIDv7 string
 	TargetId *Id `json:"target_id,omitempty"`
@@ -2478,26 +2454,41 @@ type ImportRow struct {
 // ImportRowStatus defines model for ImportRow.Status.
 type ImportRowStatus string
 
-// IntegrationPolicy Policy of an integration profile (A4), in normalized form: exact host and port, allow_private only within allowed_cidrs, allow_http (HTTPS only by default), credential added by the transport itself (secret_ref is an environment variable name, never the value), timeout_ms, max_response_mb.
-type IntegrationPolicy struct {
-	AllowHttp    bool     `json:"allow_http"`
-	AllowPrivate bool     `json:"allow_private"`
-	AllowedCidrs []string `json:"allowed_cidrs"`
-	Auth         *struct {
-		Header    *string                   `json:"header,omitempty"`
-		SecretRef string                    `json:"secret_ref"`
-		Type      IntegrationPolicyAuthType `json:"type"`
-		Username  *string                   `json:"username,omitempty"`
-	} `json:"auth"`
-	Hosts []struct {
-		Host  string `json:"host"`
-		Ports []int  `json:"ports"`
-	} `json:"hosts"`
-	MaxResponseMb int   `json:"max_response_mb"`
-	TimeoutMs     int64 `json:"timeout_ms"`
+// ImportRowChange defines model for ImportRowChange.
+type ImportRowChange struct {
+	After  any    `json:"after,omitempty"`
+	Before any    `json:"before,omitempty"`
+	Field  string `json:"field"`
 }
 
-// IntegrationPolicyAuthType defines model for IntegrationPolicy.Auth.Type.
+// ImportSummary defines model for ImportSummary.
+type ImportSummary struct {
+	Errors    int `json:"errors"`
+	ToCreate  int `json:"to_create"`
+	ToUpdate  int `json:"to_update"`
+	Unchanged int `json:"unchanged"`
+}
+
+// IntegrationPolicy Policy of an integration profile (A4), in normalized form: exact host and port, allow_private only within allowed_cidrs, allow_http (HTTPS only by default), credential added by the transport itself (secret_ref is an environment variable name, never the value), timeout_ms, max_response_mb.
+type IntegrationPolicy struct {
+	AllowHttp     bool                    `json:"allow_http"`
+	AllowPrivate  bool                    `json:"allow_private"`
+	AllowedCidrs  []string                `json:"allowed_cidrs"`
+	Auth          *IntegrationPolicyAuth  `json:"auth"`
+	Hosts         []IntegrationPolicyHost `json:"hosts"`
+	MaxResponseMb int                     `json:"max_response_mb"`
+	TimeoutMs     int64                   `json:"timeout_ms"`
+}
+
+// IntegrationPolicyAuth defines model for IntegrationPolicyAuth.
+type IntegrationPolicyAuth struct {
+	Header    *string                   `json:"header,omitempty"`
+	SecretRef string                    `json:"secret_ref"`
+	Type      IntegrationPolicyAuthType `json:"type"`
+	Username  *string                   `json:"username,omitempty"`
+}
+
+// IntegrationPolicyAuthType defines model for IntegrationPolicyAuth.Type.
 type IntegrationPolicyAuthType string
 
 // IntegrationPolicyChange One difference between the approved policy and the current configuration; widen waits for approval, narrow applies immediately
@@ -2512,6 +2503,12 @@ type IntegrationPolicyChangeField string
 
 // IntegrationPolicyChangeKind defines model for IntegrationPolicyChange.Kind.
 type IntegrationPolicyChangeKind string
+
+// IntegrationPolicyHost defines model for IntegrationPolicyHost.
+type IntegrationPolicyHost struct {
+	Host  string `json:"host"`
+	Ports []int  `json:"ports"`
+}
 
 // IntegrationPolicyStatus Approval state of an integration profile (GET /integration-policies)
 type IntegrationPolicyStatus struct {
@@ -2560,13 +2557,10 @@ type Job struct {
 	Module        string `json:"module"`
 
 	// Payload Job parameters (sensitive fields redacted)
-	Payload  any `json:"payload,omitempty"`
-	Progress struct {
-		Processed int `json:"processed"`
-		Total     int `json:"total"`
-	} `json:"progress"`
-	ProgressMessage *string `json:"progress_message,omitempty"`
-	Result          any     `json:"result,omitempty"`
+	Payload         any         `json:"payload,omitempty"`
+	Progress        JobProgress `json:"progress"`
+	ProgressMessage *string     `json:"progress_message,omitempty"`
+	Result          any         `json:"result,omitempty"`
 
 	// RunAt RFC 3339 UTC with a Z suffix
 	RunAt *Timestamp `json:"run_at,omitempty"`
@@ -2580,6 +2574,12 @@ type Job struct {
 
 	// Version Record version (source of ETag/If-Match)
 	Version *int64 `json:"version,omitempty"`
+}
+
+// JobProgress defines model for JobProgress.
+type JobProgress struct {
+	Processed int `json:"processed"`
+	Total     int `json:"total"`
 }
 
 // JobStatus defines model for JobStatus.
@@ -2680,17 +2680,20 @@ type MetaLocales string
 
 // MetaBanners Global banners (spec sections 8.4 and 5): maintenance mode (core.maintenance, seen by everyone) and warnings that security defaults are relaxed (core.session/core.password_policy; only returned to users with system:manage), plus an optional custom announcement banner from administrators (core.banner).
 type MetaBanners struct {
-	IsMaintenance      *bool `json:"is_maintenance,omitempty"`
-	IsRelaxedSecurity  *bool `json:"is_relaxed_security,omitempty"`
-	MaintenanceMessage *I18n `json:"maintenance_message,omitempty"`
-	Notice             *struct {
-		Level   MetaBannersNoticeLevel `json:"level"`
-		Message I18n                   `json:"message"`
-	} `json:"notice,omitempty"`
-	RelaxedSecurityMessage *I18n `json:"relaxed_security_message,omitempty"`
+	IsMaintenance          *bool              `json:"is_maintenance,omitempty"`
+	IsRelaxedSecurity      *bool              `json:"is_relaxed_security,omitempty"`
+	MaintenanceMessage     *I18n              `json:"maintenance_message,omitempty"`
+	Notice                 *MetaBannersNotice `json:"notice,omitempty"`
+	RelaxedSecurityMessage *I18n              `json:"relaxed_security_message,omitempty"`
 }
 
-// MetaBannersNoticeLevel defines model for MetaBanners.Notice.Level.
+// MetaBannersNotice defines model for MetaBannersNotice.
+type MetaBannersNotice struct {
+	Level   MetaBannersNoticeLevel `json:"level"`
+	Message I18n                   `json:"message"`
+}
+
+// MetaBannersNoticeLevel defines model for MetaBannersNotice.Level.
 type MetaBannersNoticeLevel string
 
 // MetaKind defines model for MetaKind.
@@ -2777,17 +2780,10 @@ type Permission struct {
 // PermissionSource One permission source (a role assigned directly or through a group), with its scope and the effective permissions of that source
 type PermissionSource struct {
 	// ExpiresAt RFC 3339 UTC with a Z suffix
-	ExpiresAt   *Timestamp `json:"expires_at,omitempty"`
-	Permissions []string   `json:"permissions"`
-	Role        struct {
-		Code *string `json:"code,omitempty"`
-
-		// Id UUIDv7 string
-		Id       Id     `json:"id"`
-		IsSystem bool   `json:"is_system"`
-		Name     string `json:"name"`
-	} `json:"role"`
-	Scope *ScopeRef `json:"scope,omitempty"`
+	ExpiresAt   *Timestamp           `json:"expires_at,omitempty"`
+	Permissions []string             `json:"permissions"`
+	Role        PermissionSourceRole `json:"role"`
+	Scope       *ScopeRef            `json:"scope,omitempty"`
 
 	// Via How the permission reaches the user; may carry an extra flag such as inherited when the source is a parent scope
 	Via PermissionSource_Via `json:"via"`
@@ -2806,6 +2802,16 @@ type PermissionSource_Via struct {
 	GroupName            *string                 `json:"group_name,omitempty"`
 	Type                 PermissionSourceViaType `json:"type"`
 	AdditionalProperties map[string]any          `json:"-"`
+}
+
+// PermissionSourceRole defines model for PermissionSourceRole.
+type PermissionSourceRole struct {
+	Code *string `json:"code,omitempty"`
+
+	// Id UUIDv7 string
+	Id       Id     `json:"id"`
+	IsSystem bool   `json:"is_system"`
+	Name     string `json:"name"`
 }
 
 // Plugin A plugin compiled into the build (or still in the database, state missing). version is the row version (ETag "v<version>", used for If-Match); plugin_version is the manifest semver (docs/plans/plugin-contract.md §6).
@@ -2835,47 +2841,23 @@ type Plugin struct {
 	IsSecurityRelevant bool `json:"is_security_relevant"`
 
 	// Isolation R1: isolation level (trusted: the core's role and pool; isolated: own role; remote: out of process)
-	Isolation PluginIsolation `json:"isolation"`
-	Jobs      []struct {
-		Kind     string `json:"kind"`
-		Schedule string `json:"schedule"`
-	} `json:"jobs"`
-	Limits struct {
-		Burst       int              `json:"burst"`
-		Concurrency int              `json:"concurrency"`
-		DbPool      int              `json:"db_pool"`
-		JobWorkers  int              `json:"job_workers"`
-		RateLimit   float32          `json:"rate_limit"`
-		Tier        PluginLimitsTier `json:"tier"`
-		TimeoutMs   int64            `json:"timeout_ms"`
-	} `json:"limits"`
-	Name        map[string]string `json:"name"`
-	Permissions []struct {
-		Code             string            `json:"code"`
-		Description      map[string]string `json:"description"`
-		IsPluginDisabled bool              `json:"is_plugin_disabled"`
-	} `json:"permissions"`
-	PluginVersion string `json:"plugin_version"`
+	Isolation     PluginIsolation    `json:"isolation"`
+	Jobs          []PluginJob        `json:"jobs"`
+	Limits        PluginLimits       `json:"limits"`
+	Name          map[string]string  `json:"name"`
+	Permissions   []PluginPermission `json:"permissions"`
+	PluginVersion string             `json:"plugin_version"`
 
 	// RequiredBy Plugins in the build that declare requires on this plugin
-	RequiredBy []string `json:"required_by"`
-	Requires   []string `json:"requires"`
-	Routes     []struct {
-		IsAuthenticated bool     `json:"is_authenticated"`
-		IsPublic        bool     `json:"is_public"`
-		Method          string   `json:"method"`
-		Path            string   `json:"path"`
-		Permissions     []string `json:"permissions"`
-	} `json:"routes"`
+	RequiredBy []string      `json:"required_by"`
+	Requires   []string      `json:"requires"`
+	Routes     []PluginRoute `json:"routes"`
 
 	// SettingsSchema JSON Schema (object) built from the plugin's SettingDef for the UI to generate a form; secret fields are marked x-secret/writeOnly
-	SettingsSchema *map[string]any    `json:"settings_schema"`
-	State          PluginState        `json:"state"`
-	StateReason    *PluginStateReason `json:"state_reason,omitempty"`
-	Subscriptions  []struct {
-		Event string `json:"event"`
-		Name  string `json:"name"`
-	} `json:"subscriptions"`
+	SettingsSchema *map[string]any      `json:"settings_schema"`
+	State          PluginState          `json:"state"`
+	StateReason    *PluginStateReason   `json:"state_reason,omitempty"`
+	Subscriptions  []PluginSubscription `json:"subscriptions"`
 
 	// Tier R1: resource tier, which sets the default limits
 	Tier      PluginTier `json:"tier"`
@@ -2885,14 +2867,11 @@ type Plugin struct {
 	TrippedUntil *time.Time `json:"tripped_until"`
 
 	// UpdatedAt RFC 3339 UTC with a Z suffix
-	UpdatedAt        Timestamp `json:"updated_at"`
-	UpdatedBy        *Id       `json:"updated_by"`
-	Version          int64     `json:"version"`
-	VersionInstalled string    `json:"version_installed"`
-	Violations       *[]struct {
-		Kind  string `json:"kind"`
-		Value string `json:"value"`
-	} `json:"violations,omitempty"`
+	UpdatedAt        Timestamp          `json:"updated_at"`
+	UpdatedBy        *Id                `json:"updated_by"`
+	Version          int64              `json:"version"`
+	VersionInstalled string             `json:"version_installed"`
+	Violations       *[]PluginViolation `json:"violations,omitempty"`
 }
 
 // PluginApprovalMode R1: git (approved through deployment, plugins.capabilities.json + CODEOWNERS) or ui (approved by a super admin)
@@ -2900,9 +2879,6 @@ type PluginApprovalMode string
 
 // PluginIsolation R1: isolation level (trusted: the core's role and pool; isolated: own role; remote: out of process)
 type PluginIsolation string
-
-// PluginLimitsTier defines model for Plugin.Limits.Tier.
-type PluginLimitsTier string
 
 // PluginState defines model for Plugin.State.
 type PluginState string
@@ -2926,13 +2902,10 @@ type PluginCapabilities struct {
 	Datasets *[]string `json:"datasets,omitempty"`
 
 	// DatasetsRead R2: datasets (exact, "<module>.*" or "*") the plugin may query on behalf of the caller; present only when declared
-	DatasetsRead *[]string `json:"datasets_read,omitempty"`
-	Egress       []struct {
-		Host  string `json:"host"`
-		Ports []int  `json:"ports"`
-	} `json:"egress"`
-	EventsPublish   []string `json:"events_publish"`
-	EventsSubscribe []string `json:"events_subscribe"`
+	DatasetsRead    *[]string                  `json:"datasets_read,omitempty"`
+	Egress          []PluginCapabilitiesEgress `json:"egress"`
+	EventsPublish   []string                   `json:"events_publish"`
+	EventsSubscribe []string                   `json:"events_subscribe"`
 
 	// Exports R1: objects in the <id>_api schema that other plugins can read through plugin_read; present only when declared
 	Exports *[]string `json:"exports,omitempty"`
@@ -2954,36 +2927,96 @@ type PluginCapabilities struct {
 	PersonalData bool      `json:"personal_data"`
 
 	// PluginRead R1: "<plugin>.<object>" readable (SELECT on <plugin>_api.<object>); present only when declared
-	PluginRead   *[]string `json:"plugin_read,omitempty"`
-	PublicRoutes []struct {
-		Method string `json:"method"`
-		Path   string `json:"path"`
-		Reason string `json:"reason"`
-	} `json:"public_routes"`
-	Resources    []string `json:"resources"`
-	Routes       []string `json:"routes"`
-	SavedFilters []string `json:"saved_filters"`
-	Search       bool     `json:"search"`
-	Secrets      []string `json:"secrets"`
-	Settings     []string `json:"settings"`
-	Slots        []string `json:"slots"`
+	PluginRead   *[]string                       `json:"plugin_read,omitempty"`
+	PublicRoutes []PluginCapabilitiesPublicRoute `json:"public_routes"`
+	Resources    []string                        `json:"resources"`
+	Routes       []string                        `json:"routes"`
+	SavedFilters []string                        `json:"saved_filters"`
+	Search       bool                            `json:"search"`
+	Secrets      []string                        `json:"secrets"`
+	Settings     []string                        `json:"settings"`
+	Slots        []string                        `json:"slots"`
 
 	// Storage R3: the plugin's Deps.Storage quota (MB, clamped by the core maximum); present only when declared
-	Storage *struct {
-		MaxObjectMb int64 `json:"max_object_mb"`
-		MaxObjects  int64 `json:"max_objects"`
-		QuotaMb     int64 `json:"quota_mb"`
-	} `json:"storage,omitempty"`
+	Storage *PluginCapabilitiesStorage `json:"storage,omitempty"`
 }
 
 // PluginCapabilitiesCoreReferences defines model for PluginCapabilities.CoreReferences.
 type PluginCapabilitiesCoreReferences string
+
+// PluginCapabilitiesEgress defines model for PluginCapabilitiesEgress.
+type PluginCapabilitiesEgress struct {
+	Host  string `json:"host"`
+	Ports []int  `json:"ports"`
+}
+
+// PluginCapabilitiesPublicRoute defines model for PluginCapabilitiesPublicRoute.
+type PluginCapabilitiesPublicRoute struct {
+	Method string `json:"method"`
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+
+// PluginCapabilitiesStorage defines model for PluginCapabilitiesStorage.
+type PluginCapabilitiesStorage struct {
+	MaxObjectMb int64 `json:"max_object_mb"`
+	MaxObjects  int64 `json:"max_objects"`
+	QuotaMb     int64 `json:"quota_mb"`
+}
+
+// PluginJob defines model for PluginJob.
+type PluginJob struct {
+	Kind     string `json:"kind"`
+	Schedule string `json:"schedule"`
+}
+
+// PluginLimits defines model for PluginLimits.
+type PluginLimits struct {
+	Burst       int              `json:"burst"`
+	Concurrency int              `json:"concurrency"`
+	DbPool      int              `json:"db_pool"`
+	JobWorkers  int              `json:"job_workers"`
+	RateLimit   float32          `json:"rate_limit"`
+	Tier        PluginLimitsTier `json:"tier"`
+	TimeoutMs   int64            `json:"timeout_ms"`
+}
+
+// PluginLimitsTier defines model for PluginLimits.Tier.
+type PluginLimitsTier string
+
+// PluginPermission defines model for PluginPermission.
+type PluginPermission struct {
+	Code             string            `json:"code"`
+	Description      map[string]string `json:"description"`
+	IsPluginDisabled bool              `json:"is_plugin_disabled"`
+}
+
+// PluginRoute defines model for PluginRoute.
+type PluginRoute struct {
+	IsAuthenticated bool     `json:"is_authenticated"`
+	IsPublic        bool     `json:"is_public"`
+	Method          string   `json:"method"`
+	Path            string   `json:"path"`
+	Permissions     []string `json:"permissions"`
+}
 
 // PluginSettings defines model for PluginSettings.
 type PluginSettings struct {
 	// Values Effective values by key (without the "<plugin_id>." prefix), secret fields excluded
 	Values  map[string]any `json:"values"`
 	Version int64          `json:"version"`
+}
+
+// PluginSubscription defines model for PluginSubscription.
+type PluginSubscription struct {
+	Event string `json:"event"`
+	Name  string `json:"name"`
+}
+
+// PluginViolation defines model for PluginViolation.
+type PluginViolation struct {
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
 }
 
 // PrivacyNotice defines model for PrivacyNotice.
@@ -3107,54 +3140,46 @@ type ReportSource struct {
 	Title             *string       `json:"title,omitempty"`
 }
 
+// ReportSourceError defines model for ReportSourceError.
+type ReportSourceError struct {
+	Code               ReportSourceErrorCode `json:"code"`
+	Detail             *string               `json:"detail,omitempty"`
+	RequiredPermission *string               `json:"required_permission,omitempty"`
+}
+
+// ReportSourceErrorCode defines model for ReportSourceError.Code.
+type ReportSourceErrorCode string
+
+// ReportSourcePreviousResult defines model for ReportSourcePreviousResult.
+type ReportSourcePreviousResult struct {
+	Columns     []DatasetColumn `json:"columns"`
+	EndAt       time.Time       `json:"end_at"`
+	IsTruncated bool            `json:"is_truncated"`
+	Rows        [][]*any        `json:"rows"`
+	StartAt     time.Time       `json:"start_at"`
+}
+
 // ReportSourceResult defines model for ReportSourceResult.
 type ReportSourceResult struct {
-	Columns *[]struct {
-		Name string                        `json:"name"`
-		Role ReportSourceResultColumnsRole `json:"role"`
-		Type DatasetFieldType              `json:"type"`
-	} `json:"columns,omitempty"`
-	DatasetId string `json:"dataset_id"`
+	Columns   *[]DatasetColumn `json:"columns,omitempty"`
+	DatasetId string           `json:"dataset_id"`
 
 	// EndAt End of the time range (exclusive)
-	EndAt *time.Time `json:"end_at,omitempty"`
-	Error *struct {
-		Code               ReportSourceResultErrorCode `json:"code"`
-		Detail             *string                     `json:"detail,omitempty"`
-		RequiredPermission *string                     `json:"required_permission,omitempty"`
-	} `json:"error,omitempty"`
+	EndAt *time.Time         `json:"end_at,omitempty"`
+	Error *ReportSourceError `json:"error,omitempty"`
 
 	// IgnoredFilters Dashboard-wide filters that this source's dataset does not support (not applied)
 	IgnoredFilters *[]string `json:"ignored_filters,omitempty"`
 	IsTruncated    *bool     `json:"is_truncated,omitempty"`
 
 	// Previous The same query over the preceding period (when the source enables has_previous_period); absent when that query fails
-	Previous *struct {
-		Columns []struct {
-			Name string                                `json:"name"`
-			Role ReportSourceResultPreviousColumnsRole `json:"role"`
-			Type DatasetFieldType                      `json:"type"`
-		} `json:"columns"`
-		EndAt       time.Time `json:"end_at"`
-		IsTruncated bool      `json:"is_truncated"`
-		Rows        [][]*any  `json:"rows"`
-		StartAt     time.Time `json:"start_at"`
-	} `json:"previous,omitempty"`
-	Rows *[][]*any `json:"rows,omitempty"`
+	Previous *ReportSourcePreviousResult `json:"previous,omitempty"`
+	Rows     *[][]*any                   `json:"rows,omitempty"`
 
 	// StartAt Start of the result's time range (datasets with a time_dimension)
 	StartAt *time.Time `json:"start_at,omitempty"`
 	Title   *I18n      `json:"title,omitempty"`
 }
-
-// ReportSourceResultColumnsRole defines model for ReportSourceResult.Columns.Role.
-type ReportSourceResultColumnsRole string
-
-// ReportSourceResultErrorCode defines model for ReportSourceResult.Error.Code.
-type ReportSourceResultErrorCode string
-
-// ReportSourceResultPreviousColumnsRole defines model for ReportSourceResult.Previous.Columns.Role.
-type ReportSourceResultPreviousColumnsRole string
 
 // Role defines model for Role.
 type Role struct {
@@ -3378,11 +3403,7 @@ type Settings struct {
 	// Sections core and policies have a fixed schema; each module adds a section under its name (values follow the JSON Schema of the SettingDef the module declares).
 	Sections Settings_Sections `json:"sections"`
 	Version  int64             `json:"version"`
-	Warnings []struct {
-		Code    string `json:"code"`
-		Message I18n   `json:"message"`
-		Setting string `json:"setting"`
-	} `json:"warnings"`
+	Warnings []SettingsWarning `json:"warnings"`
 }
 
 // Settings_Sections core and policies have a fixed schema; each module adds a section under its name (values follow the JSON Schema of the SettingDef the module declares).
@@ -3681,6 +3702,13 @@ type SettingsSmtpPatch_From struct {
 // SettingsSmtpPatchTlsMode none is only allowed when app.deploy_env=dev (SEC-18)
 type SettingsSmtpPatchTlsMode string
 
+// SettingsWarning defines model for SettingsWarning.
+type SettingsWarning struct {
+	Code    string `json:"code"`
+	Message I18n   `json:"message"`
+	Setting string `json:"setting"`
+}
+
 // SsoProvider defines model for SsoProvider.
 type SsoProvider struct {
 	Id     string `json:"id"`
@@ -3771,11 +3799,7 @@ type User struct {
 	Email     openapi_types.Email `json:"email"`
 
 	// Groups Groups the user is currently a member of (not expired); only on GET /users and GET /users/{user_id}
-	Groups *[]struct {
-		// Id UUIDv7 string
-		Id   Id     `json:"id"`
-		Name string `json:"name"`
-	} `json:"groups,omitempty"`
+	Groups *[]UserGroupRef `json:"groups,omitempty"`
 
 	// Id UUIDv7 string
 	Id            Id   `json:"id"`
@@ -3825,21 +3849,31 @@ type UserApiToken struct {
 	Version int64 `json:"version"`
 }
 
+// UserGroupRef defines model for UserGroupRef.
+type UserGroupRef struct {
+	// Id UUIDv7 string
+	Id   Id     `json:"id"`
+	Name string `json:"name"`
+}
+
 // UserInviteRequest defines model for UserInviteRequest.
 type UserInviteRequest struct {
 	Email        openapi_types.Email      `json:"email"`
 	GroupIds     *[]Id                    `json:"group_ids,omitempty"`
 	Locale       *UserInviteRequestLocale `json:"locale,omitempty"`
 	Name         string                   `json:"name"`
-	RoleBindings *[]struct {
-		// RoleId UUIDv7 string
-		RoleId Id      `json:"role_id"`
-		Scope  *string `json:"scope,omitempty"`
-	} `json:"role_bindings,omitempty"`
+	RoleBindings *[]UserInviteRoleBinding `json:"role_bindings,omitempty"`
 }
 
 // UserInviteRequestLocale defines model for UserInviteRequest.Locale.
 type UserInviteRequestLocale string
+
+// UserInviteRoleBinding defines model for UserInviteRoleBinding.
+type UserInviteRoleBinding struct {
+	// RoleId UUIDv7 string
+	RoleId Id      `json:"role_id"`
+	Scope  *string `json:"scope,omitempty"`
+}
 
 // UserPreferences defines model for UserPreferences.
 type UserPreferences struct {

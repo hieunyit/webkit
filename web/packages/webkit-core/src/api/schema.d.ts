@@ -2898,14 +2898,15 @@ export interface components {
             readonly last_login_at?: components["schemas"]["Timestamp"];
             readonly anonymized_at?: components["schemas"]["Timestamp"];
             /** @description Groups the user is currently a member of (not expired); only on GET /users and GET /users/{user_id} */
-            readonly groups?: {
-                id: components["schemas"]["Id"];
-                name: string;
-            }[];
+            readonly groups?: components["schemas"]["UserGroupRef"][];
             /** @description Sign-in methods: password, sso:<provider_id>, mfa:<totp|webauthn> (confirmed factors only); only on GET /users and GET /users/{user_id} */
             readonly auth_methods?: string[];
             readonly created_at: components["schemas"]["Timestamp"];
             readonly updated_at: components["schemas"]["Timestamp"];
+        };
+        UserGroupRef: {
+            id: components["schemas"]["Id"];
+            name: string;
         };
         /** @description Profile of the current user (User with is_super_admin and version) */
         Me: {
@@ -2937,10 +2938,11 @@ export interface components {
             /** @enum {string} */
             locale?: "vi" | "en";
             group_ids?: components["schemas"]["Id"][];
-            role_bindings?: {
-                role_id: components["schemas"]["Id"];
-                scope?: string;
-            }[];
+            role_bindings?: components["schemas"]["UserInviteRoleBinding"][];
+        };
+        UserInviteRoleBinding: {
+            role_id: components["schemas"]["Id"];
+            scope?: string;
         };
         /** @description Layout of one table (order of all columns, hidden columns, widths, pinned columns), stored per user in preferences.table_layouts[<table key>]. The server checks: at most 50 tables, at most 100 columns per table, column ids match ^[A-Za-z0-9_.:-]{1,64}$ without duplicates, width 40-2000; table_layouts as a whole is at most 32 KB. */
         TableLayoutConfig: {
@@ -3127,12 +3129,7 @@ export interface components {
         };
         /** @description One permission source (a role assigned directly or through a group), with its scope and the effective permissions of that source */
         PermissionSource: {
-            role: {
-                id: components["schemas"]["Id"];
-                code?: string;
-                name: string;
-                is_system: boolean;
-            };
+            role: components["schemas"]["PermissionSourceRole"];
             permissions: string[];
             scope?: components["schemas"]["ScopeRef"];
             /** @description How the permission reaches the user; may carry an extra flag such as inherited when the source is a parent scope */
@@ -3146,6 +3143,12 @@ export interface components {
                 [key: string]: unknown;
             };
             expires_at?: components["schemas"]["Timestamp"];
+        };
+        PermissionSourceRole: {
+            id: components["schemas"]["Id"];
+            code?: string;
+            name: string;
+            is_system: boolean;
         };
         Role: {
             readonly id: components["schemas"]["Id"];
@@ -3254,10 +3257,7 @@ export interface components {
             readonly kind: string;
             readonly module: string;
             readonly status: components["schemas"]["JobStatus"];
-            readonly progress: {
-                total: number;
-                processed: number;
-            };
+            readonly progress: components["schemas"]["JobProgress"];
             readonly result?: unknown;
             readonly error?: components["schemas"]["Problem"];
             readonly created_by?: components["schemas"]["Id"];
@@ -3273,6 +3273,10 @@ export interface components {
             readonly payload?: unknown;
             readonly progress_message?: string;
         };
+        JobProgress: {
+            total: number;
+            processed: number;
+        };
         Import: {
             /**
              * Format: int64
@@ -3286,27 +3290,29 @@ export interface components {
             readonly mode: "create_only" | "upsert";
             /** @enum {string} */
             readonly status: "validating" | "ready" | "committing" | "succeeded" | "failed" | "cancelled" | "expired";
-            readonly summary?: {
-                to_create: number;
-                to_update: number;
-                unchanged: number;
-                errors: number;
-            };
+            readonly summary?: components["schemas"]["ImportSummary"];
             readonly created_by: components["schemas"]["Id"];
             readonly created_at: components["schemas"]["Timestamp"];
             readonly expires_at: components["schemas"]["Timestamp"];
+        };
+        ImportSummary: {
+            to_create: number;
+            to_update: number;
+            unchanged: number;
+            errors: number;
         };
         ImportRow: {
             line: number;
             /** @enum {string} */
             status: "create" | "update" | "unchanged" | "error";
             target_id?: components["schemas"]["Id"];
-            changes: {
-                field: string;
-                before?: unknown;
-                after?: unknown;
-            }[];
+            changes: components["schemas"]["ImportRowChange"][];
             errors: components["schemas"]["FieldError"][];
+        };
+        ImportRowChange: {
+            field: string;
+            before?: unknown;
+            after?: unknown;
         };
         Export: {
             readonly id: components["schemas"]["Id"];
@@ -3335,33 +3341,9 @@ export interface components {
             module: string;
             title: components["schemas"]["I18n"];
             description?: components["schemas"]["I18n"];
-            metrics: {
-                name: string;
-                label: components["schemas"]["I18n"];
-                /** @enum {string} */
-                type: "integer" | "number";
-                /** @enum {string} */
-                aggregation: "count" | "count_distinct" | "sum" | "avg" | "min" | "max";
-            }[];
-            dimensions: {
-                name: string;
-                label: components["schemas"]["I18n"];
-                type: components["schemas"]["DatasetFieldType"];
-                values?: string[];
-                /** @description Display labels (vi/en) for each value in values; a value without a label is shown as is */
-                value_labels?: {
-                    [key: string]: components["schemas"]["I18n"];
-                };
-            }[];
-            filters: {
-                name: string;
-                label: components["schemas"]["I18n"];
-                type: components["schemas"]["DatasetFieldType"];
-                /** @description Default eq, ne, in */
-                ops?: ("eq" | "ne" | "in" | "gte" | "lte")[];
-                /** @description Set of allowed values (enum) */
-                values?: string[];
-            }[];
+            metrics: components["schemas"]["DatasetMetric"][];
+            dimensions: components["schemas"]["DatasetDimension"][];
+            filters: components["schemas"]["DatasetFilter"][];
             /** @description All permissions are required; with is_scoped=true holding the permission at any scope is enough (data is narrowed to the scopes) */
             permissions: string[];
             is_scoped: boolean;
@@ -3373,6 +3355,33 @@ export interface components {
             timeout_ms: number;
             drill_down?: components["schemas"]["DatasetDrillDown"];
         };
+        DatasetMetric: {
+            name: string;
+            label: components["schemas"]["I18n"];
+            /** @enum {string} */
+            type: "integer" | "number";
+            /** @enum {string} */
+            aggregation: "count" | "count_distinct" | "sum" | "avg" | "min" | "max";
+        };
+        DatasetDimension: {
+            name: string;
+            label: components["schemas"]["I18n"];
+            type: components["schemas"]["DatasetFieldType"];
+            values?: string[];
+            /** @description Display labels (vi/en) for each value in values; a value without a label is shown as is */
+            value_labels?: {
+                [key: string]: components["schemas"]["I18n"];
+            };
+        };
+        DatasetFilter: {
+            name: string;
+            label: components["schemas"]["I18n"];
+            type: components["schemas"]["DatasetFieldType"];
+            /** @description Default eq, ne, in */
+            ops?: ("eq" | "ne" | "in" | "gte" | "lte")[];
+            /** @description Set of allowed values (enum) */
+            values?: string[];
+        };
         /** @description An in-app page listing the underlying records of a result row. The UI opens path with query, setting each params[].param to the value of dimension params[].dimension in that row; for datasets with a time range, from_param / to_param receive the queried range (YYYY-MM-DD, UTC). A row is clickable only when every dimension and filter of the query is in params. */
         DatasetDrillDown: {
             /** @description In-app path, for example /admin/iam */
@@ -3381,12 +3390,13 @@ export interface components {
             query?: {
                 [key: string]: string;
             };
-            params: {
-                param: string;
-                dimension: string;
-            }[];
+            params: components["schemas"]["DatasetDrillDownParam"][];
             from_param?: string;
             to_param?: string;
+        };
+        DatasetDrillDownParam: {
+            param: string;
+            dimension: string;
         };
         /** @enum {string} */
         DatasetFieldType: "string" | "integer" | "number" | "boolean" | "date" | "uuid";
@@ -3394,15 +3404,7 @@ export interface components {
             /** @description Empty = all metrics */
             metrics?: string[];
             group_by?: string[];
-            filters?: {
-                field: string;
-                /**
-                 * @default eq
-                 * @enum {string}
-                 */
-                op: "eq" | "ne" | "in" | "gte" | "lte";
-                values: string[];
-            }[];
+            filters?: components["schemas"]["DatasetQueryFilter"][];
             /**
              * Format: date-time
              * @description Inclusive (defaults to end_at minus default_days days)
@@ -3415,21 +3417,26 @@ export interface components {
             end_at?: string;
             /** @description 0 or absent = the dataset's max_rows */
             limit?: number;
-            order_by?: {
-                field: string;
-                is_desc?: boolean;
-            }[];
+            order_by?: components["schemas"]["DatasetQueryOrderBy"][];
             /** @description Only for datasets with row_level_permission when the caller holds that permission system-wide */
             is_row_level?: boolean;
         };
+        DatasetQueryFilter: {
+            field: string;
+            /**
+             * @default eq
+             * @enum {string}
+             */
+            op: "eq" | "ne" | "in" | "gte" | "lte";
+            values: string[];
+        };
+        DatasetQueryOrderBy: {
+            field: string;
+            is_desc?: boolean;
+        };
         DatasetResult: {
             dataset_id: string;
-            columns: {
-                name: string;
-                type: components["schemas"]["DatasetFieldType"];
-                /** @enum {string} */
-                role: "dimension" | "metric";
-            }[];
+            columns: components["schemas"]["DatasetColumn"][];
             /** @description One value per column in each row (string, number, boolean or null), in the order of columns */
             rows: (string | number | boolean | null)[][];
             is_truncated: boolean;
@@ -3437,6 +3444,12 @@ export interface components {
             start_at?: string;
             /** Format: date-time */
             end_at?: string;
+        };
+        DatasetColumn: {
+            name: string;
+            type: components["schemas"]["DatasetFieldType"];
+            /** @enum {string} */
+            role: "dimension" | "metric";
         };
         MetaModule: {
             name: string;
@@ -3453,11 +3466,12 @@ export interface components {
             maintenance_message?: components["schemas"]["I18n"];
             is_relaxed_security?: boolean;
             relaxed_security_message?: components["schemas"]["I18n"];
-            notice?: {
-                /** @enum {string} */
-                level: "info" | "warning" | "critical";
-                message: components["schemas"]["I18n"];
-            };
+            notice?: components["schemas"]["MetaBannersNotice"];
+        };
+        MetaBannersNotice: {
+            /** @enum {string} */
+            level: "info" | "warning" | "critical";
+            message: components["schemas"]["I18n"];
         };
         Brand: {
             name?: string;
@@ -3484,11 +3498,7 @@ export interface components {
         /** @description Capabilities a plugin declares in plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), in normalized form (sorted lists); key names follow plugin.yaml */
         PluginCapabilities: {
             routes: string[];
-            public_routes: {
-                method: string;
-                path: string;
-                reason: string;
-            }[];
+            public_routes: components["schemas"]["PluginCapabilitiesPublicRoute"][];
             permissions: string[];
             resources: string[];
             audit_actions: string[];
@@ -3496,10 +3506,7 @@ export interface components {
             events_subscribe: string[];
             jobs: string[];
             core_read: string[];
-            egress: {
-                host: string;
-                ports: number[];
-            }[];
+            egress: components["schemas"]["PluginCapabilitiesEgress"][];
             secrets: string[];
             personal_data: boolean;
             csv_exports: string[];
@@ -3527,34 +3534,46 @@ export interface components {
             /** @description A4: ids of integration profiles (webkit.yaml plugins.integrations.<id>) the plugin calls through Deps.Integrations; each profile's policy is approved separately (GET /integration-policies); present only when declared */
             integrations?: string[];
             /** @description R3: the plugin's Deps.Storage quota (MB, clamped by the core maximum); present only when declared */
-            storage?: {
-                /** Format: int64 */
-                quota_mb: number;
-                /** Format: int64 */
-                max_object_mb: number;
-                /** Format: int64 */
-                max_objects: number;
-            };
+            storage?: components["schemas"]["PluginCapabilitiesStorage"];
+        };
+        PluginCapabilitiesPublicRoute: {
+            method: string;
+            path: string;
+            reason: string;
+        };
+        PluginCapabilitiesEgress: {
+            host: string;
+            ports: number[];
+        };
+        PluginCapabilitiesStorage: {
+            /** Format: int64 */
+            quota_mb: number;
+            /** Format: int64 */
+            max_object_mb: number;
+            /** Format: int64 */
+            max_objects: number;
         };
         /** @description Policy of an integration profile (A4), in normalized form: exact host and port, allow_private only within allowed_cidrs, allow_http (HTTPS only by default), credential added by the transport itself (secret_ref is an environment variable name, never the value), timeout_ms, max_response_mb. */
         IntegrationPolicy: {
-            hosts: {
-                host: string;
-                ports: number[];
-            }[];
+            hosts: components["schemas"]["IntegrationPolicyHost"][];
             allow_private: boolean;
             allowed_cidrs: string[];
             allow_http: boolean;
-            auth: {
-                /** @enum {string} */
-                type: "bearer" | "basic" | "header";
-                secret_ref: string;
-                header?: string;
-                username?: string;
-            } | null;
+            auth: components["schemas"]["IntegrationPolicyAuth"] | null;
             /** Format: int64 */
             timeout_ms: number;
             max_response_mb: number;
+        };
+        IntegrationPolicyHost: {
+            host: string;
+            ports: number[];
+        };
+        IntegrationPolicyAuth: {
+            /** @enum {string} */
+            type: "bearer" | "basic" | "header";
+            secret_ref: string;
+            header?: string;
+            username?: string;
         };
         /** @description One difference between the approved policy and the current configuration; widen waits for approval, narrow applies immediately */
         IntegrationPolicyChange: {
@@ -3627,10 +3646,7 @@ export interface components {
             requires: string[];
             /** @description Plugins in the build that declare requires on this plugin */
             required_by: string[];
-            violations?: {
-                kind: string;
-                value: string;
-            }[];
+            violations?: components["schemas"]["PluginViolation"][];
             /** Format: date-time */
             tripped_at?: string | null;
             /**
@@ -3642,39 +3658,11 @@ export interface components {
             capabilities_hash: string;
             approved_capabilities?: components["schemas"]["PluginCapabilities"] | null;
             approved_capabilities_hash: string;
-            limits: {
-                /** @enum {string} */
-                tier: "light" | "standard" | "heavy";
-                concurrency: number;
-                /** Format: int64 */
-                timeout_ms: number;
-                db_pool: number;
-                job_workers: number;
-                rate_limit: number;
-                burst: number;
-            };
-            permissions: {
-                code: string;
-                description: {
-                    [key: string]: string;
-                };
-                is_plugin_disabled: boolean;
-            }[];
-            routes: {
-                method: string;
-                path: string;
-                permissions: string[];
-                is_public: boolean;
-                is_authenticated: boolean;
-            }[];
-            jobs: {
-                kind: string;
-                schedule: string;
-            }[];
-            subscriptions: {
-                name: string;
-                event: string;
-            }[];
+            limits: components["schemas"]["PluginLimits"];
+            permissions: components["schemas"]["PluginPermission"][];
+            routes: components["schemas"]["PluginRoute"][];
+            jobs: components["schemas"]["PluginJob"][];
+            subscriptions: components["schemas"]["PluginSubscription"][];
             /** @description JSON Schema (object) built from the plugin's SettingDef for the UI to generate a form; secret fields are marked x-secret/writeOnly */
             settings_schema?: {
                 [key: string]: unknown;
@@ -3683,6 +3671,43 @@ export interface components {
             readonly updated_at: components["schemas"]["Timestamp"];
             /** Format: int64 */
             readonly version: number;
+        };
+        PluginViolation: {
+            kind: string;
+            value: string;
+        };
+        PluginLimits: {
+            /** @enum {string} */
+            tier: "light" | "standard" | "heavy";
+            concurrency: number;
+            /** Format: int64 */
+            timeout_ms: number;
+            db_pool: number;
+            job_workers: number;
+            rate_limit: number;
+            burst: number;
+        };
+        PluginPermission: {
+            code: string;
+            description: {
+                [key: string]: string;
+            };
+            is_plugin_disabled: boolean;
+        };
+        PluginRoute: {
+            method: string;
+            path: string;
+            permissions: string[];
+            is_public: boolean;
+            is_authenticated: boolean;
+        };
+        PluginJob: {
+            kind: string;
+            schedule: string;
+        };
+        PluginSubscription: {
+            name: string;
+            event: string;
         };
         PluginSettings: {
             /** @description Effective values by key (without the "<plugin_id>." prefix), secret fields excluded */
@@ -3703,13 +3728,14 @@ export interface components {
                     [key: string]: unknown;
                 };
             };
-            warnings: {
-                code: string;
-                setting: string;
-                message: components["schemas"]["I18n"];
-            }[];
+            warnings: components["schemas"]["SettingsWarning"][];
             /** Format: int64 */
             version: number;
+        };
+        SettingsWarning: {
+            code: string;
+            setting: string;
+            message: components["schemas"]["I18n"];
         };
         /** @description Merge-patch by section, for example {"core": {"session": {"idle_timeout_seconds": 900}}}. Keys of core and policies are validated against the schema below; module sections are validated by the server against the SettingDef JSON Schema (422 with a pointer). */
         SettingsPatch: {
@@ -4003,12 +4029,7 @@ export interface components {
         ReportSourceResult: {
             dataset_id: string;
             title?: components["schemas"]["I18n"];
-            columns?: {
-                name: string;
-                type: components["schemas"]["DatasetFieldType"];
-                /** @enum {string} */
-                role: "dimension" | "metric";
-            }[];
+            columns?: components["schemas"]["DatasetColumn"][];
             rows?: (string | number | boolean | null)[][];
             is_truncated?: boolean;
             /**
@@ -4022,28 +4043,25 @@ export interface components {
              */
             end_at?: string;
             /** @description The same query over the preceding period (when the source enables has_previous_period); absent when that query fails */
-            previous?: {
-                /** Format: date-time */
-                start_at: string;
-                /** Format: date-time */
-                end_at: string;
-                columns: {
-                    name: string;
-                    type: components["schemas"]["DatasetFieldType"];
-                    /** @enum {string} */
-                    role: "dimension" | "metric";
-                }[];
-                rows: (string | number | boolean | null)[][];
-                is_truncated: boolean;
-            };
+            previous?: components["schemas"]["ReportSourcePreviousResult"];
             /** @description Dashboard-wide filters that this source's dataset does not support (not applied) */
             ignored_filters?: string[];
-            error?: {
-                /** @enum {string} */
-                code: "permission_denied" | "not_found" | "validation_failed" | "unavailable";
-                required_permission?: string;
-                detail?: string;
-            };
+            error?: components["schemas"]["ReportSourceError"];
+        };
+        ReportSourcePreviousResult: {
+            /** Format: date-time */
+            start_at: string;
+            /** Format: date-time */
+            end_at: string;
+            columns: components["schemas"]["DatasetColumn"][];
+            rows: (string | number | boolean | null)[][];
+            is_truncated: boolean;
+        };
+        ReportSourceError: {
+            /** @enum {string} */
+            code: "permission_denied" | "not_found" | "validation_failed" | "unavailable";
+            required_permission?: string;
+            detail?: string;
         };
         ReportRun: {
             report_id?: components["schemas"]["Id"];

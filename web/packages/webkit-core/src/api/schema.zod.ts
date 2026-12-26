@@ -227,6 +227,12 @@ export const PublicKeyCredentialRequestOptionsSchema = /* @__PURE__ */ (() =>
 export const PublicKeyCredentialCreationOptionsSchema = /* @__PURE__ */ (() =>
   z.record(z.string(), z.unknown()))();
 
+export const UserGroupRefSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    id: IdSchema,
+    name: z.string(),
+  }))();
+
 export const UserSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     version: z.int().min(1).optional(),
@@ -239,10 +245,7 @@ export const UserSchema = /* @__PURE__ */ (() =>
     disable_at: TimestampSchema.optional(),
     last_login_at: TimestampSchema.optional(),
     anonymized_at: TimestampSchema.optional(),
-    groups: z.array(z.strictObject({
-      id: IdSchema,
-      name: z.string(),
-    })).optional(),
+    groups: z.array(UserGroupRefSchema).optional(),
     auth_methods: z.array(z.string()).optional(),
     created_at: TimestampSchema,
     updated_at: TimestampSchema,
@@ -296,16 +299,19 @@ export const MeInputSchema = /* @__PURE__ */ (() =>
     version: true,
   }))();
 
+export const UserInviteRoleBindingSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    role_id: IdSchema,
+    scope: z.string().optional(),
+  }))();
+
 export const UserInviteRequestSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     email: z.email().max(255),
     name: z.string().min(1).max(120),
     locale: z.enum(['vi', 'en']).optional(),
     group_ids: z.array(IdSchema).max(50).optional(),
-    role_bindings: z.array(z.strictObject({
-      role_id: IdSchema,
-      scope: z.string().optional(),
-    })).max(50).optional(),
+    role_bindings: z.array(UserInviteRoleBindingSchema).max(50).optional(),
   }))();
 
 export const TableColumnIdSchema = /* @__PURE__ */ (() =>
@@ -550,14 +556,17 @@ export const PermissionSchema = /* @__PURE__ */ (() =>
     is_plugin_disabled: z.boolean().optional(),
   }))();
 
+export const PermissionSourceRoleSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    id: IdSchema,
+    code: z.string().optional(),
+    name: z.string(),
+    is_system: z.boolean(),
+  }))();
+
 export const PermissionSourceSchema = /* @__PURE__ */ (() =>
   z.strictObject({
-    role: z.strictObject({
-      id: IdSchema,
-      code: z.string().optional(),
-      name: z.string(),
-      is_system: z.boolean(),
-    }),
+    role: PermissionSourceRoleSchema,
     permissions: z.array(z.string()),
     scope: ScopeRefSchema.optional(),
     via: z.looseObject({
@@ -685,6 +694,12 @@ export const AuditEventPageSchema = /* @__PURE__ */ (() =>
 export const JobStatusSchema = /* @__PURE__ */ (() =>
   z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled', 'expired']))();
 
+export const JobProgressSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    total: z.int().min(0),
+    processed: z.int().min(0),
+  }))();
+
 export const JobSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     version: z.int().min(1).optional(),
@@ -692,10 +707,7 @@ export const JobSchema = /* @__PURE__ */ (() =>
     kind: z.string(),
     module: z.string(),
     status: JobStatusSchema,
-    progress: z.strictObject({
-      total: z.int().min(0),
-      processed: z.int().min(0),
-    }),
+    progress: JobProgressSchema,
     result: z.unknown().optional(),
     error: ProblemSchema.optional(),
     created_by: IdSchema.optional(),
@@ -711,6 +723,14 @@ export const JobSchema = /* @__PURE__ */ (() =>
     progress_message: z.string().optional(),
   }))();
 
+export const ImportSummarySchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    to_create: z.int().min(0),
+    to_update: z.int().min(0),
+    unchanged: z.int().min(0),
+    errors: z.int().min(0),
+  }))();
+
 export const ImportSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     version: z.int().min(1),
@@ -719,15 +739,17 @@ export const ImportSchema = /* @__PURE__ */ (() =>
     scope: ScopeRefSchema.optional(),
     mode: z.enum(['create_only', 'upsert']),
     status: z.enum(['validating', 'ready', 'committing', 'succeeded', 'failed', 'cancelled', 'expired']),
-    summary: z.strictObject({
-      to_create: z.int().min(0),
-      to_update: z.int().min(0),
-      unchanged: z.int().min(0),
-      errors: z.int().min(0),
-    }).optional(),
+    summary: ImportSummarySchema.optional(),
     created_by: IdSchema,
     created_at: TimestampSchema,
     expires_at: TimestampSchema,
+  }))();
+
+export const ImportRowChangeSchema = /* @__PURE__ */ (() =>
+  z.object({
+    field: z.string(),
+    before: z.unknown().optional(),
+    after: z.unknown().optional(),
   }))();
 
 export const ImportRowSchema = /* @__PURE__ */ (() =>
@@ -735,11 +757,7 @@ export const ImportRowSchema = /* @__PURE__ */ (() =>
     line: z.int().min(1),
     status: z.enum(['create', 'update', 'unchanged', 'error']),
     target_id: IdSchema.optional(),
-    changes: z.array(z.object({
-      field: z.string(),
-      before: z.unknown().optional(),
-      after: z.unknown().optional(),
-    })),
+    changes: z.array(ImportRowChangeSchema),
     errors: z.array(FieldErrorSchema),
   }))();
 
@@ -766,17 +784,46 @@ export const SearchResultSchema = /* @__PURE__ */ (() =>
     link_path: z.string(),
   }))();
 
+export const DatasetMetricSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    name: z.string(),
+    label: I18nSchema,
+    type: z.enum(['integer', 'number']),
+    aggregation: z.enum(['count', 'count_distinct', 'sum', 'avg', 'min', 'max']),
+  }))();
+
 export const DatasetFieldTypeSchema = /* @__PURE__ */ (() =>
   z.enum(['string', 'integer', 'number', 'boolean', 'date', 'uuid']))();
+
+export const DatasetDimensionSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    name: z.string(),
+    label: I18nSchema,
+    type: DatasetFieldTypeSchema,
+    values: z.array(z.string()).optional(),
+    value_labels: z.record(z.string(), I18nSchema).optional(),
+  }))();
+
+export const DatasetFilterSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    name: z.string(),
+    label: I18nSchema,
+    type: DatasetFieldTypeSchema,
+    ops: z.array(z.enum(['eq', 'ne', 'in', 'gte', 'lte'])).optional(),
+    values: z.array(z.string()).optional(),
+  }))();
+
+export const DatasetDrillDownParamSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    param: z.string(),
+    dimension: z.string(),
+  }))();
 
 export const DatasetDrillDownSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     path: z.string().regex(new RegExp('^(/[a-z0-9][a-z0-9_-]*)+$')),
     query: z.record(z.string(), z.string()).optional(),
-    params: z.array(z.strictObject({
-      param: z.string(),
-      dimension: z.string(),
-    })).min(1),
+    params: z.array(DatasetDrillDownParamSchema).min(1),
     from_param: z.string().optional(),
     to_param: z.string().optional(),
   }))();
@@ -787,26 +834,9 @@ export const DatasetSchema = /* @__PURE__ */ (() =>
     module: z.string(),
     title: I18nSchema,
     description: I18nSchema.optional(),
-    metrics: z.array(z.strictObject({
-      name: z.string(),
-      label: I18nSchema,
-      type: z.enum(['integer', 'number']),
-      aggregation: z.enum(['count', 'count_distinct', 'sum', 'avg', 'min', 'max']),
-    })),
-    dimensions: z.array(z.strictObject({
-      name: z.string(),
-      label: I18nSchema,
-      type: DatasetFieldTypeSchema,
-      values: z.array(z.string()).optional(),
-      value_labels: z.record(z.string(), I18nSchema).optional(),
-    })),
-    filters: z.array(z.strictObject({
-      name: z.string(),
-      label: I18nSchema,
-      type: DatasetFieldTypeSchema,
-      ops: z.array(z.enum(['eq', 'ne', 'in', 'gte', 'lte'])).optional(),
-      values: z.array(z.string()).optional(),
-    })),
+    metrics: z.array(DatasetMetricSchema),
+    dimensions: z.array(DatasetDimensionSchema),
+    filters: z.array(DatasetFilterSchema),
     permissions: z.array(z.string()),
     is_scoped: z.boolean(),
     time_dimension: z.string().optional(),
@@ -824,33 +854,42 @@ export const DatasetInputSchema = /* @__PURE__ */ (() =>
     id: true,
   }))();
 
+export const DatasetQueryFilterSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    field: z.string().max(63),
+    op: z.enum(['eq', 'ne', 'in', 'gte', 'lte']).optional(),
+    values: z.array(z.string().max(200)).min(1).max(100),
+  }))();
+
+export const DatasetQueryOrderBySchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    field: z.string(),
+    is_desc: z.boolean().optional(),
+  }))();
+
 export const DatasetQuerySchema = /* @__PURE__ */ (() =>
   z.strictObject({
     metrics: z.array(z.string().max(63)).max(20).optional(),
     group_by: z.array(z.string().max(63)).max(5).optional(),
-    filters: z.array(z.strictObject({
-      field: z.string().max(63),
-      op: z.enum(['eq', 'ne', 'in', 'gte', 'lte']).optional(),
-      values: z.array(z.string().max(200)).min(1).max(100),
-    })).max(20).optional(),
+    filters: z.array(DatasetQueryFilterSchema).max(20).optional(),
     start_at: z.iso.datetime({ offset: true }).optional(),
     end_at: z.iso.datetime({ offset: true }).optional(),
     limit: z.int().min(0).max(10000).optional(),
-    order_by: z.array(z.strictObject({
-      field: z.string(),
-      is_desc: z.boolean().optional(),
-    })).max(5).optional(),
+    order_by: z.array(DatasetQueryOrderBySchema).max(5).optional(),
     is_row_level: z.boolean().optional(),
+  }))();
+
+export const DatasetColumnSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    name: z.string(),
+    type: DatasetFieldTypeSchema,
+    role: z.enum(['dimension', 'metric']),
   }))();
 
 export const DatasetResultSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     dataset_id: z.string(),
-    columns: z.array(z.strictObject({
-      name: z.string(),
-      type: DatasetFieldTypeSchema,
-      role: z.enum(['dimension', 'metric']),
-    })),
+    columns: z.array(DatasetColumnSchema),
     rows: z.array(z.array(z.union([z.string(), z.number(), z.boolean()]).nullable())),
     is_truncated: z.boolean(),
     start_at: z.iso.datetime({ offset: true }).optional(),
@@ -870,16 +909,19 @@ export const MetaKindSchema = /* @__PURE__ */ (() =>
     permission: z.string(),
   }))();
 
+export const MetaBannersNoticeSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    level: z.enum(['info', 'warning', 'critical']),
+    message: I18nSchema,
+  }))();
+
 export const MetaBannersSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     is_maintenance: z.boolean().optional(),
     maintenance_message: I18nSchema.optional(),
     is_relaxed_security: z.boolean().optional(),
     relaxed_security_message: I18nSchema.optional(),
-    notice: z.strictObject({
-      level: z.enum(['info', 'warning', 'critical']),
-      message: I18nSchema,
-    }).optional(),
+    notice: MetaBannersNoticeSchema.optional(),
   }))();
 
 export const BrandSchema = /* @__PURE__ */ (() =>
@@ -905,14 +947,30 @@ export const MetaSchema = /* @__PURE__ */ (() =>
     banners: MetaBannersSchema.optional(),
   }))();
 
+export const PluginCapabilitiesPublicRouteSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    method: z.string(),
+    path: z.string(),
+    reason: z.string(),
+  }))();
+
+export const PluginCapabilitiesEgressSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    host: z.string(),
+    ports: z.array(z.int()),
+  }))();
+
+export const PluginCapabilitiesStorageSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    quota_mb: z.int().min(1),
+    max_object_mb: z.int().min(1),
+    max_objects: z.int().min(0),
+  }))();
+
 export const PluginCapabilitiesSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     routes: z.array(z.string()),
-    public_routes: z.array(z.strictObject({
-      method: z.string(),
-      path: z.string(),
-      reason: z.string(),
-    })),
+    public_routes: z.array(PluginCapabilitiesPublicRouteSchema),
     permissions: z.array(z.string()),
     resources: z.array(z.string()),
     audit_actions: z.array(z.string()),
@@ -920,10 +978,7 @@ export const PluginCapabilitiesSchema = /* @__PURE__ */ (() =>
     events_subscribe: z.array(z.string()),
     jobs: z.array(z.string()),
     core_read: z.array(z.string()),
-    egress: z.array(z.strictObject({
-      host: z.string(),
-      ports: z.array(z.int()),
-    })),
+    egress: z.array(PluginCapabilitiesEgressSchema),
     secrets: z.array(z.string()),
     personal_data: z.boolean(),
     csv_exports: z.array(z.string()),
@@ -941,28 +996,30 @@ export const PluginCapabilitiesSchema = /* @__PURE__ */ (() =>
     datasets_read: z.array(z.string()).optional(),
     mcp_tools: z.array(z.string().regex(new RegExp('^[a-z][a-z0-9_]{1,30}\\\\.[a-z][a-z0-9_]{1,50}$'))).optional(),
     integrations: z.array(z.string().regex(new RegExp('^[a-z][a-z0-9_]{0,62}$'))).optional(),
-    storage: z.strictObject({
-      quota_mb: z.int().min(1),
-      max_object_mb: z.int().min(1),
-      max_objects: z.int().min(0),
-    }).optional(),
+    storage: PluginCapabilitiesStorageSchema.optional(),
+  }))();
+
+export const IntegrationPolicyHostSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    host: z.string(),
+    ports: z.array(z.int()),
+  }))();
+
+export const IntegrationPolicyAuthSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    type: z.enum(['bearer', 'basic', 'header']),
+    secret_ref: z.string(),
+    header: z.string().optional(),
+    username: z.string().optional(),
   }))();
 
 export const IntegrationPolicySchema = /* @__PURE__ */ (() =>
   z.strictObject({
-    hosts: z.array(z.strictObject({
-      host: z.string(),
-      ports: z.array(z.int()),
-    })),
+    hosts: z.array(IntegrationPolicyHostSchema),
     allow_private: z.boolean(),
     allowed_cidrs: z.array(z.string()),
     allow_http: z.boolean(),
-    auth: z.strictObject({
-        type: z.enum(['bearer', 'basic', 'header']),
-        secret_ref: z.string(),
-        header: z.string().optional(),
-        username: z.string().optional(),
-      }).nullable(),
+    auth: IntegrationPolicyAuthSchema.nullable(),
     timeout_ms: z.int(),
     max_response_mb: z.int(),
   }))();
@@ -990,6 +1047,51 @@ export const IntegrationPolicyStatusSchema = /* @__PURE__ */ (() =>
     approved_at: z.iso.datetime({ offset: true }).nullable(),
   }))();
 
+export const PluginViolationSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    kind: z.string(),
+    value: z.string(),
+  }))();
+
+export const PluginLimitsSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    tier: z.enum(['light', 'standard', 'heavy']),
+    concurrency: z.int(),
+    timeout_ms: z.int(),
+    db_pool: z.int(),
+    job_workers: z.int(),
+    rate_limit: z.number(),
+    burst: z.int(),
+  }))();
+
+export const PluginPermissionSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    code: z.string(),
+    description: z.record(z.string(), z.string()),
+    is_plugin_disabled: z.boolean(),
+  }))();
+
+export const PluginRouteSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    method: z.string(),
+    path: z.string(),
+    permissions: z.array(z.string()),
+    is_public: z.boolean(),
+    is_authenticated: z.boolean(),
+  }))();
+
+export const PluginJobSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    kind: z.string(),
+    schedule: z.string(),
+  }))();
+
+export const PluginSubscriptionSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    name: z.string(),
+    event: z.string(),
+  }))();
+
 export const PluginSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     id: z.string().regex(new RegExp('^[a-z][a-z0-9_]{1,30}$')),
@@ -1009,45 +1111,18 @@ export const PluginSchema = /* @__PURE__ */ (() =>
     is_default_enabled: z.boolean(),
     requires: z.array(z.string()),
     required_by: z.array(z.string()),
-    violations: z.array(z.strictObject({
-      kind: z.string(),
-      value: z.string(),
-    })).optional(),
+    violations: z.array(PluginViolationSchema).optional(),
     tripped_at: z.iso.datetime({ offset: true }).nullable().optional(),
     tripped_until: z.iso.datetime({ offset: true }).nullable().optional(),
     capabilities: PluginCapabilitiesSchema,
     capabilities_hash: z.string(),
     approved_capabilities: PluginCapabilitiesSchema.nullable().optional(),
     approved_capabilities_hash: z.string(),
-    limits: z.strictObject({
-      tier: z.enum(['light', 'standard', 'heavy']),
-      concurrency: z.int(),
-      timeout_ms: z.int(),
-      db_pool: z.int(),
-      job_workers: z.int(),
-      rate_limit: z.number(),
-      burst: z.int(),
-    }),
-    permissions: z.array(z.strictObject({
-      code: z.string(),
-      description: z.record(z.string(), z.string()),
-      is_plugin_disabled: z.boolean(),
-    })),
-    routes: z.array(z.strictObject({
-      method: z.string(),
-      path: z.string(),
-      permissions: z.array(z.string()),
-      is_public: z.boolean(),
-      is_authenticated: z.boolean(),
-    })),
-    jobs: z.array(z.strictObject({
-      kind: z.string(),
-      schedule: z.string(),
-    })),
-    subscriptions: z.array(z.strictObject({
-      name: z.string(),
-      event: z.string(),
-    })),
+    limits: PluginLimitsSchema,
+    permissions: z.array(PluginPermissionSchema),
+    routes: z.array(PluginRouteSchema),
+    jobs: z.array(PluginJobSchema),
+    subscriptions: z.array(PluginSubscriptionSchema),
     settings_schema: z.record(z.string(), z.unknown()).nullable().optional(),
     updated_by: IdSchema.nullable().optional(),
     updated_at: TimestampSchema,
@@ -1162,17 +1237,20 @@ export const SettingsPoliciesSchema = /* @__PURE__ */ (() =>
     inactive_lock_days: z.int().min(0).max(3650),
   }))();
 
+export const SettingsWarningSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    code: z.string(),
+    setting: z.string(),
+    message: I18nSchema,
+  }))();
+
 export const SettingsSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     sections: z.object({
       core: SettingsCoreSchema,
       policies: SettingsPoliciesSchema.optional(),
     }).catchall(z.record(z.string(), z.unknown())),
-    warnings: z.array(z.strictObject({
-      code: z.string(),
-      setting: z.string(),
-      message: I18nSchema,
-    })),
+    warnings: z.array(SettingsWarningSchema),
     version: z.int(),
   }))();
 
@@ -1419,36 +1497,34 @@ export const ReportInputSchema = /* @__PURE__ */ (() =>
     updated_at: true,
   }))();
 
+export const ReportSourcePreviousResultSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    start_at: z.iso.datetime({ offset: true }),
+    end_at: z.iso.datetime({ offset: true }),
+    columns: z.array(DatasetColumnSchema),
+    rows: z.array(z.array(z.union([z.string(), z.number(), z.boolean()]).nullable())),
+    is_truncated: z.boolean(),
+  }))();
+
+export const ReportSourceErrorSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    code: z.enum(['permission_denied', 'not_found', 'validation_failed', 'unavailable']),
+    required_permission: z.string().optional(),
+    detail: z.string().optional(),
+  }))();
+
 export const ReportSourceResultSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     dataset_id: z.string(),
     title: I18nSchema.optional(),
-    columns: z.array(z.strictObject({
-      name: z.string(),
-      type: DatasetFieldTypeSchema,
-      role: z.enum(['dimension', 'metric']),
-    })).optional(),
+    columns: z.array(DatasetColumnSchema).optional(),
     rows: z.array(z.array(z.union([z.string(), z.number(), z.boolean()]).nullable())).optional(),
     is_truncated: z.boolean().optional(),
     start_at: z.iso.datetime({ offset: true }).optional(),
     end_at: z.iso.datetime({ offset: true }).optional(),
-    previous: z.strictObject({
-      start_at: z.iso.datetime({ offset: true }),
-      end_at: z.iso.datetime({ offset: true }),
-      columns: z.array(z.strictObject({
-        name: z.string(),
-        type: DatasetFieldTypeSchema,
-        role: z.enum(['dimension', 'metric']),
-      })),
-      rows: z.array(z.array(z.union([z.string(), z.number(), z.boolean()]).nullable())),
-      is_truncated: z.boolean(),
-    }).optional(),
+    previous: ReportSourcePreviousResultSchema.optional(),
     ignored_filters: z.array(z.string()).optional(),
-    error: z.strictObject({
-      code: z.enum(['permission_denied', 'not_found', 'validation_failed', 'unavailable']),
-      required_permission: z.string().optional(),
-      detail: z.string().optional(),
-    }).optional(),
+    error: ReportSourceErrorSchema.optional(),
   }))();
 
 export const ReportRunSchema = /* @__PURE__ */ (() =>

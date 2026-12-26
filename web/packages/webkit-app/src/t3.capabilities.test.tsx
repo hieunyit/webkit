@@ -13,15 +13,26 @@ import vi from './i18n/plugins.vi.json';
 
 // EXTERNAL-7 mục 5.4. Spec là điểm chung: Go so với spec ở TestT_3_CapabilitiesMatchSpec, giao diện so với spec ở đây.
 interface Schema {
+  $ref?: string;
   type?: string;
   items?: Schema;
   properties?: Record<string, Schema>;
   enum?: string[];
 }
 const spec = parse(readFileSync(resolve(__dirname, '../../../../api/core.openapi.yaml'), 'utf8')) as {
-  components: { schemas: { PluginCapabilities: Required<Pick<Schema, 'properties'>> } };
+  components: { schemas: Record<string, Schema> & { PluginCapabilities: Required<Pick<Schema, 'properties'>> } };
 };
-const kinds = spec.components.schemas.PluginCapabilities.properties;
+
+// Nested objects are named schemas ($ref '#/components/schemas/<name>'): inline them so every sub-field is sampled.
+function deref(s: Schema): Schema {
+  const t = s.$ref ? spec.components.schemas[s.$ref.replace('#/components/schemas/', '')]! : s;
+  return {
+    ...t,
+    ...(t.items && { items: deref(t.items) }),
+    ...(t.properties && { properties: Object.fromEntries(Object.entries(t.properties).map(([k, p]) => [k, deref(p)])) }),
+  };
+}
+const kinds = deref(spec.components.schemas.PluginCapabilities).properties!;
 
 function sample(s: Schema, n: number): unknown {
   if (s.type === 'array') return [sample(s.items!, n)];

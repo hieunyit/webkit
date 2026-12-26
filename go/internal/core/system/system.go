@@ -337,10 +337,7 @@ func (m *Module) banners(ctx context.Context) *coreapi.MetaBanners {
 	}
 	if err := m.settings.GetInto(ctx, "core.banner", &nt); err == nil && nt.Enabled {
 		if msg := toI18n(nt.Message, ""); msg.Vi != "" {
-			b.Notice = &struct {
-				Level   coreapi.MetaBannersNoticeLevel `json:"level"`
-				Message coreapi.I18n                   `json:"message"`
-			}{Level: coreapi.MetaBannersNoticeLevel(firstNonEmpty(nt.Level, "info")), Message: msg}
+			b.Notice = &coreapi.MetaBannersNotice{Level: coreapi.MetaBannersNoticeLevel(firstNonEmpty(nt.Level, "info")), Message: msg}
 		}
 	}
 	if m.authz != nil && m.authz.Check(ctx, "system:manage", nil) == nil {
