@@ -286,12 +286,7 @@ func (s *Service) Query(ctx context.Context, f Filter, acc *scopeAccess) (*ListR
 	if f.OccurredBefore.Sub(f.OccurredAfter) > time.Duration(MaxQueryDays)*24*time.Hour+time.Second {
 		return nil, apierr.InvalidRequest("The audit query range is at most 92 days")
 	}
-	if f.PageSize <= 0 {
-		f.PageSize = 50
-	}
-	if f.PageSize > 200 {
-		f.PageSize = 200
-	}
+	f.PageSize = clampPageSize(f.PageSize)
 
 	fhash := filterHash(f)
 	var curTime time.Time
@@ -446,4 +441,14 @@ func (s *Service) Query(ctx context.Context, f Filter, acc *scopeAccess) (*ListR
 		totalPtr = &total
 	}
 	return &ListResult{Items: items, NextPageToken: nextTok, TotalSize: totalPtr, HiddenCount: hiddenPtr}, nil
+}
+
+// clampPageSize applies the process-wide page_size rules (limits.page_size_max) to an audit query, the same as the
+// shared list helpers: no page_size means the default, and a larger one is cut to the ceiling.
+func clampPageSize(n int) int {
+	ceiling := pagination.EffectiveMaxPageSize()
+	if n <= 0 {
+		n = pagination.DefaultPageSize
+	}
+	return min(n, ceiling)
 }

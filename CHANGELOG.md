@@ -9,6 +9,10 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ## [Unreleased]
 
+### Fixed
+
+- Audit: the audit event query (`GET /api/v1/audit/events` and the audit export) now follows `limits.page_size_max` like every other list. Before, it always allowed up to 200 rows per page, whatever the configured ceiling.
+
 ## [1.0.0] - 2026-12-26
 
 ### Added
