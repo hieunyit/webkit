@@ -83,7 +83,7 @@ const CodeETagMismatch = "etag_mismatch"
 
 // CodePreconditionFailed is the former name of CodeETagMismatch.
 //
-// Deprecated: use CodeETagMismatch; the API no longer answers etag_mismatch (DECISIONS O1).
+// Deprecated: use CodeETagMismatch; the API no longer answers precondition_failed (DECISIONS O1).
 const CodePreconditionFailed = CodeETagMismatch
 
 // staleMessage is the message of etag_mismatch (the client re-reads the rows and retries).

@@ -45,7 +45,7 @@ func Created(w http.ResponseWriter, location string, v any) {
 func NoContent(w http.ResponseWriter) { w.WriteHeader(http.StatusNoContent) }
 
 // Decode reads a strict JSON body into v: 415 on wrong Content-Type, 413 on >1MB,
-// 400 on bad syntax/unknown fields/excessive depth or array length (SEC-20).
+// 422 on an unknown field, 400 on bad syntax or excessive depth or array length (SEC-20).
 func Decode(r *http.Request, v any) error {
 	return decodeWithMediaTypes(r, v, "application/json")
 }
