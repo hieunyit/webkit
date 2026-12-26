@@ -42,7 +42,7 @@ Module vẫn nhận các lỗi đó qua `apierr.As/HasCode` vì kiểu là một
 - Plugin mẫu `plugins/inventory` chỉ import gói public ở trên (kiểm bằng `webkit-plugin check`, analyzer). Gói của nó
   (`plugins/inventory`, `plugins/inventory/backend`, `.../store`) là code ứng dụng, không phải API của khung.
 - `go/platform/idempotency`: không lưu (nên không phát lại) phản hồi 401, 403 và 429, như 5xx. Client gửi lại cùng
-  `Idempotency-Key` sau khi xác thực lại (403 `reauth_required`) giờ chạy handler thật. Chỉ thêm hành vi, không đổi chữ ký.
+  `Idempotency-Key` sau khi xác thực lại (403 `reauthentication_required`) giờ chạy handler thật. Chỉ thêm hành vi, không đổi chữ ký.
 - `Deps.Events` của plugin có thêm `SetBatchHandler(name, size, maxAttempts, fn)` (type assertion, như audit forwarder),
   chỉ nhận subscription của chính plugin. `Deps.Users` của plugin khai `core_read: [users_contact]` thì trả cả email.
 - Fixture `plugins/_evil` và `plugins/_e2edep` (thư mục bắt đầu bằng `_`) không bao giờ nằm trong bản build: chỉ file
