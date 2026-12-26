@@ -11,6 +11,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Added
 
+- Release: a `v*` tag must name a commit on `master`; the image job refuses any other commit before it builds, pushes or signs. The release PR may date the section of its target version before the tag, so it is merged first and its merge commit is tagged (`docs/RELEASING.md` §4).
 - Alert `WebkitAuditPluginPending` (warning): plugin audit entries queued and not chained for 10 minutes above `metrics.prometheusRule.thresholds.auditPluginPending` (default 2000; a plugin's audited writes are refused at 10000). The gauge `webkit_audit_plugin_pending` is now updated by the plugin audit drain loop at least every 15 seconds; before, nothing in the server set it. Runbook: "Plugin bị ngắt hoặc lỗi".
 - CI: the OpenAPI breaking-change check now fails on a breaking change of `api/core.openapi.yaml` (it never did before). Added response fields and enum values only warn; an intended break needs the label `api-break-approved` and a `docs/DECISIONS.md` section.
 

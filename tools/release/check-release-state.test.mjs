@@ -63,8 +63,13 @@ test('dated headings', () => {
 
 test('--pr: unreleased and consistent', (t) => expect(fixture(t)('--pr'), 0));
 
-test('--pr: a dated section or a release link needs the tag', (t) => {
-  expect(fixture(t, { changelog: DATED })('--pr'), 1, /no git tag v1\.0\.0/);
+test('--pr: the release PR may date the target version before its tag', (t) => {
+  expect(fixture(t, { changelog: DATED })('--pr'), 0);
+});
+
+test('--pr: an older dated section or a release link needs the tag', (t) => {
+  const older = `${DATED}\n## [0.9.0] - 2026-12-01\n`;
+  expect(fixture(t, { changelog: older })('--pr'), 1, /no git tag v0\.9\.0/);
   const link = `${UNRELEASED}\n[1.0.0]: https://example.test/releases/tag/v1.0.0\n`;
   expect(fixture(t, { changelog: link })('--pr'), 1, /no git tag v1\.0\.0/);
   expect(fixture(t, { changelog: DATED, tags: ['v1.0.0'] })('--pr'), 0);
