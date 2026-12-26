@@ -2,7 +2,7 @@
 
 Tài liệu này dành cho người đang chạy webkit từ một commit `master` cũ hơn, hoặc đang duy trì ứng dụng, plugin và script dựa trên nó. Sau khi làm theo, bạn biết phải sửa gì trước khi triển khai bản mới, chạy theo thứ tự nào và quay lại bằng cách nào.
 
-- Webkit **chưa phát hành bản nào** (chưa có git tag), nên các mục dưới đây là thay đổi trong `[Unreleased]` của [CHANGELOG.md](../../CHANGELOG.md), không gắn với số version.
+- Các mục dưới đây là thay đổi từ các commit `master` trước bản đầu tiên tới 1.0.0 (mục `[1.0.0]` của [CHANGELOG.md](../../CHANGELOG.md)). Từ sau 1.0.0, mỗi mục ghi version đưa nó vào.
 - Nếu commit bạn đang chạy đã có một thay đổi, bỏ qua mục đó. Xem commit bạn đang chạy có gì bằng `git log <commit đang chạy>..<commit mới> -- CHANGELOG.md`.
 - Chính sách version và phạm vi nâng cấp được kiểm trong CI: [COMPATIBILITY.md](../COMPATIBILITY.md#nâng-cấp-và-rollback). Vận hành chi tiết: [runbook.md](../runbook.md).
 

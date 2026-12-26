@@ -1,4 +1,4 @@
-# Ma trận tương thích (webkit 1.0.0, version mục tiêu, chưa phát hành)
+# Ma trận tương thích (webkit 1.0.0)
 
 Mọi giá trị dưới đây lấy từ file trong repo (cột "Nguồn"). Khi đổi các file đó, cập nhật bảng này cùng commit.
 "Đã kiểm" là bản CI/dev thực sự chạy; "Hỗ trợ" là phạm vi được cam kết.
@@ -69,7 +69,7 @@ Chart `webkit` 1.0.0, `appVersion: "1.0.0"`.
 
 ## Chính sách version
 
-webkit dùng [SemVer 2.0](https://semver.org/). **Trạng thái hiện tại: chưa phát hành bản nào** (chưa có git tag). "Đã phát hành phiên bản X" nghĩa là tồn tại git tag `vX`; 1.0.0 là version mục tiêu và các cam kết dưới đây có hiệu lực từ tag đầu tiên. Có ba thứ được phát hành:
+webkit dùng [SemVer 2.0](https://semver.org/). "Đã phát hành phiên bản X" nghĩa là tồn tại git tag `vX`. Bản đầu tiên là 1.0.0 (tag `v1.0.0`); các cam kết dưới đây có hiệu lực từ tag đó. Có ba thứ được phát hành:
 
 | Sản phẩm | Version | Tag / nơi đặt |
 |---|---|---|
@@ -104,7 +104,7 @@ Các bước cho từng thay đổi phá vỡ: [hướng dẫn nâng cấp](guid
 
 | | Cam kết | Đã kiểm |
 |---|---|---|
-| Nâng cấp | Từ baseline nội bộ (chưa có tag; sẽ là schema tại tag `v1.0.0` khi gắn tag): mọi migration trước `202612201000_plugins.sql` lên bản hiện tại, một lần, giữ dữ liệu và bản duyệt plugin | `TestR10_UpgradeFromFirstRelease` (`go/internal/platform/pluginiso/schema_upgrade_test.go`) |
+| Nâng cấp | Từ schema tại tag `v1.0.0`: mọi migration trước `202612201000_plugins.sql` lên bản hiện tại, một lần, giữ dữ liệu và bản duyệt plugin | `TestR10_UpgradeFromFirstRelease` (`go/internal/platform/pluginiso/schema_upgrade_test.go`) |
 | Rollback image | Chỉ khi bản mới chỉ có migration mở rộng; Job migrate của bản cũ chạy trên schema mới mà không đổi gì | cùng test, bước cuối. CI còn kiểm đọc/ghi nhóm bằng binary cũ sau migration và khi khởi động lại ([runbook mục 2.0b](runbook.md#20b-nâng-cấp-rollback-và-nhiều-replica)) |
 | `goose down` | Không hỗ trợ trên database đã phát hành | không |
 | Nhiều replica | Migrate đồng thời, thông báo trạng thái plugin, plugin thiếu trên một pod; workspace dùng chung volume chia sẻ thao tác xoá (một volume mỗi pod) | `go/webkit/replicas_test.go`, `go/internal/platform/workspace/shared_volume_test.go`; chi tiết `docs/runbook.md` mục 2.0b |

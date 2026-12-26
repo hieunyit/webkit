@@ -21,8 +21,8 @@ Nên có trong báo cáo:
 
 ## Phiên bản được hỗ trợ
 
-webkit **chưa phát hành bản nào** (chưa có git tag). Bản sửa bảo mật chỉ vào nhánh `master`; không có nhánh bảo trì
-và không có bản vá cho commit cũ. Muốn nhận bản sửa, bạn cập nhật lên `master` mới nhất.
+Chỉ bản 1.x mới nhất được hỗ trợ. Bản sửa bảo mật vào nhánh `master` và ra bản vá `1.x.y` kế tiếp; không có nhánh bảo trì
+cho bản cũ hơn. Muốn nhận bản sửa, bạn cập nhật lên bản 1.x mới nhất.
 
 ## Thời gian phản hồi
 

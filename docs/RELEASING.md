@@ -1,8 +1,8 @@
 # Quy trình phát hành webkit
 
-> **TRẠNG THÁI: CHƯA KÍCH HOẠT.** Đóng gói và publish đang tạm dừng theo quyết định của chủ dự án. Tài liệu này chỉ mô tả
-> quy trình tương lai. Chưa có workflow publish trong `.github/workflows`, chưa push tag, chưa tạo GitHub release, chưa
-> publish gói npm hay chart. Trạng thái hiện tại: **chưa phát hành bản nào, `git tag` rỗng**; 1.0.0 là version mục tiêu. Không chạy các lệnh `publish`/`push` bên dưới cho tới khi có quyết định kích hoạt.
+> **TRẠNG THÁI:** bản đầu tiên là 1.0.0 (tag `v1.0.0`): Go module và image GHCR do CI build, quét và ký khi push tag.
+> Gói npm và Helm chart vẫn tạm dừng theo quyết định của chủ dự án: chưa có workflow publish trong `.github/workflows`.
+> Không chạy các lệnh `publish`/`push` của npm và Helm bên dưới cho tới khi có quyết định kích hoạt.
 
 Đích dự kiến:
 
