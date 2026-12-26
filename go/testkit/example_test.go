@@ -18,11 +18,12 @@ func (pingModule) Routes(r module.Router) {
 
 // ExampleNew shows the body of a test; testkit needs a *testing.T, so it is compiled but not run.
 func ExampleNew() {
-	_ = func(t *testing.T) {
+	inTest := func(t *testing.T) {
 		e := testkit.New(t, testkit.Allow(), pingModule{}) // the fake actor holds no permission
 		w := e.Do(http.MethodPost, "/api/v1/ping", nil)
 		if w.Code != http.StatusForbidden || w.ProblemCode() != "permission_denied" {
 			t.Fatalf("got %d %s", w.Code, w.Body.String())
 		}
 	}
+	_ = inTest
 }

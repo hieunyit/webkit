@@ -20,7 +20,7 @@ func ExampleDecode() {
 		}
 		httpx.Created(w, "/api/v1/items/1", body)
 	}
-	for _, in := range []string{`{"name":"a"}`, `{"nmae":"a"}`} {
+	for _, in := range []string{`{"name":"a"}`, `{"title":"a"}`} {
 		r := httptest.NewRequest(http.MethodPost, "/api/v1/items", strings.NewReader(in))
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()

@@ -23,7 +23,7 @@ func ExamplePoolConfig() {
 func ExampleNotFound() {
 	fmt.Println(apierr.HasCode(db.NotFound(pgx.ErrNoRows), apierr.CodeNotFound))
 	other := errors.New("connection reset")
-	fmt.Println(db.NotFound(other) == other)
+	fmt.Println(errors.Is(db.NotFound(other), other))
 	// Output:
 	// true
 	// true
