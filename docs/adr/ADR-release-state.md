@@ -25,7 +25,7 @@ The first tag also freezes the SemVer promise for the public Go API and the ship
 1. **Source of truth.** "Version X is released" if and only if the git tag `vX` exists on origin. No tag means state
    `unreleased`. No separate state file is added (it would be a second source); gates read `git tag -l 'v*'`.
 2. **Target version while unreleased (ARC-Q2, default = option A).** Keep `1.0.0` in `Chart.yaml` and the npm packages as
-   the *target* version. `CHANGELOG.md` has no dated section for a version without a tag: the `## [1.0.0] - <date>` content
+   the *target* version. `CHANGELOG.md` has no dated section for a version without a tag, except the target version in the release PR and on `master` between its merge and the tag (2026-12-26 amendment: the tag goes on the merge commit, so it is on `master`): the `## [1.0.0] - <date>` content
    moves under `## [Unreleased]` (subtitle "targeting 1.0.0"), and the date is dropped. Option B (`1.0.0-rc.N` everywhere
    until tagging) is more honest to Helm/npm tooling but costs four `package.json`, changesets `pre` mode, the Chart and
    tests that read the version; it is not chosen by default. Switching A to B later is a mechanical change.

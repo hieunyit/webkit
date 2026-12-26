@@ -88,8 +88,12 @@ export async function check(root, { tag, tags = [] } = {}) {
     return problems;
   }
 
+  // The release PR dates the section of the target version and is merged before its tag: the tag is then put on the
+  // merge commit, which is on master (docs/RELEASING.md §4). Only that version may be dated without a tag; an older
+  // dated version, or a release link, still needs one.
   const linked = [...changelog.matchAll(/releases\/tag\/v(\d+\.\d+\.\d+[\w.+-]*)/g)].map((m) => m[1]);
-  for (const version of new Set([...datedVersions(changelog), ...linked])) {
+  const dated = datedVersions(changelog).filter((version) => version !== target);
+  for (const version of new Set([...dated, ...linked])) {
     if (!tags.includes(`v${version}`)) {
       problems.push(`CHANGELOG.md presents ${version} as released (date or release link) but there is no git tag v${version}`);
     }

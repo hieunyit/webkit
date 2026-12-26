@@ -700,6 +700,17 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: node tools/release/check-release-state.mjs --tag "$GITHUB_REF_NAME"
 
+      # A Go module version is kept by the proxy forever, so a tag must name a commit that is already on master (the
+      # merge commit of the release PR, docs/RELEASING.md §4). Commits only (treeless), so the fetch stays small.
+      - name: The tag is on master
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          git fetch --no-tags --filter=tree:0 --unshallow origin +refs/heads/master:refs/remotes/origin/master
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
+            echo "::error::tag $GITHUB_REF_NAME ($GITHUB_SHA) is not on master; tag the merge commit of the release PR"
+            exit 1
+          fi
+
       # Use BuildKit bundled with the runner's Docker daemon. The docker-container driver pulls
       # moby/buildkit from Docker Hub and can fail on anonymous pull-rate limits (429).
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
