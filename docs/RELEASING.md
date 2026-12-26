@@ -157,17 +157,16 @@ Có thể ký chart bằng cosign giống image: `cosign sign ghcr.io/hieunyit/c
 
 Mọi PR thêm mục `### Breaking` vào CHANGELOG phải cập nhật [guides/upgrading.md](guides/upgrading.md) trong cùng PR (trước, sau, việc cần làm, rollback).
 
-1. Nhánh `master` xanh trên CI; `CHANGELOG.md` có mục version mới (chuyển `[Unreleased]` thành `[X.Y.Z] - <ngày>`).
-   **Bắt buộc:** đã chạy `Perf large (pre-release)` trên đúng commit sẽ gắn tag và mọi ngân sách đạt (xem dưới).
-   Gate release-consistency (`make release-check`, [ADR-release-state](adr/ADR-release-state.md)) đỏ trên PR có mục ghi ngày
-   mà chưa có tag. Vì vậy PR phát hành đỏ cho tới khi commit "Release vX.Y.Z" của nó được gắn tag: kiểm trước bằng
-   `make release-check TAG=vX.Y.Z`, tag đúng commit đó, chạy lại CI của PR rồi merge bằng merge commit (không squash/rebase,
-   để tag nằm trên `master`).
+1. Mở PR phát hành: `CHANGELOG.md` chuyển `[Unreleased]` thành `[X.Y.Z] - <ngày>`. Gate release-consistency
+   (`make release-check`, [ADR-release-state](adr/ADR-release-state.md)) cho phép đúng version đích được ghi ngày khi chưa có
+   tag; version cũ hơn có ngày mà không có tag vẫn đỏ. Kiểm trước bằng `make release-check TAG=vX.Y.Z`.
 2. **1.0.0:** không chạy `changeset version` (mục 2); version trong `package.json` và `Chart.yaml` đã là `1.0.0`, chỉ
    `npm run verify`. **Các bản sau:** `cd web && npx changeset version`, `npm install`, `npm run verify`; sửa `Chart.yaml`
    (`version`, `appVersion`) và `webkitVersion` trong `tools/create-webkit-app/index.mjs`.
-3. Commit "Release vX.Y.Z".
-4. Tag `vX.Y.Z` và push: CI hiện có build image, quét Trivy, chỉ khi đạt mới push `ghcr.io/hieunyit/webkit:X.Y.Z`, rồi SBOM và ký cosign.
+3. Commit "Release vX.Y.Z". Khi CI của PR xanh, merge bằng merge commit. Không tag trước khi merge: tag luôn gắn vào commit
+   đã nằm trên `master`, vì Go proxy giữ một version mãi mãi và không dời tag được. Sau khi merge, chạy
+   `Perf large (pre-release)` trên `master` (bắt buộc, xem dưới) và chờ CI của `master` xanh trên đúng merge commit đó.
+4. Tag merge commit đó `vX.Y.Z` và push. Job `build-image` từ chối tag không nằm trên `master`. CI hiện có build image, quét Trivy, chỉ khi đạt mới push `ghcr.io/hieunyit/webkit:X.Y.Z`, rồi SBOM và ký cosign.
 5. Workflow release (cần viết; npm đang tạm dừng, xem `WEB_PUBLISHED` ở mục 2): `changeset publish`, publish `create-webkit-app`, `helm package` + `helm push`,
    tạo GitHub release kèm phần CHANGELOG.
 6. Kiểm: `go list -m github.com/hieunyit/webkit@vX.Y.Z`, `npm view @hieunyit/webkit-core@X.Y.Z`,

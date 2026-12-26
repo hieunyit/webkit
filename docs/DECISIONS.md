@@ -4,6 +4,11 @@
 - **Phạm vi.** Chỉ đường plugin (migration `202612291500_audit_append_changes_cap`, cùng chữ ký và quyền); writer audit lõi bằng Go không đổi. Phía Go không kiểm trước: byte JSON của Go khác dạng text của `jsonb`, nên chỉ có một nơi quyết định.
 - Test: `TestP_AuditAppendCapsChangesSize` (`go/internal/platform/pluginiso`).
 
+## 2026-12-26: tag gắn vào merge commit trên `master`
+- **Vấn đề:** quy trình cũ tag commit của PR phát hành trước khi merge và trước khi CI của PR xanh. Gate `--tag` không kiểm commit có nằm trên `master` không. Go proxy giữ `vX.Y.Z` mãi mãi, gắn nhầm commit thì không dời được.
+- **Quyết định:** PR phát hành được ghi ngày cho đúng version đích khi chưa có tag (`check-release-state.mjs --pr`), merge bằng merge commit, chạy Perf large trên `master`, rồi tag merge commit đó. Job `build-image` dừng trước khi build nếu commit của tag không nằm trên `master`. Version cũ hơn có ngày mà không có tag vẫn đỏ.
+- **Còn lại (cài đặt repo, owner):** tag ruleset cho `v*`.
+
 ## 2026-12-23: cầu dao plugin tự phục hồi (CronHub CH14 F4)
 - **Chủ dự án quyết:** cầu dao plugin tắt tạm rồi tự bật lại sau vài phút, thay cho "tripped đến khi quản trị viên `:enable`". Trước đây một đợt lỗi ngắn (DB chập chờn, deploy lỗi rồi rollback) để plugin bị chặn trên cả cụm cho tới khi có người vào bật.
 - **Thiết kế.** `core.plugins` có thêm `tripped_until` (hạn), `trip_streak` (số lần ngắt liên tiếp) và `recovered_at` (migration `202612290601`, chỉ thêm cột, bản cũ bỏ qua). Trip vẫn lưu ở DB nên mọi pod thấy qua NOTIFY. Thời gian chờ = `plugins.breaker.cooldown` (mặc định 5 phút, ép vào 30 giây..1 giờ) nhân đôi mỗi lần ngắt lại liên tiếp tới `plugins.breaker.max_cooldown` (1 giờ): 5, 10, 20, 40, 60 phút. "Liên tiếp" là ngắt lại trong `plugins.breaker.reset_after` (30 phút) kể từ lần tự phục hồi trước; khoẻ lâu hơn thì đếm lại từ 1. Quá `plugins.breaker.max_recoveries` (5) lần liên tiếp: `tripped_until` null, `state_reason` `breaker_exhausted`, chỉ `:enable` gỡ. `plugins.breaker.auto_recover: false` giữ kiểu cũ. Số `5` và `30 phút` là mặc định hợp lý, vận hành chỉnh được.
