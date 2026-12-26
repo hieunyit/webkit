@@ -26,7 +26,7 @@ expect 1 push api-breaking=failure
 expect 1 pull_request
 
 # Every job of ci.yml is either needed by ci-gate or listed here as deliberately not required.
-NOT_REQUIRED="changesets perf-smoke build-image dast ci-gate"
+NOT_REQUIRED="changesets perf-smoke ci-gate"
 workflow=.github/workflows/ci.yml
 jobs=$(awk '/^jobs:/{j=1;next} j && /^  [A-Za-z0-9_-]+:[ \t]*$/{sub(/:.*/,"");sub(/^  /,"");print}' "$workflow")
 needs=$(awk '/^  ci-gate:/{g=1;next} g && /^  [A-Za-z0-9_-]+:/{g=0} g && /^    needs:/{sub(/^[^[]*\[/,"");sub(/\].*/,"");gsub(/,/," ");print}' "$workflow")

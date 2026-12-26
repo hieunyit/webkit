@@ -1,3 +1,8 @@
+## 2026-12-26 (owner): Trivy và ZAP chặn merge
+- **Quyết định owner:** `ci-gate` cần thêm `build-image` (Trivy) và `dast` (ZAP baseline). Trước đây hai job này chạy nhưng không chặn, nên PR có quét image hay DAST đỏ vẫn merge được.
+- **Đánh đổi:** registry hay báo `Data limit exceeded` hoặc 429, nên phải chạy lại job hỏng nhiều hơn. Lỗi hạ tầng thì rerun, không bỏ job khỏi gate.
+- **Kèm theo:** `dast` bỏ điều kiện sự kiện để chạy cả trên tag và lần chạy tay, vì `gate.sh` chỉ chấp nhận skipped cho job chỉ chạy trên pull request.
+
 ## 2026-12-26 (owner): trần 1 MiB cho changes trong audit của plugin
 - **Chủ dự án quyết:** `core_api.audit_append` từ chối `changes` lớn hơn 1 MiB (1048576 byte), SQLSTATE `22023`, thông báo `changes too large (max 1048576 bytes)`. Trần cố định, không có cấu hình: audit ghi điều đã đổi (id, trường, tóm tắt), không ghi nguyên tài liệu, và một entry quá lớn làm phình hàng đợi, chuỗi audit và mọi bản forward.
 - **Cách đo.** `octet_length(p_changes::text)`: dạng text chuẩn của `jsonb`, cùng giá trị thì cùng số byte, không phụ thuộc nén hay TOAST như `pg_column_size`; một lượt tuyến tính, kiểm trước lượt quét từng trường.

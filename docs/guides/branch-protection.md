@@ -4,11 +4,11 @@ Cấu hình nguồn: [`.github/branch-protection.json`](../../.github/branch-pro
 
 ## Quyết định mặc định
 
-- Một required check duy nhất: `ci-gate`. Job này cần 13 job: lint, actionlint, api-breaking, core-api-compat, rolling-upgrade, test-go, plugins, plugin-scaffold, test-web, test-contract, e2e-real, security-scan, contract-fuzz. Logic ở `tools/ci/gate.sh`.
+- Một required check duy nhất: `ci-gate`. Job này cần 15 job: lint, actionlint, api-breaking, core-api-compat, rolling-upgrade, test-go, plugins, plugin-scaffold, test-web, test-contract, e2e-real, security-scan, contract-fuzz, build-image (quét Trivy), dast (ZAP baseline). Logic ở `tools/ci/gate.sh`.
 - Bắt buộc đi qua PR, 0 approval (`required_approving_review_count: 0`, không bật code-owner review vì CODEOWNERS chỉ có một người). `required_conversation_resolution: true`, không force-push, không xoá nhánh.
 - `enforce_admins: false` giai đoạn đầu để chủ repo có đường thoát. Mỗi lần bypass ghi vào `docs/DECISIONS.md`. Đặt `true` là quyết định riêng của chủ repo, sau khi `ci-gate` đã chạy ổn.
 - `strict: false` (không bắt rebase lên master mới nhất trước khi merge). Không bật linear history vì repo dùng merge commit.
-- `changesets`, `perf-smoke`, `build-image`, `dast` không nằm trong `ci-gate` (job có điều kiện hoặc chạy lâu).
+- `changesets` và `perf-smoke` không nằm trong `ci-gate`. Trivy (`build-image`) và ZAP (`dast`) đỏ thì chặn merge. Khi registry báo `Data limit exceeded` hoặc 429, chạy lại job bị hỏng (`gh run rerun <run> --failed`).
 - `ci-gate` đỏ khi một job cần thiết failure, cancelled hoặc skipped. Ngoại lệ duy nhất: `api-breaking` và `core-api-compat` (chỉ chạy trên `pull_request`) được skipped ở sự kiện khác.
 - Chỉ áp dụng JSON này **sau khi** job `ci-gate` đã có trên master. PR đang mở cần một run CI mới (push hoặc đóng/mở lại) thì check `ci-gate` mới xuất hiện.
 
