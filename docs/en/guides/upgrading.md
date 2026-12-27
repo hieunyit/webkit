@@ -55,7 +55,7 @@ These two migrations run with the others, even when you do not use `machine_tx`.
 - `202612290505` adds the tables `core.machine_credentials` and `core.machine_tx_proofs`, the function `core_api.machine_require`, and the triggers that revoke credentials. It also updates `core_api.human_require`: an idle timeout check and SQLSTATE `WK401` when step-up is missing.
 - A binary older than this migration creates no machine credentials.
 - **Not using `machine_tx`:** leave the keys `tls.*` and `machine_ca.*` unset; the app keeps its HTTP listener as before.
-- **Using `machine_tx`:** set all four keys `tls.cert_file`, `tls.key_file`, `machine_ca.file`, `machine_ca.key_file` ([configuration reference](../reference/config.md)), use the same signing CA on every replica, and approve the capability `machine_tx` for the plugin. See [human-transaction-authorization.md](../../architecture/human-transaction-authorization.md#machine-enrollment-and-authorization).
+- **Using `machine_tx`:** set all four keys `tls.cert_file`, `tls.key_file`, `machine_ca.file`, `machine_ca.key_file` ([configuration reference](../reference/config.md#direct-tls-and-the-machine-ca-experimental)), use the same signing CA on every replica, and approve the capability `machine_tx` for the plugin. See [human-transaction-authorization.md](../../architecture/human-transaction-authorization.md#machine-enrollment-and-authorization).
 - **Downgrading the schema** past `202612290505` deletes every machine credential; after upgrading again, runners must be enrolled from scratch.
 
 ## Rollback

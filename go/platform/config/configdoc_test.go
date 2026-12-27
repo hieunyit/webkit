@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -10,60 +11,40 @@ import (
 	"testing"
 )
 
-// docs/vi/reference/config.md is generated from Registry() (DOCP-04). go test fails when the committed file differs;
-// `make gen-config-docs` (WEBKIT_CONFIG_DOC_UPDATE=1) rewrites it.
+// docs/{en,vi}/reference/config.md are generated from Registry() (DOCP-04). go test fails when a committed file differs;
+// `make gen-config-docs` (WEBKIT_CONFIG_DOC_UPDATE=1) rewrites both.
 
-var configDocPath = filepath.Join("..", "..", "..", "docs", "reference", "config.md")
+func configDocPath(lang string) string {
+	return filepath.Join("..", "..", "..", "docs", lang, "reference", "config.md")
+}
+
+// configDocLang holds the prose of one language. The English key descriptions come from Registry() itself.
+type configDocLang struct {
+	header, tls, dead, named string // sections, in the order of the page
+	general                  string // title of the keys without a dot
+	columns                  string // header cells of a key table
+	yamlOnly, experimental   string
+	required, computed       map[string]string
+	desc                     map[string]string // key -> description; nil = the registry's own
+}
 
 // What the registry does not record. Keep in step with Validate and the component that reads the key.
 var (
-	configDocRequired = map[string]string{
-		"app.name":            "luôn",
-		"app.base_url":        "luôn",
-		"db.url":              "luôn (`migrate` và `partitions` nhận `db.migrate_url` thay thế; `migrate --plugin-sql` không cần)",
-		"redis.url":           "khi `serve`",
-		"keys.totp":           "khi `serve`",
-		"keys.csrf":           "khi `serve`",
-		"keys.page_token":     "production",
-		"keys.sso_cookie":     "khi bật SSO",
-		"keys.audit_hmac":     "khi `audit.tamper_evidence` khác `none`",
-		"tls.cert_file":       "khi đặt một trong bốn khoá TLS máy",
-		"tls.key_file":        "khi đặt một trong bốn khoá TLS máy",
-		"machine_ca.file":     "khi đặt một trong bốn khoá TLS máy",
-		"machine_ca.key_file": "khi đặt một trong bốn khoá TLS máy",
-	}
-	// Defaults the code computes, so KeySpec.Default is empty.
-	configDocComputed = map[string]string{
-		"api.validate_requests":        "`log` ở production, `enforce` ở nơi khác",
-		"app.token_prefix":             "3 chữ cái đầu của `app.name`",
-		"limits.upload_max_mb":         "max(10, `limits.import_max_mb`)",
-		"plugins.workspace.deployment": "dẫn xuất từ `app.name`",
-		"plugins.workspace.dir":        "`<TMPDIR>/webkit-plugin-workspaces`",
-		"redis.prefix":                 "`wk:<app.name>:<app.deploy_env>:`",
-	}
 	configDocYAMLOnly     = []string{"sso.providers"} // decoded from the YAML, an env variable has no effect
 	configDocExperimental = []string{"tls.cert_file", "tls.key_file", "machine_ca.file", "machine_ca.key_file"}
+	configDocLangs        = map[string]configDocLang{"en": configDocEN, "vi": configDocVI}
 )
 
-const configDocHeader = `<!-- Code generated from go/platform/config/keys.go by "make gen-config-docs". DO NOT EDIT. -->
-
-# Tham chiếu cấu hình
-
-Các key mà framework đọc từ ` + "`webkit.yaml`" + ` và từ biến môi trường. Thứ tự ưu tiên: mặc định, rồi ` + "`webkit.yaml`" + `, rồi env.
-
-- Env của một key là ` + "`WEBKIT_<KEY>`" + `, viết hoa, dấu chấm đổi thành ` + "`_`" + `.
-- Key ghi "env only" là bí mật: đặt nó trong ` + "`webkit.yaml`" + ` làm app từ chối khởi động.
-- Kiểu ` + "`list`" + ` là danh sách YAML, hoặc chuỗi phân cách bằng dấu phẩy trong env. Kiểu ` + "`duration`" + ` viết như ` + "`30s`, `5m`, `12h`" + `.
-- Cột "Bắt buộc" để trống nghĩa là key có thể bỏ qua.
-- Key lạ, key chết, giá trị sai kiểu và ` + "`WEBKIT_KEYS_PAGE_TOKEN`" + ` ngắn làm app từ chối khởi động vì ` + "`config.strict`" + ` mặc định ` + "`true`" + `. Phạm vi: không kiểm key lạ và biến lạ dưới ` + "`modules.`, `features.`, `plugins.integrations.`, `sso.providers.`" + ` (cùng các tiền tố env tương ứng), và tắt hẳn phần này khi ` + "`config.warn_unknown: false`" + `; key chết chỉ bị báo khi có giá trị khác rỗng hoặc 0. ` + "`config.strict: false`" + ` chỉ ghi cảnh báo, dùng tạm trong giai đoạn chuyển ([runbook](../runbook.md)); riêng ở production, khoá page token ngắn vẫn làm app từ chối khởi động.
-
-## Key
-`
-
-func renderConfigDoc() string {
+func renderConfigDoc(l configDocLang) string {
 	cell := strings.NewReplacer("|", `\|`, "<", `\<`, "*", `\*`).Replace
+	desc := func(k KeySpec) string {
+		if l.desc != nil {
+			return cell(l.desc[k.Key])
+		}
+		return cell(k.Desc)
+	}
 	var b strings.Builder
-	b.WriteString(configDocHeader)
+	b.WriteString(l.header)
 
 	// Group by the first segment; keys without a dot share the first table.
 	groups := map[string][]KeySpec{}
@@ -87,64 +68,36 @@ func renderConfigDoc() string {
 	for _, g := range names {
 		title := g
 		if g == "" {
-			title = "chung"
+			title = l.general
 		}
-		fmt.Fprintf(&b, "\n### %s\n\n| Key | Env | Kiểu | Mặc định | Bắt buộc | Mô tả |\n|---|---|---|---|---|---|\n", title)
+		fmt.Fprintf(&b, "\n### %s\n\n%s\n|---|---|---|---|---|---|\n", title, l.columns)
 		for _, k := range groups[g] {
-			def := configDocComputed[k.Key]
+			def := l.computed[k.Key]
 			if k.Default != "" {
 				def = "`" + strings.ReplaceAll(k.Default, "|", `\|`) + "`"
 			}
 			env := "`" + k.Env() + "`"
 			if slices.Contains(configDocYAMLOnly, k.Key) {
-				env = "chỉ `webkit.yaml`"
+				env = l.yamlOnly
 			}
-			desc := cell(k.Desc)
+			d := desc(k)
 			if slices.Contains(configDocExperimental, k.Key) {
-				desc += " (thử nghiệm)"
+				d += l.experimental
 			}
-			fmt.Fprintf(&b, "| `%s` | %s | %s | %s | %s | %s |\n", k.Key, env, k.Kind, def, configDocRequired[k.Key], desc)
+			fmt.Fprintf(&b, "| `%s` | %s | %s | %s | %s | %s |\n", k.Key, env, k.Kind, def, l.required[k.Key], d)
 		}
 	}
 
-	b.WriteString(`
-## TLS trực tiếp và CA máy (thử nghiệm)
-
-` + "`tls.cert_file`, `tls.key_file`, `machine_ca.file` và `machine_ca.key_file`" + ` phục vụ capability ` + "`machine_tx`" + `.
-
-- Giá trị là đường dẫn tệp, không phải nội dung khoá.
-- Đặt cả bốn hoặc bỏ cả bốn. Đặt một phần, hoặc trỏ tới tệp không đọc được, thì app từ chối khởi động.
-- Bỏ cả bốn thì app giữ listener HTTP. Đặt cả bốn thì listener là HTTPS (TLS 1.3).
-
-Cách triển khai: [human-transaction-authorization.md](../architecture/human-transaction-authorization.md#machine-enrollment-and-authorization). Nâng cấp: [upgrading.md](../guides/upgrading.md#migration-cần-chú-ý).
-
-## Key được chấp nhận nhưng không có tác dụng
-
-| Key | Env | Ghi chú |
-|---|---|---|
-`)
+	b.WriteString(l.tls)
+	b.WriteString(l.dead)
 	for _, k := range dead {
-		fmt.Fprintf(&b, "| `%s` | `%s` | %s |\n", k.Key, k.Env(), cell(k.Desc))
+		fmt.Fprintf(&b, "| `%s` | `%s` | %s |\n", k.Key, k.Env(), desc(k))
 	}
-
 	var provider []string
 	for f := range reflect.TypeFor[SSOProviderConfig]().Fields() {
 		provider = append(provider, "`"+f.Tag.Get("yaml")+"`")
 	}
-	b.WriteString(`
-## Key có tên do bạn đặt
-
-Các key này không nằm trong các bảng trên.
-
-| Tiền tố | Dùng cho | Env |
-|---|---|---|
-| ` + "`modules.<name>.*`" + ` | Cấu hình riêng của module và dự án | ` + "`WEBKIT_MODULES_<NAME>_<KEY>`" + ` |
-| ` + "`features.<name>`" + ` | Cờ tính năng của dự án (bool) | ` + "`WEBKIT_FEATURES_<NAME>`" + `, khi cờ đã có trong ` + "`webkit.yaml`" + ` |
-| ` + "`plugins.integrations.<id>`" + ` | Hồ sơ tích hợp mà plugin được dùng | chỉ ` + "`webkit.yaml`" + ` |
-| ` + "`sso.providers[]`" + ` | Nhà cung cấp danh tính, gồm các trường ` + strings.Join(provider, ", ") + ` | khoá bí mật của client: ` + "`WEBKIT_SSO_<ID>_CLIENT_KEY`" + ` |
-
-Biến ` + "`WEBKIT_CONFIG`" + ` chọn tệp cấu hình (mặc định ` + "`./webkit.yaml`" + `).
-`)
+	b.WriteString(strings.Replace(l.named, "%PROVIDER%", strings.Join(provider, ", "), 1))
 	return b.String()
 }
 
@@ -155,15 +108,21 @@ func TestConfigReferenceUpToDate(t *testing.T) {
 		if k.Status == KeyActive && isSecretKey(k.Key) != strings.Contains(k.Desc, "(env only)") {
 			t.Errorf("%s: the description says \"(env only)\" exactly when the key is a secret", k.Key)
 		}
+		if vi := configDocVI.desc[k.Key]; vi == "" {
+			t.Errorf("%s has no Vietnamese description: add it to configDocVIDesc", k.Key)
+		} else if strings.Contains(vi, "(chỉ env)") != strings.Contains(k.Desc, "(env only)") {
+			t.Errorf("%s: the Vietnamese description says \"(chỉ env)\" exactly when the English one says \"(env only)\"", k.Key)
+		}
 	}
 	annotated := slices.Concat(configDocExperimental, configDocYAMLOnly)
-	for k := range configDocRequired {
-		annotated = append(annotated, k)
-	}
-	for k := range configDocComputed {
-		annotated = append(annotated, k)
-		if known[k].Default != "" {
-			t.Errorf("%s has a registered default, drop it from configDocComputed", k)
+	for _, l := range configDocLangs {
+		annotated = slices.AppendSeq(annotated, maps.Keys(l.required))
+		annotated = slices.AppendSeq(annotated, maps.Keys(l.computed))
+		annotated = slices.AppendSeq(annotated, maps.Keys(l.desc))
+		for k := range l.computed {
+			if known[k].Default != "" {
+				t.Errorf("%s has a registered default, drop it from computed", k)
+			}
 		}
 	}
 	for _, k := range annotated {
@@ -171,22 +130,31 @@ func TestConfigReferenceUpToDate(t *testing.T) {
 			t.Errorf("annotated key %s is not in the registry", k)
 		}
 	}
+	for name, got := range map[string][2]map[string]string{
+		"required": {configDocEN.required, configDocVI.required}, "computed": {configDocEN.computed, configDocVI.computed},
+	} {
+		if !maps.EqualFunc(got[0], got[1], func(string, string) bool { return true }) {
+			t.Errorf("%s annotates different keys in English and Vietnamese", name)
+		}
+	}
 
-	want := renderConfigDoc()
-	if os.Getenv("WEBKIT_CONFIG_DOC_UPDATE") == "1" {
-		if err := os.MkdirAll(filepath.Dir(configDocPath), 0o750); err != nil {
-			t.Fatal(err)
+	for lang, l := range configDocLangs {
+		path, want := configDocPath(lang), renderConfigDoc(l)
+		if os.Getenv("WEBKIT_CONFIG_DOC_UPDATE") == "1" {
+			if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(want), 0o644); err != nil { // #nosec G306 -- a committed document
+				t.Fatal(err)
+			}
+			continue
 		}
-		if err := os.WriteFile(configDocPath, []byte(want), 0o644); err != nil { // #nosec G306 -- a committed document
-			t.Fatal(err)
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("%v: run make gen-config-docs", err)
 		}
-		return
-	}
-	got, err := os.ReadFile(configDocPath)
-	if err != nil {
-		t.Fatalf("%v: run make gen-config-docs", err)
-	}
-	if string(got) != want {
-		t.Fatal("docs/vi/reference/config.md is stale: run make gen-config-docs and commit the result")
+		if string(got) != want {
+			t.Errorf("docs/%s/reference/config.md is stale: run make gen-config-docs and commit the result", lang)
+		}
 	}
 }
