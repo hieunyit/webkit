@@ -134,6 +134,11 @@ type machineExchange struct {
 	RunnerID uuid.UUID `json:"runner_id"`
 	CSR      string    `json:"csr_pem"`
 }
+
+// machineResponse is the reply of both exchange routes (MachineCredential in api/core.openapi.yaml). Its members are
+// frozen: runners decode it with DisallowUnknownFields, and a runner that cannot read the reply can neither enroll
+// nor renew. Add a member only behind a version or capability the request sends, and only in replies to requests
+// that send it. TestMachineCredentialReplyFrozen holds the list.
 type machineResponse struct {
 	Certificate string    `json:"certificate_pem"`
 	Token       string    `json:"token"`

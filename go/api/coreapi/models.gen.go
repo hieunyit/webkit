@@ -2594,7 +2594,7 @@ type LoginEvent struct {
 	UserAgent  string    `json:"user_agent"`
 }
 
-// MachineCredential defines model for MachineCredential.
+// MachineCredential Reply of the machine credential exchange (enrollment and renewal). Frozen: runners decode it strictly and reject unknown members, so no member is added unless the request first carries a version or capability that asks for it.
 type MachineCredential struct {
 	CertificatePem string             `json:"certificate_pem"`
 	Env            string             `json:"env"`
