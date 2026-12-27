@@ -1,53 +1,55 @@
-# Chính sách bảo mật
+# Security policy
 
-## Báo lỗ hổng
+**English** · [Tiếng Việt](SECURITY.vi.md)
 
-**Không** mô tả lỗ hổng trong issue, pull request hay discussion công khai.
+## Reporting a vulnerability
 
-Dùng tính năng báo cáo riêng tư của GitHub trên repo này: tab **Security** → **Report a vulnerability**, hoặc
-[mở trực tiếp](https://github.com/hieunyit/webkit/security/advisories/new). Chỉ bạn và người bảo trì đọc được báo cáo.
+**Do not** describe a vulnerability in a public issue, pull request or discussion.
 
-Nếu bạn không thấy nút **Report a vulnerability** (tính năng chưa được bật), mở một issue chỉ để xin kênh liên hệ riêng.
-Không ghi chi tiết kỹ thuật, bước tái hiện hay đoạn mã khai thác vào issue đó.
+Use GitHub's private reporting on this repository: the **Security** tab → **Report a vulnerability**, or
+[open the form directly](https://github.com/hieunyit/webkit/security/advisories/new). Only you and the maintainers can read the report.
 
-Nên có trong báo cáo:
+If you do not see the **Report a vulnerability** button (the feature is not enabled yet), open an issue only to ask for a private contact channel.
+Do not put technical details, reproduction steps or exploit code in that issue.
 
-- commit hoặc nhánh bạn đã kiểm, và thành phần bị ảnh hưởng;
-- bước tái hiện tối thiểu, kèm cấu hình liên quan;
-- tác động bạn quan sát được (đọc dữ liệu nào, vượt quyền nào);
-- cách khắc phục đề xuất, nếu có.
+A good report contains:
 
-Đừng gửi bí mật thật, dữ liệu cá nhân thật hay bản dump database. Chỉ kiểm thử trên bản cài của chính bạn.
+- the commit or branch you tested and the affected component;
+- the smallest set of steps that reproduces the problem, with the relevant configuration;
+- the impact you observed (which data can be read, which permission is bypassed);
+- a suggested fix, if you have one.
 
-## Phiên bản được hỗ trợ
+Do not send real secrets, real personal data or database dumps. Test only against your own installation.
 
-Chỉ bản 1.x mới nhất được hỗ trợ. Bản sửa bảo mật vào nhánh `master` và ra bản vá `1.x.y` kế tiếp; không có nhánh bảo trì
-cho bản cũ hơn. Muốn nhận bản sửa, bạn cập nhật lên bản 1.x mới nhất.
+## Supported versions
 
-## Thời gian phản hồi
+Only the latest 1.x release is supported. Security fixes go to `master` and ship in the next `1.x.y` patch release; there are no maintenance branches
+for older versions. To receive a fix, update to the latest 1.x release.
 
-Chưa có cam kết thời gian phản hồi hay thời hạn sửa. Chủ dự án sẽ quyết định trước bản phát hành đầu tiên.
+## Response time
 
-## Phạm vi
+There is no commitment yet on response time or on when a fix is released.
 
-Trong phạm vi: mã trong `go/`, `cmd/`, `web/packages/`, `deploy/`, `tools/`, `plugins/inventory` và mã do
-`create-webkit-app` sinh ra.
+## Scope
 
-Ngoài phạm vi:
+In scope: the code in `go/`, `cmd/`, `web/packages/`, `deploy/`, `tools/`, `plugins/inventory`, and the code
+`create-webkit-app` generates.
 
-- fixture cố ý không an toàn phục vụ test (`plugins/_evil`, `plugins/_e2edep`), không nằm trong bản build;
-- thông tin đăng nhập mẫu trong `docker-compose.yml`, chỉ dùng cho môi trường dev;
-- hành vi của một plugin chạy cùng process mà vượt qua phân tích tĩnh: plugin là mã được tin cậy, **không phải
-  sandbox** (xem [mô hình tin cậy](docs/en/guides/plugin-isolation.md#trust-model-read-this-first)). Lỗ hổng trong các
-  lớp phòng thủ (role database, `core_api`, egress, `webkit-plugin check`) vẫn nằm trong phạm vi.
+Out of scope:
 
-## Báo lỗ hổng của một ứng dụng đã triển khai
+- fixtures that are insecure on purpose for tests (`plugins/_evil`, `plugins/_e2edep`), which are not part of the build;
+- the sample credentials in `docker-compose.yml`, which are for development only;
+- a plugin that runs in the same process and gets around static analysis: a plugin is trusted code, **not a
+  sandbox** (see the [trust model](docs/en/guides/plugin-isolation.md#trust-model-read-this-first)). Vulnerabilities in the
+  layers of defence (database roles, `core_api`, egress, `webkit-plugin check`) are in scope.
 
-Server webkit phục vụ `/.well-known/security.txt` để báo lỗ hổng cho **đơn vị vận hành ứng dụng đó**. Người vận hành đặt
-địa chỉ liên hệ bằng `app.security_contact`; nếu bỏ trống, server dùng `mailto:security@<host của app.base_url>`, nên
-hãy đặt giá trị này hoặc bảo đảm hộp thư đó tồn tại. Lỗ hổng trong chính framework thì báo theo mục đầu trang.
+## Reporting a vulnerability in a deployed application
 
-## Tài liệu liên quan
+A webkit server publishes `/.well-known/security.txt` for reports to **the team that operates that application**. The operator sets
+the contact address with `app.security_contact`; when it is empty the server uses `mailto:security@<host of app.base_url>`, so
+set the value or make sure that mailbox exists. Report vulnerabilities in the framework itself as described at the top of this page.
 
-- [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md): kết quả review và trạng thái từng phát hiện
-- [docs/vi/runbook.md](docs/vi/runbook.md#5-sự-cố-bảo-mật): xử lý sự cố khi vận hành
+## Related documents
+
+- [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md) (Vietnamese): review results and the status of each finding
+- [docs/en/runbook.md](docs/en/runbook.md#5-security-incidents): handling incidents in operation

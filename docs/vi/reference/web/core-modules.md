@@ -1,6 +1,6 @@
 # webkit-core: module, slot và thao tác hàng loạt
 
-Module là đơn vị khai báo frontend: route, menu, slot, tìm kiếm, bản dịch. Plugin export một module mặc định từ `frontend/index.ts`. Ví dụ thật: [inventory](../../../../plugins/inventory/frontend/index.ts). Cách tạo plugin: [hướng dẫn plugin](../../../en/guides/plugins.md).
+Module là đơn vị khai báo frontend: route, menu, slot, tìm kiếm, bản dịch. Plugin export một module mặc định từ `frontend/index.ts`. Ví dụ thật: [inventory](../../../../plugins/inventory/frontend/index.ts). Cách tạo plugin: [hướng dẫn plugin](../../guides/plugins.md).
 
 Nguồn: [defineModule.ts](../../../../web/packages/webkit-core/src/modules/defineModule.ts), [types.ts](../../../../web/packages/webkit-core/src/modules/types.ts), [SlotRegistry.tsx](../../../../web/packages/webkit-core/src/slots/SlotRegistry.tsx), [bulk.ts](../../../../web/packages/webkit-core/src/bulk/bulk.ts).
 

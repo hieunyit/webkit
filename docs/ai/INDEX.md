@@ -12,7 +12,7 @@ Lấy đúng một chủ đề bằng CLI: `node tools/webkit-plugin/bin/webkit-
 | Chạy, sinh mã, test, gate | [Lệnh](TASKS.md) | `tasks` | [Vòng lặp dev](../vi/guides/dev-loop.md) |
 | Hiểu các lớp, đi theo một request | [Kiến trúc](ARCHITECTURE.md) | `architecture` | [Quyết định](../DECISIONS.md) |
 | Tìm chữ ký, props, capability, lệnh | [Tra cứu](LOOKUP.md) | — | [Developer MCP](DEVELOPER-MCP.md) |
-| Chọn module hay plugin | [Bảng quyết định](../vi/guides/module-vs-plugin.md) | — | [Cách ly plugin](../en/guides/plugin-isolation.md) |
+| Chọn module hay plugin | [Bảng quyết định](../vi/guides/module-vs-plugin.md) | — | [Cách ly plugin](../vi/guides/plugin-isolation.md) |
 
 ## Ví dụ đầu cuối
 
@@ -28,7 +28,7 @@ Lấy đúng một chủ đề bằng CLI: `node tools/webkit-plugin/bin/webkit-
 | Cần làm | Đọc trước | Chủ đề | Đọc thêm |
 |---|---|---|---|
 | CRUD, thêm trường | [CRUD](backend/crud.md) | `crud` | [Ví dụ](examples/simple-crud.md) |
-| SQL, JOIN, migration | [Database](backend/database.md) | `database` | [Danh bạ SQL](../en/guides/core-api/directory.md) |
+| SQL, JOIN, migration | [Database](backend/database.md) | `database` | [Danh bạ SQL](../vi/guides/core-api/directory.md) |
 | Đọc user, group | [Directory](backend/directory.md) | `directory` | [Gán người dùng](examples/user-assignment.md) |
 | Quyền, scope, 403 | [Quyền](backend/permissions.md) | `permissions` | [Quyền UI](frontend/permissions.md) |
 | Ghi dữ liệu có audit | [Audit](backend/audit.md) | `audit` | [`module.Write`](../../go/module/write.go) |
@@ -36,17 +36,17 @@ Lấy đúng một chủ đề bằng CLI: `node tools/webkit-plugin/bin/webkit-
 | Phát và nhận sự kiện | [Events](backend/events.md) | `events` | [Jobs](backend/jobs.md) |
 | Thông báo, inbox | [Notify](backend/notifications.md) | `notifications` | [Toast](../../web/packages/webkit-ui/src/components/Toast.tsx) |
 | Lưu file | [Storage](backend/storage.md) | `storage` | [Upload UI](frontend/uploads.md) |
-| Dataset, báo cáo | [Datasets](backend/datasets.md) | `datasets` | [Reporting](../en/guides/reporting.md) |
-| Duyệt capability, plugin bị chặn | [Vòng đời plugin](backend/plugin-lifecycle.md) | `plugin-lifecycle` | [Plugin](../en/guides/plugins.md) |
+| Dataset, báo cáo | [Datasets](backend/datasets.md) | `datasets` | [Reporting](../vi/guides/reporting.md) |
+| Duyệt capability, plugin bị chặn | [Vòng đời plugin](backend/plugin-lifecycle.md) | `plugin-lifecycle` | [Plugin](../vi/guides/plugins.md) |
 | Route, đọc body, validate, mã lỗi | [Route và lỗi](backend/routes-and-errors.md) | `routes-and-errors` | [Tham chiếu httpx](../vi/reference/go/httpx.md) |
 | Idempotency-Key, thao tác hàng loạt | [Batch và idempotency](backend/batch-and-idempotency.md) | `batch-and-idempotency` | [Bulk UI](frontend/bulk-actions.md) |
 | Cấu hình, setting, secret | [Config](backend/config.md) | `config` | [Khoá cấu hình](../vi/reference/config.md) |
-| Gọi HTTP ra ngoài, integration | [HTTP ra ngoài](backend/http-egress.md) | `http-egress` | [Luật bảo mật plugin](../en/guides/plugin-security-rules.md) |
+| Gọi HTTP ra ngoài, integration | [HTTP ra ngoài](backend/http-egress.md) | `http-egress` | [Luật bảo mật plugin](../vi/guides/plugin-security-rules.md) |
 | File tạm khi xử lý | [Workspace](backend/workspace.md) | `workspace` | [Jobs](backend/jobs.md) |
 | Tìm kiếm, quyền sở hữu, privacy, import/export | [Extensions](backend/extensions.md) | `extensions` | [`module.Extensions`](../../go/module/ext.go) |
 | Test backend | [Kiểm thử backend](backend/testing.md) | `testing` | [Tham chiếu testkit](../vi/reference/go/testkit.md) |
 | Thao tác hàng loạt (hợp đồng API) | [Bulk actions](../vi/guides/bulk-actions.md) | — | [Bulk UI](frontend/bulk-actions.md) |
-| MCP, token cá nhân | [MCP](../en/guides/mcp.md) | — | [Extensions](../../go/module/ext.go) |
+| MCP, token cá nhân | [MCP](../vi/guides/mcp.md) | — | [Extensions](../../go/module/ext.go) |
 
 ## Frontend
 

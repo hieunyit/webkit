@@ -89,7 +89,7 @@ go run ./cmd/server migrate
 go run ./cmd/server serve
 ```
 
-Đăng nhập bằng super admin, mở **Hệ thống › Plugins** (`/admin/system?tab=plugins`) và bật `notes`: plugin mới có `default_enabled: false`. Nếu trạng thái là `pending_approval`, duyệt capability tại đó ([cách duyệt](../en/guides/plugins.md#isolation-levels-tiers-and-approval)). Sau đó menu **Notes** hiện với người có quyền `notes:read`; `notes:write` mới được tạo, sửa, xoá. Plugin mẫu gán hai quyền này cho các vai trò có sẵn trong `plugins/notes/backend/plugin.go`.
+Đăng nhập bằng super admin, mở **Hệ thống › Plugins** (`/admin/system?tab=plugins`) và bật `notes`: plugin mới có `default_enabled: false`. Nếu trạng thái là `pending_approval`, duyệt capability tại đó ([cách duyệt](guides/plugins.md#mức-cách-ly-tier-và-phê-duyệt)). Sau đó menu **Notes** hiện với người có quyền `notes:read`; `notes:write` mới được tạo, sửa, xoá. Plugin mẫu gán hai quyền này cho các vai trò có sẵn trong `plugins/notes/backend/plugin.go`.
 
 Không muốn giữ plugin thử: xoá `plugins/notes/` rồi `make plugin-sync` và `(cd web && npm install)`; kiểm `git diff` trước khi commit.
 
@@ -127,6 +127,6 @@ Làm tiếp theo `README.md` trong thư mục vừa sinh. Tuỳ chọn: [create-
 
 ## Tiếp theo
 
-- Thêm route, quyền, extension: [viết module](guides/module-authoring.md), [plugin](../en/guides/plugins.md), [ví dụ Inventory](../../plugins/inventory/README.md).
+- Thêm route, quyền, extension: [viết module](guides/module-authoring.md), [plugin](guides/plugins.md), [ví dụ Inventory](../../plugins/inventory/README.md).
 - Giao diện: [tham chiếu SDK web](reference/web/README.md).
 - Gọi API từ ngoài: [API công khai](guides/public-api.md).

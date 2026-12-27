@@ -44,7 +44,7 @@ Tài liệu này dành cho người đang chạy webkit từ một commit `maste
 | `202612290931` | `core_api.audit_append` thôi gửi NOTIFY `webkit_audit_pending`. Host cũ vẫn chạy đúng: dòng audit của plugin được nối chuỗi sau commit `Deps.Tx` hoặc trong vòng một giây. |
 | `202612291000` | `core.machine_tx_proofs.transaction_id` cho phép NULL (chỉ cho vé request `require`, ràng buộc `CHECK` mới) và thay thân `core_api.machine_require`: nhận thêm vé request mà host ghi cùng câu xác thực, và tự từ chối transaction không phải `READ COMMITTED`. Giữ chữ ký, quyền và lỗi trả về; binary cũ vẫn chạy đúng (vẫn ghi proof gắn transaction id). `ADD CONSTRAINT` cần khoá ACCESS EXCLUSIVE ngắn trên bảng nhỏ, thời gian chờ chặn bởi `db.migrate_lock_timeout`. Hạ cấp xoá các vé đang sống: request máy đang chạy lúc đó bị từ chối. |
 
-Sau PgBouncer: nếu bạn đã cấu hình theo bản cũ của [pgbouncer.md](../../en/guides/pgbouncer.md), chạy `ALTER ROLE <app role> RESET plan_cache_mode;` để bỏ `force_custom_plan` trên role của app.
+Sau PgBouncer: nếu bạn đã cấu hình theo bản cũ của [pgbouncer.md](pgbouncer.md), chạy `ALTER ROLE <app role> RESET plan_cache_mode;` để bỏ `force_custom_plan` trên role của app.
 
 Migration dài: tăng `helm upgrade --timeout` (mặc định 5 phút) và xem `migrate.activeDeadlineSeconds` ([runbook mục 2](../runbook.md#2-triển-khai-và-rollback)).
 
@@ -242,7 +242,7 @@ Các thay đổi này không nằm trong `### Breaking` nhưng có thể ảnh h
 | Job ẩn danh audit chỉ chạy bằng quyền của role `webkit_privacy`. Không đặt `WEBKIT_DB_PRIVACY_URL` thì login của app phải là thành viên role này; nếu không job báo lỗi. `deploy/db-roles.sql` nay cấp quyền này cho `webkit_login`; database đã cài trước đó chưa có. | Đặt `WEBKIT_DB_PRIVACY_URL`, hoặc DBA chạy `GRANT webkit_privacy TO webkit_login WITH INHERIT FALSE, SET TRUE;` (thay bằng tên login của app). |
 | Kiểm tra TLS production đọc cấu hình TLS mà driver thực sự dùng, trên `db.url`, `db.migrate_url`, `db.listen_url`. | Mỗi DSN có đúng một `sslmode=verify-full`, không kèm `ssl=true`. |
 | Ngoài `deploy_env=dev`, issuer OIDC phải là `https`. | Sửa cấu hình SSO. |
-| App kiểm ngân sách kết nối lúc khởi động và từ chối chạy khi vượt `max_connections`. Pool plugin mặc định theo `tier` (`standard` 4, `light` 2), trần 8. | Giảm pool hoặc replica, dùng [PgBouncer](../../en/guides/pgbouncer.md), hoặc đặt `db.allow_overcommit: true`. |
+| App kiểm ngân sách kết nối lúc khởi động và từ chối chạy khi vượt `max_connections`. Pool plugin mặc định theo `tier` (`standard` 4, `light` 2), trần 8. | Giảm pool hoặc replica, dùng [PgBouncer](pgbouncer.md), hoặc đặt `db.allow_overcommit: true`. |
 | Metric `webkit_db_pool_*` có thêm nhãn `plugin`. | Lọc `{plugin=""}` trong truy vấn chỉ muốn pool lõi. |
 | `plugins.workspace.dir` chứa dữ liệu không do webkit tạo làm app từ chối khởi động. | Trỏ tới thư mục riêng. |
 | Helm đặt `GOMEMLIMIT` bằng 80% `resources.limits.memory` (409MiB với 512Mi). Tỷ lệ chưa đo dưới tải. | Theo dõi CPU do GC. Đổi bằng `runtime.goMemLimit`, tắt bằng `off`; `GOMEMLIMIT` trong `extraEnv` được giữ. Rollback chart bỏ biến này. |

@@ -1,6 +1,6 @@
 # Vòng lặp dev hằng ngày
 
-Lệnh chạy từ gốc repo, trừ khi có `cd`. Cần Docker và Node.js. Các target Go trong [Makefile](../../../Makefile) chạy trong Docker; lệnh `go ...` gọi trực tiếp thì cần Go trên máy (phiên bản ở [go.mod](../../../go.mod)). Cài đặt lần đầu và các biến môi trường bắt buộc ở [README](../../../README.md#bắt-đầu-nhanh).
+Lệnh chạy từ gốc repo, trừ khi có `cd`. Cần Docker và Node.js. Các target Go trong [Makefile](../../../Makefile) chạy trong Docker; lệnh `go ...` gọi trực tiếp thì cần Go trên máy (phiên bản ở [go.mod](../../../go.mod)). Cài đặt lần đầu và các biến môi trường bắt buộc ở [README](../../../README.vi.md#bắt-đầu-nhanh).
 
 ## 1. Bật dependency
 
@@ -12,7 +12,7 @@ Nêu đủ tên service: `docker compose up -d` không kèm tên còn build imag
 
 ## 2. Chạy server
 
-Đặt `WEBKIT_DB_URL`, `WEBKIT_REDIS_URL`, `WEBKIT_SMTP_URL` và các khoá `WEBKIT_KEYS_*` theo [README, bước chạy server](../../../README.md#3-chạy-server-demo-lõi--plugin-pluginsinventory). Giữ cùng một bộ khoá giữa các lần chạy (ví dụ trong file `.env`, đã được git bỏ qua, rồi `set -a; . ./.env; set +a`): đổi khoá thì dữ liệu đã mã hoá như TOTP không đọc được nữa. `config.strict` mặc định `true`: biến `WEBKIT_*` gõ sai, key lạ trong `webkit.yaml` hoặc khoá ngắn hơn 32 byte làm app dừng với `invalid config: ...` ([runbook](../runbook.md#20c-cảnh-báo-cấu-hình-lúc-khởi-động)).
+Đặt `WEBKIT_DB_URL`, `WEBKIT_REDIS_URL`, `WEBKIT_SMTP_URL` và các khoá `WEBKIT_KEYS_*` theo [README, bước chạy server](../../../README.vi.md#3-chạy-server-demo-lõi--plugin-pluginsinventory). Giữ cùng một bộ khoá giữa các lần chạy (ví dụ trong file `.env`, đã được git bỏ qua, rồi `set -a; . ./.env; set +a`): đổi khoá thì dữ liệu đã mã hoá như TOTP không đọc được nữa. `config.strict` mặc định `true`: biến `WEBKIT_*` gõ sai, key lạ trong `webkit.yaml` hoặc khoá ngắn hơn 32 byte làm app dừng với `invalid config: ...` ([runbook](../runbook.md#20c-cảnh-báo-cấu-hình-lúc-khởi-động)).
 
 ```sh
 go run ./cmd/server migrate                                  # sau khi pull hoặc thêm migration
@@ -86,7 +86,7 @@ make plugin-check              # khi đụng plugin
 (cd web && npm run verify)     # khi đụng web
 ```
 
-Cộng thêm test Go có database (mục 5) với `./...`. Kiểm tra trên máy không thay CI: thay đổi chỉ xong khi CI trên PR xanh ([CONTRIBUTING](../../../CONTRIBUTING.md)). Bảng lệnh theo từng loại thay đổi: [docs/ai/TASKS.md](../../ai/TASKS.md).
+Cộng thêm test Go có database (mục 5) với `./...`. Kiểm tra trên máy không thay CI: thay đổi chỉ xong khi CI trên PR xanh ([CONTRIBUTING](../../../CONTRIBUTING.vi.md)). Bảng lệnh theo từng loại thay đổi: [docs/ai/TASKS.md](../../ai/TASKS.md).
 
 ## 7. Thêm plugin hoặc module
 
@@ -100,4 +100,4 @@ make tidy                                                        # dependency Go
 make plugin-preflight
 ```
 
-Các bước tiếp theo (khai báo, migrate, test, ship): [viết module](module-authoring.md) và [plugin](../../en/guides/plugins.md).
+Các bước tiếp theo (khai báo, migrate, test, ship): [viết module](module-authoring.md) và [plugin](plugins.md).

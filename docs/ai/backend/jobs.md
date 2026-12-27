@@ -92,4 +92,4 @@ Gọi `Handle(ctx, module.Job{Payload: ...})` trực tiếp, chạy hai lần. V
 
 ## Nguồn
 
-[`jobs.go`](../../../go/internal/core/jobs/jobs.go), [lease của job](../../vi/guides/module-authoring.md#lease-của-job), [mở rộng hàng đợi](../../en/guides/job-queue-scaling.md).
+[`jobs.go`](../../../go/internal/core/jobs/jobs.go), [lease của job](../../vi/guides/module-authoring.md#lease-của-job), [mở rộng hàng đợi](../../vi/guides/job-queue-scaling.md).

@@ -61,7 +61,7 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs explain <id>
 | `WEBKIT-ENV-005` (`go.mod` thiếu dependency của plugin) | `make tidy` |
 | `WEBKIT-GEN-001`, `WEBKIT-LOCK-001` | `make plugin-sync`; nếu nêu `package-lock.json` thì `(cd web && npm install)`; commit kết quả |
 | `WEBKIT-MANIFEST-001` | Sửa `plugin.yaml` theo dòng được nêu |
-| `WEBKIT-SQL-001` | SQL của plugin chạm thứ không được phép. Đọc qua view `core_api` đã khai; xem [cách ly](../../en/guides/plugin-isolation.md) |
+| `WEBKIT-SQL-001` | SQL của plugin chạm thứ không được phép. Đọc qua view `core_api` đã khai; xem [cách ly](plugin-isolation.md) |
 | `WEBKIT-PERM-001`, `WEBKIT-PERM-002` | Khai capability còn thiếu trong `plugin.yaml` |
 | `WEBKIT-APPROVAL-001` | Capability khác bản đã duyệt. Cần người có quyền review duyệt diff của `plugins.capabilities.json` |
 | Trạng thái `pending_approval` | Super admin duyệt ở **Hệ thống › Plugins** |
@@ -88,7 +88,7 @@ Không sửa tay mã sinh. Sửa nguồn rồi sinh lại.
 - Migration đã phát hành không được sửa. Tạo file mới với timestamp lớn hơn.
 - Migration lõi phải chỉ mở rộng schema trong một bản MINOR. Test của `go/internal/migrations` từ chối `DROP`, `RENAME`, đổi kiểu cột và các thay đổi tương tự ([expand.go](../../../go/internal/migrations/expand.go), [runbook](../runbook.md#20b-nâng-cấp-rollback-và-nhiều-replica)).
 - `CREATE INDEX CONCURRENTLY` cần `-- +goose NO TRANSACTION`; để riêng file.
-- Migration của plugin chạy trong schema riêng và không được tham chiếu `core.*`. Xem [hướng dẫn plugin](../../en/guides/plugins.md).
+- Migration của plugin chạy trong schema riêng và không được tham chiếu `core.*`. Xem [hướng dẫn plugin](plugins.md).
 
 ## Test
 

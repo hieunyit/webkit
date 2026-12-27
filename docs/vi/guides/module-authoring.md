@@ -4,7 +4,7 @@ Hướng dẫn này dành cho người viết module (`go/module`), đi theo th�
 
 ## 1. Tạo
 
-Chọn giữa module thường và plugin theo [bảng quyết định](module-vs-plugin.md). Nghiệp vụ mới nên là **plugin**: backend và frontend nằm chung trong `plugins/<id>/`, có manifest khai quyền. Code module không đổi khi đóng gói thành plugin; phần riêng của plugin (manifest, năng lực, cách ly, vòng đời) ở [plugins.md](../../en/guides/plugins.md).
+Chọn giữa module thường và plugin theo [bảng quyết định](module-vs-plugin.md). Nghiệp vụ mới nên là **plugin**: backend và frontend nằm chung trong `plugins/<id>/`, có manifest khai quyền. Code module không đổi khi đóng gói thành plugin; phần riêng của plugin (manifest, năng lực, cách ly, vòng đời) ở [plugins.md](plugins.md).
 
 ```sh
 npm ci --prefix tools/webkit-plugin --ignore-scripts             # một lần: dependency của CLI plugin
@@ -13,7 +13,7 @@ go mod tidy                                                      # thêm depende
 (cd web && npm install)                                          # thêm workspace của plugin vào web/package-lock.json
 ```
 
-CLI in các bước này ở dòng `next:`. Bỏ qua `go mod tidy` thì `go build` có thể lỗi vì thiếu module; bỏ qua `npm install` thì `doctor` báo `WEBKIT-GEN-001`. Các tuỳ chọn khác (`--profile`, `add capability`, `doctor`, `preflight`) ở [plugins.md](../../en/guides/plugins.md#phát-triển-plugin-với-cli).
+CLI in các bước này ở dòng `next:`. Bỏ qua `go mod tidy` thì `go build` có thể lỗi vì thiếu module; bỏ qua `npm install` thì `doctor` báo `WEBKIT-GEN-001`. Các tuỳ chọn khác (`--profile`, `add capability`, `doctor`, `preflight`) ở [plugins.md](plugins.md#phát-triển-plugin-với-cli).
 
 Module Go thường (không đóng gói thành plugin) là một kiểu cài `module.Module`, được gắn vào app bằng `Use`:
 
@@ -34,7 +34,7 @@ Module chỉ import các gói public liệt kê trong bảng ở [public-api.md]
 
 `plugins/inventory` là plugin mẫu dùng các API trong tài liệu này (Go ở `backend/`, giao diện ở `frontend/`). Nên chép từ đây khi viết
 module hoặc plugin mới. Code module không đổi khi đóng gói thành plugin; phần riêng của plugin (manifest, năng lực, cách
-ly, vòng đời) ở [plugins.md](../../en/guides/plugins.md).
+ly, vòng đời) ở [plugins.md](plugins.md).
 
 | Việc | Cách làm trong inventory | File |
 |---|---|---|
@@ -168,14 +168,14 @@ func (*Module) Migrations() fs.FS {
 - Tên file `YYYYMMDDHHMM_mo_ta.sql`. Không sửa migration đã phát hành: thêm file mới có timestamp lớn hơn file cuối.
 - Ưu tiên thay đổi chỉ mở rộng (expand-only), để rollback image vẫn chạy được trên schema mới ([runbook 2.0b](../runbook.md#20b-nâng-cấp-rollback-và-nhiều-replica)).
 - App tự migrate khi khởi động nếu `migrate.on_start` bật; production thường tắt và chạy lệnh `migrate` bằng Job riêng.
-- Plugin `isolated` chạy migration bằng role DB riêng và bị kiểm SQL: xem [plugin-security-rules.md](../../en/guides/plugin-security-rules.md) và [plugin-isolation.md](../../en/guides/plugin-isolation.md).
+- Plugin `isolated` chạy migration bằng role DB riêng và bị kiểm SQL: xem [plugin-security-rules.md](plugin-security-rules.md) và [plugin-isolation.md](plugin-isolation.md).
 
 Quy ước cột và kiểu dữ liệu: [ARCHITECTURE.md](../ARCHITECTURE.md#migration-file-và-dải-số). Ví dụ: `plugins/inventory/backend/migrations/`.
 
 ## 4. Test
 
 - **Không cần DB:** `testkit.New(t, testkit.Allow("greeting:read"), hello.Module())` dựng app với quyền giả. Chỉ dùng cho những đường đi không truy vấn DB, ví dụ kiểm 401/403. Mẫu: [examples/hello/hello_test.go](../../../examples/hello/hello_test.go).
-- **Plugin, không cần DB:** `go/module/moduletest` giả lập Directory, capability, dataset, workspace... ([plugins.md](../../en/guides/plugins.md#unit-tests-without-a-database-gomodulemoduletest)).
+- **Plugin, không cần DB:** `go/module/moduletest` giả lập Directory, capability, dataset, workspace... ([plugins.md](plugins.md#unit-test-không-cần-database-gomodulemoduletest)).
 - **Có DB:** đặt `WEBKIT_TEST_DB` trỏ tới một DB test riêng, xoá được. `testkit.NewWithDB` dựng app trên DB đó; `testkit.NewWithDBContract` còn đối chiếu với spec OpenAPI. Thiếu biến này test sẽ skip (`go test -v` để thấy). Nhiều package dùng chung một DB thì chạy `go test -p 1`.
 - **Quyền:** thử cả trường hợp bị từ chối, và một ID hợp lệ thuộc scope khác.
 - **Trước khi commit (plugin):** `webkit-plugin preflight <id>`; khi đang sửa thì thêm `--fast`.
@@ -185,9 +185,9 @@ Lệnh theo phạm vi thay đổi: [docs/ai/TASKS.md](../../ai/TASKS.md).
 ## 5. Ship
 
 1. Sinh lại file và kiểm: `make plugin-sync`, `make plugin-check` (plugin). Đừng sửa tay file sinh.
-2. Plugin xin thêm quyền thì phải được duyệt: review `plugins.capabilities.json`, và admin duyệt lại sau khi deploy ([plugins.md](../../en/guides/plugins.md#isolation-levels-tiers-and-approval)).
-3. Deploy: chạy `migrate` trước khi binary mới phục vụ ([plugins.md](../../en/guides/plugins.md#deploying), [upgrading.md](upgrading.md)).
-4. Bật plugin: skeleton đặt `default_enabled: false`, nên sau lần deploy đầu plugin ở trạng thái tắt (menu ẩn, route trả 404 `plugin_disabled`). Super admin bật nó trong System › Plugin. Plugin đang `pending_approval` thì duyệt trước ([plugins.md](../../en/guides/plugins.md#isolation-levels-tiers-and-approval)). Muốn bật ngay từ lần cài đầu thì đặt `default_enabled: true` trước khi deploy.
+2. Plugin xin thêm quyền thì phải được duyệt: review `plugins.capabilities.json`, và admin duyệt lại sau khi deploy ([plugins.md](plugins.md#mức-cách-ly-tier-và-phê-duyệt)).
+3. Deploy: chạy `migrate` trước khi binary mới phục vụ ([plugins.md](plugins.md#triển-khai), [upgrading.md](upgrading.md)).
+4. Bật plugin: skeleton đặt `default_enabled: false`, nên sau lần deploy đầu plugin ở trạng thái tắt (menu ẩn, route trả 404 `plugin_disabled`). Super admin bật nó trong System › Plugin. Plugin đang `pending_approval` thì duyệt trước ([plugins.md](plugins.md#mức-cách-ly-tier-và-phê-duyệt)). Muốn bật ngay từ lần cài đầu thì đặt `default_enabled: true` trước khi deploy.
 
 ## Tra theo việc
 
@@ -480,7 +480,7 @@ kiểm quyền cho người xem hiện tại, kiểm truy vấn theo allowlist, 
 (`GET /datasets`, `POST /datasets/{dataset_id}:query`, `Deps.Datasets`). Provider của dataset `Scoped` tự thu hẹp dòng
 theo phạm vi của người xem (`Authz.ScopeFilter`); dựng SQL bằng `go/platform/dataset` (`Source`, `Run`). Plugin khai id
 trong `capabilities.datasets` (cung cấp) và `capabilities.datasets_read` (truy vấn). Chi tiết và quy tắc phân quyền:
-[reporting.md](../../en/guides/reporting.md).
+[reporting.md](reporting.md).
 
 ## Việc chạy nền
 

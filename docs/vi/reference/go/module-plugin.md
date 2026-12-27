@@ -9,7 +9,7 @@ type Plugin interface {
 }
 ```
 
-Đăng ký bằng `App.UsePlugin`. Lõi chặn route, job, event và extension theo trạng thái (`enabled`, `disabled`, `failed`, `tripped`, `missing`, `pending_approval`). Lúc khởi động, mọi thứ plugin đăng ký phải nằm trong `capabilities`, nếu không plugin bị `failed`. Hướng dẫn: [plugins](../../../en/guides/plugins.md), [plugin-isolation](../../../en/guides/plugin-isolation.md). Nguồn: [plugin.go](../../../../go/module/plugin.go). Mẫu: [plugin.yaml của inventory](../../../../plugins/inventory/plugin.yaml).
+Đăng ký bằng `App.UsePlugin`. Lõi chặn route, job, event và extension theo trạng thái (`enabled`, `disabled`, `failed`, `tripped`, `missing`, `pending_approval`). Lúc khởi động, mọi thứ plugin đăng ký phải nằm trong `capabilities`, nếu không plugin bị `failed`. Hướng dẫn: [plugins](../../guides/plugins.md), [plugin-isolation](../../guides/plugin-isolation.md). Nguồn: [plugin.go](../../../../go/module/plugin.go). Mẫu: [plugin.yaml của inventory](../../../../plugins/inventory/plugin.yaml).
 
 ## Đọc và kiểm manifest
 

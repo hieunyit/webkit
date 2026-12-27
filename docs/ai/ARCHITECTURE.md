@@ -31,8 +31,8 @@ Trang React → client typed (`Csrf-Token`, `Idempotency-Key`, `If-Match`) → m
 ## Ba ranh giới cần nhớ
 
 - **Package**. Plugin dùng [API công khai](../vi/guides/public-api.md). Đặt dữ liệu, migration và logic nghiệp vụ trong plugin. Thay đổi xuyên module có thể dùng service công khai hoặc event đã khai báo.
-- **Quyền**. Plugin isolated có schema, role và pool riêng. Go vẫn chạy chung process. [Profile](../vi/guides/plugin-profiles.md) quy định nhóm quyền có thể khai báo. [Isolation](../en/guides/plugin-isolation.md) giải thích giới hạn thực thi.
-- **Dữ liệu**. OpenAPI mô tả HTTP. [Catalog core_api](../../contracts/core-api/catalog.yaml) mô tả đối tượng SQL. [Dataset](../en/guides/reporting.md) mô tả truy vấn báo cáo có quyền người dùng. Chọn đúng lớp trước khi đề nghị thêm endpoint.
+- **Quyền**. Plugin isolated có schema, role và pool riêng. Go vẫn chạy chung process. [Profile](../vi/guides/plugin-profiles.md) quy định nhóm quyền có thể khai báo. [Isolation](../vi/guides/plugin-isolation.md) giải thích giới hạn thực thi.
+- **Dữ liệu**. OpenAPI mô tả HTTP. [Catalog core_api](../../contracts/core-api/catalog.yaml) mô tả đối tượng SQL. [Dataset](../vi/guides/reporting.md) mô tả truy vấn báo cáo có quyền người dùng. Chọn đúng lớp trước khi đề nghị thêm endpoint.
 
 Để điều tra lỗi quyền, đi từ manifest → tập quyền mở rộng → approval và trạng thái plugin → grant DB → quyền actor và scope. Với lỗi dữ liệu trống, thử bằng actor có quyền và actor bị giới hạn trên cùng fixture.
 

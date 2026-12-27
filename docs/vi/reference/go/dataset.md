@@ -1,6 +1,6 @@
 # `go/platform/dataset`
 
-Tier: stable. Nguồn: [dataset.go](../../../../go/platform/dataset/dataset.go). Test: [dataset_query_test.go](../../../../go/platform/dataset/dataset_query_test.go), [example_test.go](../../../../go/platform/dataset/example_test.go). Kiểu `DatasetSpec` ở [module-services](module-services.md#dataset). Hướng dẫn: [reporting](../../../en/guides/reporting.md).
+Tier: stable. Nguồn: [dataset.go](../../../../go/platform/dataset/dataset.go). Test: [dataset_query_test.go](../../../../go/platform/dataset/dataset_query_test.go), [example_test.go](../../../../go/platform/dataset/example_test.go). Kiểu `DatasetSpec` ở [module-services](module-services.md#dataset). Hướng dẫn: [reporting](../../guides/reporting.md).
 
 Dựng và chạy SQL `GROUP BY` cho một `module.DatasetProvider`.
 

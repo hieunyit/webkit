@@ -3,7 +3,7 @@
 Nguồn: `contracts/core-api/profiles.yaml` (gói quyền),
 `contracts/core-api/catalog.yaml` (mức rủi ro). Mã: `go/module/plugin.go` (`ExpandProfile`, `Canonical`,
 `ApprovalHash`), `tools/webkit-plugin/lib/profiles.mjs` và `capabilities.mjs`. Liên quan:
-[plugins.md](../../en/guides/plugins.md), [plugin-isolation.md](../../en/guides/plugin-isolation.md).
+[plugins.md](plugins.md), [plugin-isolation.md](plugin-isolation.md).
 
 ## Ý tưởng
 

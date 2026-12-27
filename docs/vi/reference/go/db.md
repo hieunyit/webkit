@@ -24,7 +24,7 @@ func CustomPlans(q Querier) CustomPlanQuerier
 
 - `WithTx` commit khi `fn` trả `nil`; lỗi hoặc panic thì rollback (panic được ném lại).
 - Mặc định pool: `statement_timeout` 10 giây (`DefaultStatementTimeout`), `jit=off`. Tham số trong URL được giữ. `Options.DisableStatementTimeout` dành cho lệnh migration.
-- `Options` còn: `MaxConns`, `MinConns`, `LockTimeout`, `MaxConnLifetime` (kèm jitter 10%), `MaxConnIdleTime`, `HealthCheckPeriod`, `Tracer`, `QueryExecMode`, `LifetimeJitter`. Sau PgBouncer chế độ transaction, xem [pgbouncer](../../../en/guides/pgbouncer.md).
+- `Options` còn: `MaxConns`, `MinConns`, `LockTimeout`, `MaxConnLifetime` (kèm jitter 10%), `MaxConnIdleTime`, `HealthCheckPeriod`, `Tracer`, `QueryExecMode`, `LifetimeJitter`. Sau PgBouncer chế độ transaction, xem [pgbouncer](../../guides/pgbouncer.md).
 - `CustomPlans(q)` buộc lập plan theo giá trị bind mỗi lần chạy. Dùng cho query có lọc "bắt tất cả" như `($1 = '' OR col = $1)` hoặc con trỏ keyset. Bọc chính pool/conn/tx, không bọc wrapper riêng (không đọc được exec mode).
 
 ## Ví dụ

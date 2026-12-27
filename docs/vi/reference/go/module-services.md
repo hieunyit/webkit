@@ -43,7 +43,7 @@ type Storage interface {
 
 ## Dataset
 
-Nguồn: [dataset.go](../../../../go/module/dataset.go). Hướng dẫn: [reporting](../../../en/guides/reporting.md).
+Nguồn: [dataset.go](../../../../go/module/dataset.go). Hướng dẫn: [reporting](../../guides/reporting.md).
 
 ```go
 type DatasetProvider interface {

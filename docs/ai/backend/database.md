@@ -63,7 +63,7 @@ type TxRunner interface {
 
 ## JOIN với dữ liệu core
 
-`core_api` chỉ cho đọc khi khai `capabilities.core_read`. Xem [danh bạ SQL](../../en/guides/core-api/directory.md) và [Directory SDK](directory.md). Đọc [quy tắc hiệu năng của `core_api`](../../en/guides/plugin-isolation.md#reading-core_api-from-plugin-queries-performance-rules) trước khi JOIN.
+`core_api` chỉ cho đọc khi khai `capabilities.core_read`. Xem [danh bạ SQL](../../vi/guides/core-api/directory.md) và [Directory SDK](directory.md). Đọc [quy tắc hiệu năng của `core_api`](../../vi/guides/plugin-isolation.md#đọc-core_api-từ-truy-vấn-của-plugin-quy-tắc-hiệu-năng) trước khi JOIN.
 
 ## Vận hành
 
@@ -77,4 +77,4 @@ Production yêu cầu `sslmode=verify-full` cho DSN runtime, migrate và LISTEN.
 
 ## Nguồn
 
-[`sqlc.yaml`](../../../plugins/inventory/backend/sqlc.yaml), [migrations](../../../plugins/inventory/backend/migrations), [`db`](../../../go/platform/db), [`up.go`](../../../go/internal/migrations/up.go), [`guard_plugin.go`](../../../go/internal/migrations/guard_plugin.go), [cách ly plugin](../../en/guides/plugin-isolation.md), [`config.go`](../../../go/platform/config/config.go).
+[`sqlc.yaml`](../../../plugins/inventory/backend/sqlc.yaml), [migrations](../../../plugins/inventory/backend/migrations), [`db`](../../../go/platform/db), [`up.go`](../../../go/internal/migrations/up.go), [`guard_plugin.go`](../../../go/internal/migrations/guard_plugin.go), [cách ly plugin](../../vi/guides/plugin-isolation.md), [`config.go`](../../../go/platform/config/config.go).

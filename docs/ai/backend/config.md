@@ -74,4 +74,4 @@ Gọi API ngoài bằng credential do core giữ thì dùng [integration](http-e
 
 ## Nguồn
 
-[`deps.go`](../../../go/module/deps.go), [`config.go`](../../../go/platform/config/config.go), [`seal.go`](../../../go/internal/plugins/seal.go), [secrets](../../en/guides/plugin-isolation.md#secrets-depssecrets).
+[`deps.go`](../../../go/module/deps.go), [`config.go`](../../../go/platform/config/config.go), [`seal.go`](../../../go/internal/plugins/seal.go), [secrets](../../vi/guides/plugin-isolation.md#secret-depssecrets).
