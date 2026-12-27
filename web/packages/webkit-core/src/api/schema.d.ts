@@ -2672,6 +2672,7 @@ export interface components {
             /** @description Signed P-256 CSR in PEM format */
             csr_pem: string;
         };
+        /** @description Reply of the machine credential exchange (enrollment and renewal). Frozen: runners decode it strictly and reject unknown members, so no member is added unless the request first carries a version or capability that asks for it. */
         MachineCredential: {
             certificate_pem: string;
             token: string;

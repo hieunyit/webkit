@@ -8188,6 +8188,10 @@ components:
         csr_pem: {type: string, description: Signed P-256 CSR in PEM format}
     MachineCredential:
       type: object
+      description: >-
+        Reply of the machine credential exchange (enrollment and renewal). Frozen: runners decode it strictly and
+        reject unknown members, so no member is added unless the request first carries a version or capability that
+        asks for it.
       required: [certificate_pem, token, generation, expires_at, scope_id, env]
       additionalProperties: false
       properties:

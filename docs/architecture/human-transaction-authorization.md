@@ -133,6 +133,13 @@ scoped `<plugin>:runner` binding, service account, owner and capability, then re
 `token`, `generation`, `expires_at`, `scope_id` and `env`. The runner durably installs the private key,
 certificate and matching `wkmt_` bearer as one generation before using it.
 
+The reply of both exchange routes (enrollment and renewal) has exactly these six members, and the list is frozen.
+Runners may decode it strictly and reject unknown members; a runner that cannot read the reply can neither enroll
+nor renew, so an added member would stop every runner already deployed. A new member is returned only when the
+request carries a version or capability that asks for it, and only in the reply to that request.
+`TestMachineCredentialReplyFrozen` (`go/internal/core/auth`) checks the Go reply and the OpenAPI schema against the
+list.
+
 Register machine POSTs with `module.MachineOnly("<plugin>:runner")`. After locking the target records and
 writing the domain audit entry, call `Deps.Machines.RequireInTx` with the exact runner, scope, environment and
 protocol as the final gate. The host checks the TLS leaf and bearer together. `core_api.machine_require` locks the
