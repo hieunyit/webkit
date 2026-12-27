@@ -28,13 +28,14 @@ Bản phát hành: **1.0.0** (tag `v1.0.0`; Go module và image `ghcr.io/hieunyi
 - **Plugin không phải sandbox.** Plugin `trusted` và `isolated` chạy trong cùng tiến trình với lõi; cách ly chỉ giới hạn tác hại
   của plugin lỗi. `isolation: remote` chưa có trong bản này. Chỉ chạy plugin bạn tin cậy ([hướng dẫn cách ly](docs/guides/plugin-isolation.md)).
 - **Audit không chống sửa mặc định.** `audit.tamper_evidence` mặc định là `none`. Production nên đặt `hash_chain` và
-  `WEBKIT_KEYS_AUDIT_HMAC` ([tham chiếu cấu hình](docs/reference/config.md)).
+  `WEBKIT_KEYS_AUDIT_HMAC` ([chuỗi hash audit](docs/guides/audit-hash-chain.md)).
 - **Ghi có audit chậm hơn khi bật `hash_chain`.** Các lần ghi được tuần tự hoá. Đo trên một máy dev được khoảng 200–245 ghi
   mỗi giây. Con số 600–1.000 mỗi giây cho production là ước lượng, chưa đo ([PERF](docs/PERF.md)).
 - **Không có multi-tenant.** Mã nguồn không có `tenant_id`. Scope là phạm vi quyền theo dữ liệu nghiệp vụ, không phải ranh giới
   giữa các tổ chức. Cần tách dữ liệu giữa khách hàng thì phải thiết kế thêm ở module.
 - **Helm chart không có HPA.** Số pod do `replicaCount` quyết định (mặc định 2). Nếu số pod tối đa lớn hơn `replicaCount + 1`
-  (cộng surge), đặt `config.db.expected_replicas` bằng số pod tối đa, vì ngân sách kết nối Postgres tính theo giá trị này
+  (cộng surge), đặt `config.db.expected_replicas` bằng số pod tối đa, vì ngân sách kết nối Postgres tính theo giá trị này.
+  Có plugin và quá 10 pod thì tăng cả `plugins.max_pods` rồi chạy lại `migrate`
   ([tham chiếu cấu hình](docs/reference/config.md)).
 - **PostgreSQL và Redis là bắt buộc.** `serve` từ chối khởi động khi thiếu `WEBKIT_REDIS_URL`. PostgreSQL là nguồn dữ liệu gốc
   ([Redis](docs/guides/redis.md)).

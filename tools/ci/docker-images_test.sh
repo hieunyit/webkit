@@ -77,6 +77,9 @@ for group in go db; do
   echo corrupt >"$tmp/images.tar"
   fresh; job prepare "$group"; want "$group corrupt tarball" 0 1 1
   grep -q '::warning::cannot load' "$tmp/log" || fail "$group: corrupt tarball not reported"
+  echo corrupt >"$tmp/images.tar"
+  fresh; job CACHE_HIT=true prepare "$group"; want "$group corrupt tarball under the exact key" 0 1 0
+  grep -q '::warning::the cache entry for this key is unusable' "$tmp/log" || fail "$group: unusable cache entry not reported"
 done
 
 # moving tag restored from an older week

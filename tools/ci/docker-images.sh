@@ -150,6 +150,9 @@ cmd_prepare() {
     if [[ "$ref" == *@sha256:* ]]; then docker tag "$ref" "${ref%@*}" || warn "cannot tag $ref"; fi
   done
 
+  if [[ "$pulled" == 1 && "$containerd" == 1 && "${CACHE_HIT:-}" == true ]]; then
+    warn "the cache entry for this key is unusable, so every run pulls: delete the ci-images cache of groups: $*"
+  fi
   if [[ "$pulled" == 1 && "$stale" == 0 && "$containerd" == 1 && "${CACHE_HIT:-}" != true ]]; then
     rm -f "$tarball"
     if docker save --output "$tarball" "${refs[@]%@*}"; then
