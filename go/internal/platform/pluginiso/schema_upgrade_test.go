@@ -18,10 +18,11 @@ import (
 	"github.com/hieunyit/webkit/go/platform/db"
 )
 
-// Review R-10. The oldest schema docs/en/COMPATIBILITY.md promises to upgrade from is webkit 1.0 (older than tag v1.0.0,
-// so the "released" sets are cut from the embedded migrations by file name):
+// Review R-10. docs/en/COMPATIBILITY.md promises the upgrade from the schema at tag v1.0.0. This test starts from an older
+// one, never released: tag v1.0.0 already holds the plugin migrations. The sets are cut from the embedded migrations
+// by file name:
 //
-//	r10First = every file before 202612201000_plugins.sql: the 1.0 schema, before plugins existed
+//	r10First = every file before 202612201000_plugins.sql: the schema before plugins existed
 //	r10Mid   = every file before 202612281000_plugin_bootstrap_approval.sql: plugins, core_api and approvals as
 //	           they were before the v2 approval changes
 const (
@@ -53,7 +54,7 @@ func r10Before(t *testing.T, limit string) fstest.MapFS {
 	return out
 }
 
-// TestR10_UpgradeFromFirstRelease: a database at the 1.0 schema holding users, groups and settings is migrated to the
+// TestR10_UpgradeFromFirstRelease: a database at the pre-plugin schema (r10First) holding users, groups and settings is migrated to the
 // plugin/approval schema (plugin rows with approvals are added there), then to HEAD. Data, plugin approvals, grants and
 // the privileges of the plugin roles survive unchanged; a second run is a no-op. Runs in its own database
 // <test database>_r10up (dropped afterwards).
@@ -113,7 +114,7 @@ func TestR10_UpgradeFromFirstRelease(t *testing.T) {
 		}
 	}
 
-	// stage 1: the 1.0 schema with user data
+	// stage 1: the pre-plugin schema with user data
 	if err := migrations.Up(ctx, sdb, "core", r10Before(t, r10First)); err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +127,7 @@ func TestR10_UpgradeFromFirstRelease(t *testing.T) {
 
 	// stage 2: the plugin schema with approvals in every situation
 	if err := migrations.Up(ctx, sdb, "core", r10Before(t, r10Mid)); err != nil {
-		t.Fatalf("1.0 -> plugin schema: %v", err)
+		t.Fatalf("pre-plugin -> plugin schema: %v", err)
 	}
 	every := []string{"users_directory", "groups_public", "group_members_public", "stats_logins_daily"}
 	grant := func(id string, coreRead []string) {

@@ -106,6 +106,13 @@ env=(--set 'extraEnv[0].name=WEBKIT_AUDIT_TAMPER_EVIDENCE')
 has "$(notes "${env[@]}" --set 'extraEnv[0].value=hash_chain')" 'Audit hash chain: enabled.' "NOTES ignores extraEnv"
 has "$(notes "${env[@]}" --set 'extraEnv[0].valueFrom.configMapKeyRef.name=x' --set 'extraEnv[0].valueFrom.configMapKeyRef.key=y')" \
   'cannot tell whether it is on' "NOTES with a referenced value"
+# An empty value in extraEnv (no value, or "") is refused by the app: NOTES says so instead of "not enabled".
+for extra in "" 'extraEnv[0].value='; do
+  empty="$(notes "${env[@]}" ${extra:+--set "$extra"} --set config.audit.tamper_evidence=hash_chain)"
+  has "$empty" 'the app refuses to start with it' "NOTES with an empty extraEnv value"
+  hasnt "$empty" 'NOT enabled' "NOTES calls an empty extraEnv value not enabled"
+  hasnt "$empty" 'Audit hash chain: enabled.' "NOTES calls an empty extraEnv value enabled"
+done
 
 # /tmp follows the config.
 tmp() { doc "$(t "$@")" Deployment w-webkit | sed -n 's/.*sizeLimit: //p'; }

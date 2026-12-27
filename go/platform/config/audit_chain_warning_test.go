@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -73,5 +74,60 @@ func TestAuditChainWarningIsNotAStrictError(t *testing.T) {
 	err := c.Validate()
 	if err == nil || !strings.Contains(err.Error(), "nope") || strings.Contains(err.Error(), "tamper_evidence") {
 		t.Fatalf("want only the unknown key, got %v", err)
+	}
+}
+
+// A set but empty audit.tamper_evidence refuses the start and names the key, strict or not; an absent key is none.
+func TestAuditTamperEvidenceEmpty(t *testing.T) {
+	const env = "WEBKIT_AUDIT_TAMPER_EVIDENCE"
+	str := func(s string) *string { return &s }
+	for _, tc := range []struct {
+		name, yaml string
+		env        *string
+		refused    bool
+	}{
+		{name: "absent key"},
+		{name: "empty yaml", yaml: `""`, refused: true},
+		{name: "null yaml", yaml: "null", refused: true},
+		{name: "empty env", env: str(""), refused: true},
+		{name: "empty env over yaml none", yaml: "none", env: str(""), refused: true},
+		{name: "empty env over yaml hash_chain", yaml: "hash_chain", env: str(""), refused: true},
+		{name: "env over empty yaml", yaml: `""`, env: str("none")},
+	} {
+		for _, strict := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/strict=%v", tc.name, strict), func(t *testing.T) {
+				t.Setenv("WEBKIT_DB_URL", "postgres://u:p@h/db?sslmode=verify-full")
+				t.Setenv("WEBKIT_KEYS_PAGE_TOKEN", "0123456789abcdef0123456789abcdef")
+				t.Setenv("WEBKIT_KEYS_AUDIT_HMAC", "0123456789abcdef0123456789abcdef")
+				t.Setenv("WEBKIT_CONFIG_STRICT", fmt.Sprint(strict))
+				t.Setenv(env, "")
+				if tc.env != nil {
+					t.Setenv(env, *tc.env)
+				} else if err := os.Unsetenv(env); err != nil { // t.Setenv restores it
+					t.Fatal(err)
+				}
+				yml := "app: {name: Demo, base_url: \"https://x.example.com\"}\n"
+				if tc.yaml != "" {
+					yml += "audit: {tamper_evidence: " + tc.yaml + "}\n"
+				}
+				c := writeCfg(t, yml)
+				err := c.Validate()
+				if !tc.refused {
+					if err != nil || c.Audit.TamperEvidence != "none" {
+						t.Fatalf("want a start with the chain off, got %q, %v", c.Audit.TamperEvidence, err)
+					}
+					return
+				}
+				var verr *ValidationError
+				if !errors.As(err, &verr) || len(verr.Problems) != 1 {
+					t.Fatalf("want one problem, got %v", err)
+				}
+				for _, s := range []string{"audit.tamper_evidence", "empty", "none or hash_chain", "remove", env} {
+					if !strings.Contains(verr.Problems[0], s) {
+						t.Errorf("problem lacks %q: %q", s, verr.Problems[0])
+					}
+				}
+			})
+		}
 	}
 }
