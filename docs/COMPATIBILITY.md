@@ -109,7 +109,7 @@ Các bước cho từng thay đổi phá vỡ: [hướng dẫn nâng cấp](guid
 | `goose down` | Không hỗ trợ trên database đã phát hành | không |
 | Nhiều replica | Migrate đồng thời, thông báo trạng thái plugin, plugin thiếu trên một pod; workspace dùng chung volume chia sẻ thao tác xoá (một volume mỗi pod) | `go/webkit/replicas_test.go`, `go/internal/platform/workspace/shared_volume_test.go`; chi tiết `docs/runbook.md` mục 2.0b |
 
-Repo chưa có tag phát hành, nên "bản đầu" là tập migration trên; khi có tag, thêm tập schema của tag mới nhất vào test nâng cấp.
+Tag `v1.0.0` đã có trên origin, nên "bản đầu" là schema tại tag đó (tập migration trên); khi có tag mới, thêm tập schema của tag mới nhất vào test nâng cấp.
 
 ### Cam kết ổn định API public
 

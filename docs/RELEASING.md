@@ -68,7 +68,7 @@ Phát hành: go.mod ở gốc repo nên tag không có tiền tố thư mục.
 
 ```sh
 git tag -a v1.0.0 -m "webkit 1.0.0"
-git push origin v1.0.0          # CHƯA KÍCH HOẠT
+git push origin v1.0.0          # đã làm: tag v1.0.0 có trên origin (commit 487f7e9); các bản sau push tag theo mục 4
 ```
 
 Trước khi tag: `make lint`, `make test` (có DB), `make check-gen-api`, cập nhật `CHANGELOG.md`, `deploy/helm/webkit/Chart.yaml`
