@@ -278,7 +278,7 @@ type LoginDayCount struct {
 // core_read stats_audit_daily / stats_logins_daily and an active plugin; nil outside isolated plugins (the
 // functions refuse a core role).
 //
-// Experimental: may change or be removed in a MINOR release (docs/vi/guides/public-api.md, section Experimental).
+// Experimental: may change or be removed in a MINOR release (docs/en/guides/public-api.md, section Experimental).
 type CoreStats interface {
 	AuditRange(ctx context.Context, r StatsRange) ([]AuditDayCount, error)
 	LoginsRange(ctx context.Context, r StatsRange) ([]LoginDayCount, error)

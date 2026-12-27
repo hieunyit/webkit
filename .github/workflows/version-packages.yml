@@ -1,12 +1,12 @@
 # "Version Packages" (changesets) - DISABLED.
 #
-# Publishing is on hold (docs/vi/RELEASING.md, "TRẠNG THÁI: CHƯA KÍCH HOẠT"). This workflow therefore has NO push/tag
+# Publishing is on hold (docs/en/RELEASING.md). This workflow therefore has NO push/tag
 # trigger: it only runs when started by hand (Actions -> Version Packages -> Run workflow), and even then it only
 # opens/updates a "Version Packages" pull request that applies the pending web/.changeset/*.md files
 # (`changeset version`: bumps web/packages/*/package.json and writes their CHANGELOG.md). It never publishes:
 # there is no `changeset publish`, no npm token and no `packages: write` permission here.
 #
-# To activate releases later (see docs/vi/RELEASING.md section 2):
+# To activate releases later (see docs/en/RELEASING.md section 2):
 #   1. add `push: branches: [master]` below so the PR is kept up to date automatically;
 #   2. add a separate publish step/workflow (`changeset publish` against https://npm.pkg.github.com) with
 #      `packages: write`, gated on the whole ci.yml passing.

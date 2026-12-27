@@ -1,5 +1,5 @@
 // Package batch turns the per-object write of a module into a bulk endpoint "POST /<collection>:batch<Action>"
-// (J1, docs/vi/guides/bulk-actions.md). A module declares what to do to ONE object (Spec.Apply, normally the very
+// (J1, docs/en/guides/bulk-actions.md). A module declares what to do to ONE object (Spec.Apply, normally the very
 // service function its single-object endpoint calls) and which permission each object needs; the package does the
 // rest, identically for every module:
 //

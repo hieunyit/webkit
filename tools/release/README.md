@@ -1,10 +1,10 @@
-# Kiểm trạng thái phát hành
+# Release state check
 
-`check-release-state.mjs` kiểm version nhất quán và không nói đã phát hành khi chưa có tag ([ADR](../../docs/adr/ADR-release-state.md)). Chỉ đọc.
+`check-release-state.mjs` checks that every version is the same and that nothing claims a release that has no tag ([ADR](../../docs/adr/ADR-release-state.md)). It only reads.
 
 ```sh
 make release-check                # pull request
-make release-check TAG=vX.Y.Z     # trước khi phát hành một tag
+make release-check TAG=vX.Y.Z     # before releasing a tag
 ```
 
-Gate `--tag` cũng đỏ khi `web/.changeset` còn changeset có bump (xem RELEASING mục 2).
+The `--tag` gate also fails while `web/.changeset` holds a changeset with a bump (see section 2 of [releasing](../../docs/en/RELEASING.md)).

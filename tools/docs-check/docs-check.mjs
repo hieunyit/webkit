@@ -1,18 +1,22 @@
 #!/usr/bin/env node
 // DOCP-13: every internal link and #anchor in the tracked Markdown files must resolve, and reader-facing docs must not
-// carry internal task, batch or review IDs. No dependencies, no network: external URLs are not checked. Historical notes
-// are not checked as sources (links INTO them still are).
+// carry internal task, batch or review IDs. Documents in two languages (docs/en and docs/vi, X.md and X.vi.md) must stay
+// in step and must not mix languages. No dependencies, no network: external URLs are not checked. Historical notes are
+// not checked as sources (links INTO them still are).
 // Usage (repo root): node tools/docs-check/docs-check.mjs
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+// A glossary of UI terms shows both languages side by side.
+const BILINGUAL = new Set(['docs/en/guides/ui-glossary.md', 'docs/vi/guides/ui-glossary.md']);
+
 export const HISTORICAL = ['docs/internal/', 'docs/archive/', 'docs/audit/'];
 
 // Docs written for readers of the framework. Planning, decision and compliance records keep their IDs.
 export function isUserFacing(rel) {
-  return /^(README\.md|SECURITY\.md|docs\/(ARCHITECTURE|runbook|getting-started)\.md|docs\/(guides|ai|reference)\/.*\.md)$/.test(rel);
+  return /^((README|SECURITY)(\.vi)?\.md|docs\/(en|vi|ai)\/.*\.md)$/.test(rel);
 }
 
 // Removed before matching, so that they never look like an ID: links, file names (p7_test.go) and error codes.
@@ -115,6 +119,76 @@ export function links(markdown) {
   return out;
 }
 
+const VIETNAMESE = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i;
+const ENGLISH = /^(a|an|and|are|as|be|by|can|does|each|for|from|has|if|in|is|it|must|not|of|on|only|or|that|the|this|to|when|with)$/i;
+const words = (line) => line.match(/[\p{L}\p{M}]+/gu) ?? [];
+
+// The Vietnamese counterpart of an English document, or undefined for a document kept in one language.
+function vietnameseOf(rel, known) {
+  if (rel.startsWith('docs/en/')) return rel.replace('docs/en/', 'docs/vi/');
+  const sibling = rel.replace(/\.md$/, '.vi.md');
+  return !rel.startsWith('docs/vi/') && known.has(sibling) ? sibling : undefined;
+}
+
+// Heading levels in order and the number of code blocks.
+function outline(markdown) {
+  const text = prose(markdown);
+  const fences = markdown.split('\n').filter((line, i) => !text[i] && /^\s*(?:>\s*)*(`{3,}|~{3,})/.test(line)).length;
+  return { levels: text.map((line) => /^ {0,3}(#{1,6})\s/.exec(line)?.[1].length).filter(Boolean), blocks: fences / 2 };
+}
+
+// Lines written in the other language. Inline code, link targets and quoted strings (UI labels, titles) may hold either.
+export function foreignLines(markdown, language) {
+  const out = [];
+  prose(markdown).forEach((raw, i) => {
+    const line = raw
+      .replace(/(`+)(?:(?!\1).)+?\1/g, ' ')
+      .replace(/\]\([^)]*\)/g, ' ')
+      .replace(/"[^"]*"|“[^”]*”/g, ' ');
+    const all = words(line);
+    const marked = all.filter((word) => VIETNAMESE.test(word)).length;
+    if (language === 'en' ? marked >= 3 : marked === 0 && all.filter((word) => ENGLISH.test(word)).length >= 2) out.push(i + 1);
+  });
+  return out;
+}
+
+// Problems between the two languages: missing pages, different structure, mixed text, links that switch language.
+export function languages(root, files) {
+  const known = new Set(files);
+  const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+  const problems = [];
+  const pairs = files.map((en) => [en, vietnameseOf(en, known)]).filter(([, vi]) => vi);
+  for (const rel of files) {
+    const en = rel.startsWith('docs/vi/') ? rel.replace('docs/vi/', 'docs/en/') : rel.replace(/\.vi\.md$/, '.md');
+    if (en !== rel && !known.has(en)) problems.push(`${rel}: no English version (${en})`);
+  }
+  const other = { en: new Set(pairs.map(([, vi]) => vi)), vi: new Set(pairs.map(([en]) => en)) };
+  for (const [en, vi] of pairs) {
+    if (!known.has(vi)) {
+      problems.push(`${en}: no Vietnamese version (${vi})`);
+      continue;
+    }
+    const [a, b] = [outline(read(en)), outline(read(vi))];
+    if (a.levels.join() !== b.levels.join()) {
+      const at = a.levels.findIndex((level, i) => level !== b.levels[i]);
+      problems.push(`${vi}: headings differ from ${en} (${a.levels.length} and ${b.levels.length}), from heading ${(at < 0 ? a.levels.length : at) + 1}`);
+    }
+    if (a.blocks !== b.blocks) problems.push(`${vi}: ${b.blocks} code block(s), ${en} has ${a.blocks}`);
+    for (const [rel, language] of [[en, 'en'], [vi, 'vi']]) {
+      for (const line of BILINGUAL.has(rel) ? [] : foreignLines(read(rel), language)) {
+        problems.push(`${rel}:${line}: ${language === 'en' ? 'Vietnamese text in the English version' : 'not translated into Vietnamese'}`);
+      }
+      const counterpart = language === 'en' ? vi : en;
+      for (const { line, target } of links(read(rel))) {
+        if (!target || /^([a-z][a-z0-9+.-]*:|\/\/|#)/i.test(target)) continue;
+        const to = path.posix.join(path.posix.dirname(rel), decodeURI(target.split('#')[0]));
+        if (to !== counterpart && other[language].has(to)) problems.push(`${rel}:${line}: links to the other language: ${target}`);
+      }
+    }
+  }
+  return problems;
+}
+
 export function check(root, files) {
   const cache = new Map();
   const anchorsOf = (file) => {
@@ -159,7 +233,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const files = execFileSync('git', ['ls-files', '-z', '*.md'], { encoding: 'utf8' })
     .split('\0')
     .filter((f) => f && !HISTORICAL.some((d) => f.startsWith(d)) && fs.existsSync(f));
-  const problems = check(process.cwd(), files);
+  const problems = [...check(process.cwd(), files), ...languages(process.cwd(), files)];
   for (const p of problems) console.error(p);
   console.log(`docs-check: ${files.length} file(s), ${problems.length} problem(s)`);
   process.exit(problems.length ? 1 : 0);

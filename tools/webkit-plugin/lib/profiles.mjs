@@ -1,4 +1,4 @@
-// Capability profiles (PR-06, docs/vi/guides/plugin-profiles.md): `profile: <id>@<version>` + `capabilities.use: [...]`
+// Capability profiles (PR-06, docs/en/guides/plugin-profiles.md): `profile: <id>@<version>` + `capabilities.use: [...]`
 // expanded into the explicit capabilities they stand for, exactly as module.PluginManifest.ExpandProfile does in Go.
 // The bundles come from capability-catalog.json, generated from contracts/core-api/profiles.yaml and catalog.yaml by
 // `make core-api-gen` (never edited by hand; the Go test of contracts/core-api checks it is not stale).

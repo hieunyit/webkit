@@ -19,7 +19,7 @@ Version và quan hệ giữa các sản phẩm: [COMPATIBILITY.md](COMPATIBILITY
 ## 0. Việc phải làm trước lần kích hoạt đầu
 
 1. **Scope npm khớp chủ sở hữu:** đã xong (2026-12-12). GitHub owner và npm scope đều là `hieunyit`, gói tên `@hieunyit/webkit-*`.
-2. **Metadata publish trong từng `web/packages/*/package.json`:** đã xong (N5, 2026-12-12). Mỗi gói có:
+2. **Metadata publish trong từng `web/packages/*/package.json`:** đã xong (2026-12-12). Mỗi gói có:
    ```json
    "repository": { "type": "git", "url": "git+https://github.com/hieunyit/webkit.git", "directory": "web/packages/<gói>" },
    "publishConfig": { "registry": "https://npm.pkg.github.com", "access": "restricted" },

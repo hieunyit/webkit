@@ -668,7 +668,7 @@ datasets:
 # ---- only (maps_to) and grants exactly them: the view, the read functions granted with it, and the datasets listed.
 # ---- Resolution is ResolveLogical; the expansion is recorded in tools/webkit-plugin/capability-catalog.json and frozen
 # ---- like a profile version (changing maps_to needs WEBKIT_CORE_API_ALLOW_BREAKING=1 and means approving again).
-# ---- No view is dropped here: deprecation path in docs/vi/guides/plugin-profiles.md ("Logical capabilities").
+# ---- No view is dropped here: deprecation path in docs/en/guides/plugin-profiles.md ("Logical capabilities").
 logical_capabilities:
   - id: reporting.audit.aggregate
     summary: Audit entries per UTC day, module, action and result (aggregate counts).

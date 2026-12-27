@@ -69,7 +69,7 @@ spec:
           annotations:
             summary: "Partition audit của tháng tới chưa được tạo trên {{ include "webkit.fullname" . }} (CronJob partitions)"
         # Redis outage: requests still work (PostgreSQL answers), but slower, and a revoked session or permission may
-        # be honoured by reads for up to 5s. Runbook: docs/vi/guides/redis.md.
+        # be honoured by reads for up to 5s. Runbook: docs/en/guides/redis.md.
         - alert: WebkitRedisFailing
           expr: sum by (namespace) (rate(webkit_redis_errors_total[5m])) > 0.1
           for: 10m
@@ -78,7 +78,7 @@ spec:
           annotations:
             summary: "Redis lỗi liên tục trên {{ include "webkit.fullname" . }}: đang đọc thẳng PostgreSQL"
         # P4a: requests queue for a DB connection (pool exhausted) on a pod for 10 minutes. rate(wait seconds) is the
-        # average number of waiters; it stays 0 while the pool has room. Runbook: docs/vi/runbook.md "Pool DB chờ kết nối".
+        # average number of waiters; it stays 0 while the pool has room. Runbook: docs/en/runbook.md "The DB pool is waiting for connections".
         # Q2: per pool: plugin="" is the core pool, plugin="<id>" a plugin's own pool (raise its limits.db_pool instead).
         - alert: WebkitDBPoolWaiting
           expr: |
@@ -211,7 +211,7 @@ spec:
             severity: critical
           annotations:
             summary: "Đăng nhập thất bại tăng vọt trên {{ include "webkit.fullname" . }}"
-        # OPS-08: SLO availability {{ .Values.metrics.prometheusRule.slo.availability }} per month; error budget burn rate (see docs/vi/runbook.md)
+        # OPS-08: SLO availability {{ .Values.metrics.prometheusRule.slo.availability }} per month; error budget burn rate (see docs/en/runbook.md)
         - alert: WebkitSLOErrorBudgetFastBurn
           expr: |
             (sum(rate(webkit_http_requests_total{status=~"5.."}[1h])) / sum(rate(webkit_http_requests_total[1h])))
@@ -240,7 +240,7 @@ spec:
 {{- $sec := .Values.metrics.prometheusRule.securityAlerts | default dict }}
 {{- if $sec.enabled }}
     # SEC-27 / spec 9.4: security events (webkit_security_events_total{action}, incremented when the audit entry is
-    # written). for: 0m — one event is enough. Runbook: docs/vi/runbook.md section 10; SIEM rules: docs/vi/guides/siem.md.
+    # written). for: 0m — one event is enough. Runbook: docs/en/runbook.md section 10; SIEM rules: docs/en/guides/siem.md.
     - name: webkit.security
       rules:
         - alert: WebkitBreakGlassUsed

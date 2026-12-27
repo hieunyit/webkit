@@ -18,7 +18,7 @@ type Router interface {
 	// Batch registers a bulk action POST <path>, path "/<collection>:batch<Action>" (J1). Build h with
 	// batch.Handler (go/platform/batch) and give the route the options of the single-object route: Require(perm)
 	// system-wide, or Require(perm) + AnyScope(kind) when the handler checks perm on every object's scope
-	// (batch.Spec.Scope). See docs/vi/guides/bulk-actions.md.
+	// (batch.Spec.Scope). See docs/en/guides/bulk-actions.md.
 	Batch(path string, h http.HandlerFunc, opts ...RouteOption)
 }
 
@@ -26,11 +26,11 @@ type Router interface {
 type RouteSpec struct {
 	// TransactionalReplay: the handler owns duplicate processing inside its authorization transaction.
 	//
-	// Experimental: may change or be removed in a MINOR release (docs/vi/guides/public-api.md, section Experimental).
+	// Experimental: may change or be removed in a MINOR release (docs/en/guides/public-api.md, section Experimental).
 	TransactionalReplay bool
 	// Machine: only a host-verified machine credential may enter this route.
 	//
-	// Experimental: may change or be removed in a MINOR release (docs/vi/guides/public-api.md, section Experimental).
+	// Experimental: may change or be removed in a MINOR release (docs/en/guides/public-api.md, section Experimental).
 	Machine       bool
 	Perms         []string
 	Public        bool
@@ -84,7 +84,7 @@ func Require(perms ...string) RouteOption {
 // TransactionalReplay bypasses HTTP idempotency storage. The handler must authorize
 // every attempt, including duplicate keys, and manage any replay inside its transaction.
 //
-// Experimental: may change or be removed in a MINOR release (docs/vi/guides/public-api.md, section Experimental).
+// Experimental: may change or be removed in a MINOR release (docs/en/guides/public-api.md, section Experimental).
 func TransactionalReplay() RouteOption { return func(s *RouteSpec) { s.TransactionalReplay = true } }
 
 // NoReplayStore keeps the response of this route out of the Idempotency-Key store, for routes whose response carries
@@ -99,7 +99,7 @@ func NoReplayStore() RouteOption { return func(s *RouteSpec) { s.NoReplayStore =
 // MachineOnly registers a POST restricted to a verified machine with the given permission.
 // The handler must call Machines.RequireInTx on the locked target before committing.
 //
-// Experimental: may change or be removed in a MINOR release (docs/vi/guides/public-api.md, section Experimental).
+// Experimental: may change or be removed in a MINOR release (docs/en/guides/public-api.md, section Experimental).
 func MachineOnly(permission string) RouteOption {
 	return func(s *RouteSpec) {
 		s.Machine = true

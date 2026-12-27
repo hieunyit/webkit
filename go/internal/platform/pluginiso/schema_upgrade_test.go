@@ -18,7 +18,7 @@ import (
 	"github.com/hieunyit/webkit/go/platform/db"
 )
 
-// Review R-10. The oldest schema docs/vi/COMPATIBILITY.md promises to upgrade from is webkit 1.0 (no git tag exists yet,
+// Review R-10. The oldest schema docs/en/COMPATIBILITY.md promises to upgrade from is webkit 1.0 (no git tag exists yet,
 // so the "released" sets are cut from the embedded migrations by file name):
 //
 //	r10First = every file before 202612201000_plugins.sql: the 1.0 schema, before plugins existed
@@ -229,7 +229,7 @@ func TestR10_UpgradeFromFirstRelease(t *testing.T) {
 
 	// Rollback of the image (helm rollback re-runs the migrate Job of the OLDER build against the NEWER schema): the
 	// older migration set finds the database ahead of it. It must neither fail nor change anything; goose down is not
-	// part of the supported rollback (docs/vi/runbook.md, section 2.0b).
+	// part of the supported rollback (docs/en/runbook.md, section 2.0b).
 	if err := migrations.Up(ctx, sdb, "core", r10Before(t, r10Mid)); err != nil {
 		t.Fatalf("older build's migrate against the newer schema: %v", err)
 	}

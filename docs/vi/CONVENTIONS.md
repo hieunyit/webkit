@@ -7,7 +7,7 @@
 | Lỗi trả về | Chỉ `apierr` (`go/platform/errors`). Handler gọi `httpx.Fail(w, r, err)`. Không tự viết JSON lỗi. |
 | Lỗi DB | `pgx.ErrNoRows` thành NotFound qua `db.NotFound(err)`. Unique violation thành `apierr.AlreadyExists(...)` qua `db.IsUniqueViolation(err)`. Không đọc SQLSTATE ở nơi khác. |
 | Đọc lỗi apierr | `apierr.As(err)` / `apierr.HasCode(err, code)`, không type-assert `err.(*apierr.Error)` (errorlint). |
-| Lỗi lưu hoặc trả ra ngoài | Chỉ `apierr.Public(err)` (code + detail 4xx). Lỗi driver chỉ vào log kèm id bản ghi (SEC-10). |
+| Lỗi lưu hoặc trả ra ngoài | Chỉ `apierr.Public(err)` (code + detail 4xx). Lỗi driver chỉ vào log kèm id bản ghi. |
 | Mã lỗi | Mã chuẩn đã có trong catalog của `apierr`; chỉ `apierr.Register` mã riêng của module, không đăng ký lại mã chuẩn. |
 | Log | Một kiểu: `log/slog` JSON qua `platform/log` (tự che bí mật). Key snake_case: `request_id`, `job_id`, `import_id`, `error`. Không log token, mật khẩu, nội dung email, file. |
 | Handler | Thứ tự: decode (`httpx.Decode*`), validate (`apierr.Validation`), authz (`Authz.Check`), tx, audit (trong tx), respond (`httpx.*`). |

@@ -16,7 +16,7 @@ import (
 	inventory "github.com/hieunyit/webkit/plugins/inventory/backend"
 )
 
-// TestP_5_ProvisionNonSuperuserMigrate runs the production setup of docs/vi/runbook.md §2.1b on a fresh database:
+// TestP_5_ProvisionNonSuperuserMigrate runs the production setup of docs/en/runbook.md §2.1b on a fresh database:
 //   - the migrate role is NOT a superuser: LOGIN CREATEROLE, owner of the database (nothing else);
 //   - the app logs in with a role that is only a member of webkit_app (no DDL, no plugin table access);
 //   - one plugin role is new (created by the migrate role), the other (inventory) already exists in the cluster,

@@ -47,7 +47,7 @@ release-check: ; node --test tools/release/*.test.mjs && node tools/release/chec
 .PHONY: docs-check
 docs-check: ; node --test tools/docs-check/docs-check.test.mjs && node tools/docs-check/docs-check.mjs
 
-# Config reference docs/vi/reference/config.md, generated from go/platform/config/keys.go (DOCP-04). go test ./... fails
+# Config reference docs/en/reference/config.md, generated from go/platform/config/keys.go (DOCP-04). go test ./... fails
 # when it is stale.
 .PHONY: gen-config-docs check-gen-config-docs
 gen-config-docs: ; docker run --rm --user $$(id -u):$$(id -g) -e HOME=/tmp -e GOCACHE=/tmp/gocache -v "$(PWD)":/src -w /src -v webkit-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false -e WEBKIT_CONFIG_DOC_UPDATE=1 $(GO_IMG) go test -count=1 -run TestConfigReferenceUpToDate ./go/platform/config

@@ -1,12 +1,14 @@
 # @hieunyit/webkit-app
 
-Lớp ứng dụng: `createApp` (provider, router, shell), trang lỗi, URL state, thao tác hàng loạt và import/export. Ứng dụng webkit nào cũng bắt đầu từ `createApp`.
+**English** · [Tiếng Việt](https://github.com/hieunyit/webkit/blob/master/web/packages/webkit-app/README.vi.md)
 
-> **Chưa publish.** Gói này chưa có trên registry nào ([quy trình phát hành](https://github.com/hieunyit/webkit/blob/master/docs/vi/RELEASING.md)). Hiện dùng trong workspace `web/` của repo, hoặc qua `create-webkit-app --webkit-path <checkout>` (dependency `file:`).
+The application layer: `createApp` (providers, router, shell), error pages, URL state, bulk actions and import/export. Every webkit application starts from `createApp`.
 
-## Dùng trong repo
+> **Not published yet.** This package is not on any registry ([release process](https://github.com/hieunyit/webkit/blob/master/docs/en/RELEASING.md)). For now use it inside the repository's `web/` workspace, or through `create-webkit-app --webkit-path <checkout>` (a `file:` dependency).
 
-Trong workspace `web/`, gói được nối sẵn. Cài và build:
+## Using it in the repository
+
+The package is already linked inside the `web/` workspace. Install and build:
 
 ```sh
 cd web
@@ -14,24 +16,24 @@ npm ci
 npm run build:libs
 ```
 
-Import từ tên gói `@hieunyit/webkit-app`. Chỉ có điểm vào `.`; đừng import sâu vào `src/`.
+Import from the package name `@hieunyit/webkit-app`. The only entry point is `.`; do not import deep paths in `src/`.
 
-Peer dependencies: `react` và `react-dom` (`^18.3.0 || ^19.0.0`). Cấu hình CSS xem [webkit-ui](https://github.com/hieunyit/webkit/blob/master/web/packages/webkit-ui/README.md#cấu-hình-css).
+Peer dependencies: `react` and `react-dom` (`^18.3.0 || ^19.0.0`). For the CSS setup see [webkit-ui](https://github.com/hieunyit/webkit/blob/master/web/packages/webkit-ui/README.md#css-setup).
 
-## Export chính
+## Main exports
 
-| Nhóm | Export tiêu biểu |
+| Group | Typical exports |
 |---|---|
-| Khởi tạo | `createApp`, `AppShell`, `GlobalSearchModal` |
-| Trang lỗi | `ForbiddenPage`, `NotFoundPage`, `ServerErrorPage`, `OfflinePage`, `MaintenancePage`, `SessionExpiredPage` |
-| URL và phân trang | `useUrlState`, `useUrlPagination`, `useScopeUrlSync`, `PAGE_SIZE_FIELD` |
-| Hàng loạt | `useBulkTable` |
+| Startup | `createApp`, `AppShell`, `GlobalSearchModal` |
+| Error pages | `ForbiddenPage`, `NotFoundPage`, `ServerErrorPage`, `OfflinePage`, `MaintenancePage`, `SessionExpiredPage` |
+| URL and pagination | `useUrlState`, `useUrlPagination`, `useScopeUrlSync`, `PAGE_SIZE_FIELD` |
+| Bulk actions | `useBulkTable` |
 | Import/export | `ImportWizard`, `ExportDialog`, `downloadListCsv`, `parseCsv` |
-| Báo lỗi | `installGlobalErrorReporting`, `useOnlineStatus` |
+| Error reporting | `installGlobalErrorReporting`, `useOnlineStatus` |
 
-Tham chiếu: [webkit-app](https://github.com/hieunyit/webkit/blob/master/docs/vi/reference/web/webkit-app.md).
+Reference: [webkit-app](https://github.com/hieunyit/webkit/blob/master/docs/en/reference/web/webkit-app.md).
 
-## Ví dụ
+## Example
 
 ```tsx
 import { createApp } from '@hieunyit/webkit-app';
@@ -47,12 +49,12 @@ const hello = defineModule({
 createApp({ modules: [hello], brand: { name: 'Acme', primaryColor: '#2563eb' } }).mount('#root');
 ```
 
-App gọi API ở `/api/v1` cùng origin. Chạy với server thật: [getting-started](https://github.com/hieunyit/webkit/blob/master/docs/vi/getting-started.md).
+The app calls the API at `/api/v1` on the same origin. To run it with a real server, see [getting started](https://github.com/hieunyit/webkit/blob/master/docs/en/getting-started.md).
 
-## Xem thêm
+## See also
 
-- [Chỉ mục tham chiếu web](https://github.com/hieunyit/webkit/blob/master/docs/vi/reference/web/README.md)
-- [App demo](https://github.com/hieunyit/webkit/blob/master/web/apps/demo/src/main.tsx)
-- Danh sách export đầy đủ: [web/api-surface/webkit-app.api.txt](https://github.com/hieunyit/webkit/blob/master/web/api-surface/webkit-app.api.txt)
+- [Web reference index](https://github.com/hieunyit/webkit/blob/master/docs/en/reference/web/README.md)
+- [Demo app](https://github.com/hieunyit/webkit/blob/master/web/apps/demo/src/main.tsx)
+- Full list of exports: [web/api-surface/webkit-app.api.txt](https://github.com/hieunyit/webkit/blob/master/web/api-surface/webkit-app.api.txt)
 
-Giấy phép MIT.
+MIT license.

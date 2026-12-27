@@ -919,7 +919,7 @@ export const WEB_RANGE = '^1.0.0';
 export const WEB_RELEASE = 'v1.0.0';
 /**
  * Are the @hieunyit/webkit-* packages of WEB_RANGE (and webkit-plugin@1) on the npm registry? A git tag does not say
- * so: npm publishing is on hold. The release that publishes them sets this to true (docs/vi/RELEASING.md §2).
+ * so: npm publishing is on hold. The release that publishes them sets this to true (docs/en/RELEASING.md §2).
  */
 export const WEB_PUBLISHED = false;
 

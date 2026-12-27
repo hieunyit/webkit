@@ -76,7 +76,7 @@ openapi: api/${id}.openapi.yaml
 # (light: pool 2, 200 req/s; standard: pool 4, 500 req/s; heavy: up to the core ceilings).
 isolation: ${opts.isolation || 'isolated'}
 tier: ${opts.tier || 'standard'}
-${profile ? `# Capability profile (docs/vi/guides/plugin-profiles.md): capabilities.use names its bundles, expanded into explicit
+${profile ? `# Capability profile (docs/en/guides/plugin-profiles.md): capabilities.use names its bundles, expanded into explicit
 # capabilities before anything else reads the manifest. A profile grants nothing by itself and never auto-approves.
 # Add a bundle: webkit-plugin add capability <bundle>; see them: webkit-plugin capabilities list.
 profile: ${profile}

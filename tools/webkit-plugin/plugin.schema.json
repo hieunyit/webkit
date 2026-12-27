@@ -108,7 +108,7 @@
     },
     "profile": {
       "$ref": "#/$defs/capabilityProfile",
-      "description": "PR-06 (docs/vi/guides/plugin-profiles.md): capability profile <id>@<version>, the vocabulary of capabilities.use. Grants nothing by itself; isolation: isolated only. Not part of the approval hash: the expanded capabilities are."
+      "description": "PR-06 (docs/en/guides/plugin-profiles.md): capability profile <id>@<version>, the vocabulary of capabilities.use. Grants nothing by itself; isolation: isolated only. Not part of the approval hash: the expanded capabilities are."
     },
     "isolation": {
       "type": "string",

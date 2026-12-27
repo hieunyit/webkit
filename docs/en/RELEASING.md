@@ -19,7 +19,7 @@ Versions and how the products relate: [COMPATIBILITY.md](COMPATIBILITY.md#versio
 ## 0. Before the first activation
 
 1. **The npm scope matches the owner:** done (2026-12-12). The GitHub owner and the npm scope are both `hieunyit`, the packages are named `@hieunyit/webkit-*`.
-2. **Publish metadata in every `web/packages/*/package.json`:** done (N5, 2026-12-12). Each package has:
+2. **Publish metadata in every `web/packages/*/package.json`:** done (2026-12-12). Each package has:
    ```json
    "repository": { "type": "git", "url": "git+https://github.com/hieunyit/webkit.git", "directory": "web/packages/<package>" },
    "publishConfig": { "registry": "https://npm.pkg.github.com", "access": "restricted" },

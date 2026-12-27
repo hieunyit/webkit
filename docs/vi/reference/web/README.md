@@ -22,10 +22,10 @@ Bốn gói của frontend. Mỗi gói có một điểm vào `.` (`webkit-ui` c�
 
 | Gói | Phụ thuộc vào | Nội dung |
 |---|---|---|
-| [`@hieunyit/webkit-core`](../../../../web/packages/webkit-core/README.md) | React | Logic không giao diện: client, phiên, quyền, module, i18n |
-| [`@hieunyit/webkit-ui`](../../../../web/packages/webkit-ui/README.md) | core | Component, template trang, form, CSS token |
-| [`@hieunyit/webkit-app`](../../../../web/packages/webkit-app/README.md) | core, ui | `createApp`, shell, trang lỗi, import/export |
-| [`@hieunyit/webkit-testkit`](../../../../web/packages/webkit-testkit/README.md) | core, app | `renderModule`, API giả |
+| [`@hieunyit/webkit-core`](../../../../web/packages/webkit-core/README.vi.md) | React | Logic không giao diện: client, phiên, quyền, module, i18n |
+| [`@hieunyit/webkit-ui`](../../../../web/packages/webkit-ui/README.vi.md) | core | Component, template trang, form, CSS token |
+| [`@hieunyit/webkit-app`](../../../../web/packages/webkit-app/README.vi.md) | core, ui | `createApp`, shell, trang lỗi, import/export |
+| [`@hieunyit/webkit-testkit`](../../../../web/packages/webkit-testkit/README.vi.md) | core, app | `renderModule`, API giả |
 
 Plugin thường chỉ import `core`, `ui` và `app`. `testkit` chỉ dùng trong file test.
 

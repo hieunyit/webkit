@@ -7,7 +7,7 @@ These apply to every core component and module. golangci-lint (`.golangci.yml`, 
 | Returned errors | `apierr` only (`go/platform/errors`). Handlers call `httpx.Fail(w, r, err)`. Never write error JSON by hand. |
 | DB errors | `pgx.ErrNoRows` becomes NotFound through `db.NotFound(err)`. A unique violation becomes `apierr.AlreadyExists(...)` through `db.IsUniqueViolation(err)`. Do not read SQLSTATE anywhere else. |
 | Reading an apierr error | `apierr.As(err)` / `apierr.HasCode(err, code)`, no type assertion `err.(*apierr.Error)` (errorlint). |
-| Errors stored or sent out | `apierr.Public(err)` only (code + 4xx detail). Driver errors go only to the log, with the record id (SEC-10). |
+| Errors stored or sent out | `apierr.Public(err)` only (code + 4xx detail). Driver errors go only to the log, with the record id. |
 | Error codes | Standard codes are already in the `apierr` catalog; use `apierr.Register` only for the module's own codes, and never register a standard code again. |
 | Log | One style: `log/slog` JSON through `platform/log` (it redacts secrets). Keys in snake_case: `request_id`, `job_id`, `import_id`, `error`. Never log tokens, passwords, email content or files. |
 | Handler | Order: decode (`httpx.Decode*`), validate (`apierr.Validation`), authz (`Authz.Check`), tx, audit (inside the tx), respond (`httpx.*`). |

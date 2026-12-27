@@ -4,7 +4,7 @@
 import { CliError } from './util.mjs';
 
 const PLUGINS = 'docs/en/guides/plugins.md';
-const PROFILES = 'docs/vi/guides/plugin-profiles.md';
+const PROFILES = 'docs/en/guides/plugin-profiles.md';
 const DIRECTORY = 'docs/en/guides/core-api/directory.md';
 const ISOLATION = 'docs/en/guides/plugin-isolation.md';
 

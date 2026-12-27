@@ -17,7 +17,7 @@
 // Calling Run again with the same key resumes a pending operation and replays a committed one.
 //
 // The table lives in the module's own schema (a plugin cannot write core tables); create it with the DDL of
-// Schema in a migration. See docs/vi/guides/module-authoring.md › "Consistency".
+// Schema in a migration. See docs/en/guides/module-authoring.md › "Consistency".
 package twophase
 
 import (

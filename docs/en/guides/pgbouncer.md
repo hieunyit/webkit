@@ -138,8 +138,8 @@ notification (they LISTEN on the pool's DSN; a separate test covers
   (`cl_waiting`) and server connections per (database, user): one row per plugin role.
 - Per-plugin DB load: each plugin logs in as `webkit_plugin_<id>`, so `pg_stat_statements` and `pg_stat_activity`
   group by role. Enable `pg_stat_statements` (docs/en/guides/postgres-tuning.md "Seeing slow queries"), run
-  postgres_exporter (>= 0.15) with `--collector.stat_statements`, and use the Grafana row "Kết nối DB theo pool và
-  role" of the webkit dashboard (`pg_stat_statements_seconds_total` by `user`, `pg_stat_activity_count` by
+  postgres_exporter (>= 0.15) with `--collector.stat_statements`, and use the Grafana row
+  "Kết nối DB theo pool và role" of the webkit dashboard (`pg_stat_statements_seconds_total` by `user`, `pg_stat_activity_count` by
   `usename`/`state`). Ad hoc:
 
 ```sql

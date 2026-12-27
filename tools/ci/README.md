@@ -1,6 +1,6 @@
-# Script CI
+# CI scripts
 
-- `gate.sh`: quyết định job `ci-gate`. Job mới trong `ci.yml` phải vào `needs` của `ci-gate` hoặc danh sách `NOT_REQUIRED` trong script.
-- `check-pins.sh`: image công cụ CI (kubeconform, promtool) phải pin `tag@sha256` và thống nhất.
+- `gate.sh`: decides the `ci-gate` job. A new job in `ci.yml` must be added to the `needs` of `ci-gate` or to the `NOT_REQUIRED` list in the script.
+- `check-pins.sh`: the images of CI tools (kubeconform, promtool) must be pinned as `tag@sha256` and be the same everywhere.
 
-Test: `bash tools/ci/gate_test.sh`, `bash tools/ci/check-pins_test.sh`.
+Tests: `bash tools/ci/gate_test.sh`, `bash tools/ci/check-pins_test.sh`.

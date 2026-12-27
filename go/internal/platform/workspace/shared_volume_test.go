@@ -11,7 +11,7 @@ import (
 
 // R-10: two pods (two Managers, one deployment name) on one shared volume. Starting is safe (the second pod accepts the
 // marker the first one wrote) but the pods share every plugin directory, so a purge or sweep of one pod removes the
-// files of the other. That is the documented limit: use one volume per pod (docs/vi/runbook.md, section 2.0b).
+// files of the other. That is the documented limit: use one volume per pod (docs/en/runbook.md, section 2.0b).
 func TestR10_SharedVolumeTwoPods(t *testing.T) {
 	dir := t.TempDir()
 	cfg := func(known func(string) bool) workspace.Config {

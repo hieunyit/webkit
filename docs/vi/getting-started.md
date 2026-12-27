@@ -123,7 +123,7 @@ Trước khi mở PR, xem [vòng lặp dev và cổng kiểm](guides/dev-loop.md
 node tools/create-webkit-app/index.mjs my-app --webkit-path . --dir ../my-app
 ```
 
-Làm tiếp theo `README.md` trong thư mục vừa sinh. Tuỳ chọn: [create-webkit-app](../../tools/create-webkit-app/README.md).
+Làm tiếp theo `README.md` trong thư mục vừa sinh. Tuỳ chọn: [create-webkit-app](../../tools/create-webkit-app/README.vi.md).
 
 ## Tiếp theo
 

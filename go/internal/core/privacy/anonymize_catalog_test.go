@@ -109,7 +109,7 @@ var anonymizeSensitiveName = regexp.MustCompile(`(^|_)(hash|token|secret|email|i
 
 // anonymizeCatalogColumns: every sensitive-looking column of a table that is not emptied, with how it is handled
 // ("handled-by: <query>", the query must name the column), why it may stay ("reviewed-not-sensitive: <reason>"), or
-// that it is kept but may hold personal data an admin typed ("manual-review: <reason>", listed in docs/vi/runbook.md
+// that it is kept but may hold personal data an admin typed ("manual-review: <reason>", listed in docs/en/runbook.md
 // under anonymize-copy as "check by hand").
 var anonymizeCatalogColumns = map[string]string{
 	"anonymization_requests.reason":            "manual-review: admin free text",

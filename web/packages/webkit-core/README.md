@@ -1,12 +1,14 @@
 # @hieunyit/webkit-core
 
-Phần lõi không có giao diện của frontend webkit: client API, phiên đăng nhập, quyền, module, i18n và tuỳ chọn người dùng. Cần nó khi viết bất kỳ màn hình nào gọi API webkit.
+**English** · [Tiếng Việt](https://github.com/hieunyit/webkit/blob/master/web/packages/webkit-core/README.vi.md)
 
-> **Chưa publish.** Gói này chưa có trên registry nào ([quy trình phát hành](https://github.com/hieunyit/webkit/blob/master/docs/vi/RELEASING.md)). Hiện dùng trong workspace `web/` của repo, hoặc qua `create-webkit-app --webkit-path <checkout>` (dependency `file:`).
+The part of the webkit frontend that has no UI: API client, session, permissions, modules, i18n and user preferences. You need it for any screen that calls the webkit API.
 
-## Dùng trong repo
+> **Not published yet.** This package is not on any registry ([release process](https://github.com/hieunyit/webkit/blob/master/docs/en/RELEASING.md)). For now use it inside the repository's `web/` workspace, or through `create-webkit-app --webkit-path <checkout>` (a `file:` dependency).
 
-Trong workspace `web/`, gói được nối sẵn. Cài và build:
+## Using it in the repository
+
+The package is already linked inside the `web/` workspace. Install and build:
 
 ```sh
 cd web
@@ -14,21 +16,21 @@ npm ci
 npm run build:libs
 ```
 
-Import từ tên gói `@hieunyit/webkit-core`. Chỉ có điểm vào `.`; đừng import sâu vào `src/`.
+Import from the package name `@hieunyit/webkit-core`. The only entry point is `.`; do not import deep paths in `src/`.
 
-Peer dependencies: `react` và `react-dom` (`^18.3.0 || ^19.0.0`).
+Peer dependencies: `react` and `react-dom` (`^18.3.0 || ^19.0.0`).
 
-## Export chính
+## Main exports
 
-| Nhóm | Export tiêu biểu | Tham chiếu |
+| Group | Typical exports | Reference |
 |---|---|---|
-| API và lỗi | `createApiClient`, `createTypedClient`, `ApiError`, `describeError`, kiểu `paths`, schema zod | [core-api](https://github.com/hieunyit/webkit/blob/master/docs/vi/reference/web/core-api.md) |
-| Phiên, quyền, theme, i18n, tuỳ chọn | `useAuth`, `usePermission`, `Can`, `useTheme`, `formatDateTime`, `usePreferenceActions` | [core-session](https://github.com/hieunyit/webkit/blob/master/docs/vi/reference/web/core-session.md) |
-| Module, plugin, slot, bulk | `defineModule`, `loadPlugins`, `Slot`, `defineBulkAction`, `batchItems` | [core-modules](https://github.com/hieunyit/webkit/blob/master/docs/vi/reference/web/core-modules.md) |
+| API and errors | `createApiClient`, `createTypedClient`, `ApiError`, `describeError`, the `paths` type, zod schemas | [core-api](https://github.com/hieunyit/webkit/blob/master/docs/en/reference/web/core-api.md) |
+| Session, permissions, theme, i18n, preferences | `useAuth`, `usePermission`, `Can`, `useTheme`, `formatDateTime`, `usePreferenceActions` | [core-session](https://github.com/hieunyit/webkit/blob/master/docs/en/reference/web/core-session.md) |
+| Modules, plugins, slots, bulk actions | `defineModule`, `loadPlugins`, `Slot`, `defineBulkAction`, `batchItems` | [core-modules](https://github.com/hieunyit/webkit/blob/master/docs/en/reference/web/core-modules.md) |
 
-## Ví dụ
+## Example
 
-Một module một trang, đọc danh sách nhóm với client của phiên. Quyền trên route chỉ điều khiển giao diện; server vẫn kiểm.
+A module with one page that reads the list of groups with the session's client. The permission on the route only controls the UI; the server still checks.
 
 ```tsx
 import { useEffect, useState } from 'react';
@@ -56,10 +58,10 @@ export default defineModule({
 });
 ```
 
-## Xem thêm
+## See also
 
-- [Chỉ mục tham chiếu web](https://github.com/hieunyit/webkit/blob/master/docs/vi/reference/web/README.md)
-- [API công khai](https://github.com/hieunyit/webkit/blob/master/docs/vi/guides/public-api.md)
-- Danh sách export đầy đủ: [web/api-surface/webkit-core.api.txt](https://github.com/hieunyit/webkit/blob/master/web/api-surface/webkit-core.api.txt)
+- [Web reference index](https://github.com/hieunyit/webkit/blob/master/docs/en/reference/web/README.md)
+- [Public API](https://github.com/hieunyit/webkit/blob/master/docs/en/guides/public-api.md)
+- Full list of exports: [web/api-surface/webkit-core.api.txt](https://github.com/hieunyit/webkit/blob/master/web/api-surface/webkit-core.api.txt)
 
-Giấy phép MIT.
+MIT license.

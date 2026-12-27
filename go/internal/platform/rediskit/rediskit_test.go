@@ -258,22 +258,26 @@ func TestRedis_ErrorReplyIsNotAnOutage(t *testing.T) {
 	}
 }
 
-const redisGuide = "../../../../docs/vi/guides/redis.md"
-
-// documentedACL returns the ACL SETUSER line of docs/vi/guides/redis.md.
-func documentedACL(t *testing.T) string {
+// documentedACLs returns the ACL SETUSER line of guides/redis.md in each language.
+func documentedACLs(t *testing.T) map[string]string {
 	t.Helper()
-	b, err := os.ReadFile(redisGuide)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, line := range strings.Split(string(b), "\n") {
-		if line = strings.TrimSpace(line); strings.HasPrefix(line, "ACL SETUSER ") {
-			return line
+	out := map[string]string{}
+	for _, lang := range []string{"en", "vi"} {
+		b, err := os.ReadFile("../../../../docs/" + lang + "/guides/redis.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			if line = strings.TrimSpace(line); strings.HasPrefix(line, "ACL SETUSER ") {
+				out[lang] = line
+				break
+			}
+		}
+		if out[lang] == "" {
+			t.Fatalf("no ACL SETUSER line in docs/%s/guides/redis.md", lang)
 		}
 	}
-	t.Fatal("no ACL SETUSER line in " + redisGuide)
-	return ""
+	return out
 }
 
 // clientCommands maps the go-redis methods rediskit calls to the commands they send.
@@ -285,12 +289,6 @@ var clientCommands = map[string][]string{
 // Every command the app sends (go-redis calls of this package and redis.call of every Lua script) is in the documented
 // ACL. A new command without a doc change fails here, not in production with NOPERM.
 func TestRedis_DocumentedACLCoversEveryCommand(t *testing.T) {
-	allowed := map[string]bool{}
-	for _, f := range strings.Fields(documentedACL(t)) {
-		if strings.HasPrefix(f, "+") {
-			allowed[strings.ToLower(f[1:])] = true
-		}
-	}
 	need := map[string]string{"evalsha": "Script.Run", "eval": "Script.Run (NOSCRIPT fallback)", "hello": "connection", "select": "connection (db in the URL)"}
 	src, err := os.ReadFile("rediskit.go")
 	if err != nil {
@@ -299,7 +297,7 @@ func TestRedis_DocumentedACLCoversEveryCommand(t *testing.T) {
 	for _, m := range regexp.MustCompile(`c\.rdb\.([A-Z][A-Za-z]+)\(`).FindAllStringSubmatch(string(src), -1) {
 		cmds, ok := clientCommands[m[1]]
 		if !ok {
-			t.Errorf("rediskit calls rdb.%s: add its command to clientCommands and to the ACL of %s", m[1], redisGuide)
+			t.Errorf("rediskit calls rdb.%s: add its command to clientCommands and to the ACL of guides/redis.md in both languages", m[1])
 		}
 		for _, c := range cmds {
 			need[c] = "rdb." + m[1]
@@ -325,9 +323,17 @@ func TestRedis_DocumentedACLCoversEveryCommand(t *testing.T) {
 	if len(need) < 15 {
 		t.Fatalf("found only %d commands: the scan is broken", len(need))
 	}
-	for cmd, where := range need {
-		if !allowed[cmd] {
-			t.Errorf("command %s (%s) is missing from the ACL of %s", cmd, where, redisGuide)
+	for lang, acl := range documentedACLs(t) {
+		allowed := map[string]bool{}
+		for _, f := range strings.Fields(acl) {
+			if strings.HasPrefix(f, "+") {
+				allowed[strings.ToLower(f[1:])] = true
+			}
+		}
+		for cmd, where := range need {
+			if !allowed[cmd] {
+				t.Errorf("command %s (%s) is missing from the ACL of docs/%s/guides/redis.md", cmd, where, lang)
+			}
 		}
 	}
 }
@@ -338,7 +344,7 @@ func TestRedis_DocumentedACLWorks(t *testing.T) {
 	u, _ := url.Parse(os.Getenv("WEBKIT_TEST_REDIS"))
 	name, pass, prefix := "wktest-acl-"+uuid.NewString()[:8], uuid.NewString(), "wktest:acl:"+uuid.NewString()+":"
 	args := []any{}
-	for _, f := range strings.Fields(documentedACL(t))[2:] { // after ACL SETUSER
+	for _, f := range strings.Fields(documentedACLs(t)["en"])[2:] { // after ACL SETUSER
 		switch {
 		case f == "webkit":
 			f = name

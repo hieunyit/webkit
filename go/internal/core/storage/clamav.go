@@ -20,7 +20,7 @@ type Scanner interface {
 }
 
 // ClamAV talks to a clamd sidecar over TCP with the INSTREAM command (storage.scan.clamav_addr, e.g.
-// "clamav.webkit.svc:3310"). docs/vi/guides/plugin-sidecars.md has the container and NetworkPolicy.
+// "clamav.webkit.svc:3310"). docs/en/guides/plugin-sidecars.md has the container and NetworkPolicy.
 type ClamAV struct {
 	Addr    string
 	Timeout time.Duration // per scan, default 60s
