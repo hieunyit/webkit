@@ -6,8 +6,8 @@ nạp các module nghiệp vụ của bạn, cộng một shell React (`@hieunyi
 chuẩn. Dự án mới viết module nghiệp vụ (schema Postgres riêng, route, quyền, trang UI) mà không phải sửa lõi.
 Bản phát hành: **1.0.0** (tag `v1.0.0`; Go module và image `ghcr.io/hieunyit/webkit`). Gói npm và Helm chart chưa publish ([CHANGELOG](CHANGELOG.md)).
 
-> Chưa có bản phát hành nào: Go module, npm GitHub Packages và Helm OCI **chưa publish** và đang tạm dừng. Chỉ dùng nội bộ,
-> qua checkout repo này (`--webkit-path` cho `create-webkit-app`). Quy trình tương lai: [docs/RELEASING.md](docs/RELEASING.md) (chưa kích hoạt).
+> Go module và image đã phát hành. Gói npm `@hieunyit/webkit-*` và Helm chart **chưa publish**, đang tạm dừng theo quyết định
+> của chủ dự án. Quy trình phát hành: [docs/RELEASING.md](docs/RELEASING.md) (phần npm và Helm chưa kích hoạt).
 
 ## Tính năng
 
@@ -22,6 +22,22 @@ Bản phát hành: **1.0.0** (tag `v1.0.0`; Go module và image `ghcr.io/hieunyi
 | Bulk actions | `POST /<collection>:batch<Action>`: hành động sửa đối tượng có version nhận `items: [{id, version}]`, hành động khác nhận `ids` (một số nhận `filter`); DataTable chọn nhiều dòng, thanh thao tác hàng loạt |
 | Admin UI | Shell React: người dùng, nhóm, vai trò, audit, jobs, import, cài đặt hệ thống, inbox thông báo; i18n vi/en; Storybook có kiểm tra axe |
 | Observability | `/metrics` Prometheus trên cổng ops riêng, OpenTelemetry tracing, log có che dữ liệu nhạy cảm, dashboard Grafana và PrometheusRule trong Helm chart |
+
+## Giới hạn sử dụng
+
+- **Plugin không phải sandbox.** Plugin `trusted` và `isolated` chạy trong cùng tiến trình với lõi; cách ly chỉ giới hạn tác hại
+  của plugin lỗi. `isolation: remote` chưa có trong bản này. Chỉ chạy plugin bạn tin cậy ([hướng dẫn cách ly](docs/guides/plugin-isolation.md)).
+- **Audit không chống sửa mặc định.** `audit.tamper_evidence` mặc định là `none`. Production nên đặt `hash_chain` và
+  `WEBKIT_KEYS_AUDIT_HMAC` ([tham chiếu cấu hình](docs/reference/config.md)).
+- **Ghi có audit chậm hơn khi bật `hash_chain`.** Các lần ghi được tuần tự hoá. Đo trên một máy dev được khoảng 200–245 ghi
+  mỗi giây. Con số 600–1.000 mỗi giây cho production là ước lượng, chưa đo ([PERF](docs/PERF.md)).
+- **Không có multi-tenant.** Mã nguồn không có `tenant_id`. Scope là phạm vi quyền theo dữ liệu nghiệp vụ, không phải ranh giới
+  giữa các tổ chức. Cần tách dữ liệu giữa khách hàng thì phải thiết kế thêm ở module.
+- **Helm chart không có HPA.** Số pod do `replicaCount` quyết định (mặc định 2). Nếu số pod tối đa lớn hơn `replicaCount + 1`
+  (cộng surge), đặt `config.db.expected_replicas` bằng số pod tối đa, vì ngân sách kết nối Postgres tính theo giá trị này
+  ([tham chiếu cấu hình](docs/reference/config.md)).
+- **PostgreSQL và Redis là bắt buộc.** `serve` từ chối khởi động khi thiếu `WEBKIT_REDIS_URL`. PostgreSQL là nguồn dữ liệu gốc
+  ([Redis](docs/guides/redis.md)).
 
 ## Kiến trúc
 
@@ -129,7 +145,7 @@ Cờ tuỳ chọn: `--go-module example.com/my-app`, `--base-url https://my-app.
 (danh sách đầy đủ: `--help`).
 
 Sinh repo theo spec mục 2: `cmd/`, `modules/orders`, `web/`, `deploy/`, `api/`, `webkit.yaml`, `README.md`.
-`go.mod` require `github.com/hieunyit/webkit v1.0.0`, nhưng tag `v1.0.0` và gói npm `@hieunyit/webkit-*` **chưa có** (npm đang tạm dừng): hiện phải dùng `--webkit-path` trỏ tới checkout này
+`go.mod` require `github.com/hieunyit/webkit v1.0.0` (tag đã có). Gói npm `@hieunyit/webkit-*` **chưa publish** (npm đang tạm dừng), nên hiện phải dùng `--webkit-path` trỏ tới checkout này
 (sinh `replace` cho Go và dependency `file:` cho npm; chạy `npm run build:libs` trong `web/` của checkout trước).
 Chạy lần đầu: làm theo mục "Chạy lần đầu" trong `README.md` của dự án sinh ra (`make env db migrate`, `make admin EMAIL=you@example.com`, `make dev-server`, `make dev-web`).
 
@@ -250,7 +266,7 @@ Makefile             build/test/lint/gen-api qua Docker
 - [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md), [docs/DECISIONS.md](docs/DECISIONS.md)
 - [docs/COMPLIANCE.md](docs/COMPLIANCE.md): độ phủ so với spec (`docs/spec.md`)
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): ma trận tương thích và chính sách version
-- [docs/RELEASING.md](docs/RELEASING.md): quy trình phát hành (chưa kích hoạt)
+- [docs/RELEASING.md](docs/RELEASING.md): quy trình phát hành (phần npm và Helm chưa kích hoạt)
 - [CHANGELOG.md](CHANGELOG.md)
 
 ## Giấy phép
