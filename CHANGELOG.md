@@ -11,6 +11,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Changed
 
+- Audit: an `audit.tamper_evidence` that is set but empty (`""` or null in `webkit.yaml`, or `WEBKIT_AUDIT_TAMPER_EVIDENCE=""`) now refuses the start; before, an empty string turned the hash chain on (or the start failed for the missing HMAC key). Use `none` or `hash_chain`, or remove the key and the variable. An absent key still means `none`.
 - Audit: a production install that never set `audit.tamper_evidence` (neither `webkit.yaml` nor `WEBKIT_AUDIT_TAMPER_EVIDENCE`) now logs a startup warning that the audit hash chain is off. The default stays `none`, and the warning never stops the start, also under `config.strict`. Set `hash_chain` (with `WEBKIT_KEYS_AUDIT_HMAC`) to turn the chain on, or `none` to keep it off and silence the warning.
 - Helm chart: `config.audit.tamper_evidence` now defaults to `""` (not chosen), which is left out of `webkit.yaml`; `none` and `hash_chain` behave as before. The install notes say when the chain is not enabled. A release upgraded with `--reuse-values`, or a values file that copied the old default, still sends `none` and shows no startup warning.
 - `webkit.yaml` of the repository and of `create-webkit-app` no longer sets `audit.tamper_evidence`, so that a configuration copied from them does not hide the warning. The effective value is the same.

@@ -206,7 +206,7 @@ func ComputeEventHash(prevHash []byte, seq int64, occurredAt time.Time, actorTyp
 	return h.Sum(nil)
 }
 
-// EventHashInput is every column an audit event's keyed hash covers (SECREV M5).
+// EventHashInput is what an audit event's keyed hash covers (SECREV M5): its columns except id and event_hash.
 type EventHashInput struct {
 	PrevHash         []byte
 	Seq              int64
@@ -229,7 +229,7 @@ type EventHashInput struct {
 	PIIDigest        []byte
 }
 
-// ComputeEventHashV2 is HMAC-SHA256(key, ...) over the previous hash and every stored column except event_hash itself.
+// ComputeEventHashV2 is HMAC-SHA256(key, ...) over the previous hash and every stored column except id and event_hash.
 // Fields are length-prefixed so no two different events share an encoding; nil and empty differ by a presence byte.
 // Without the key (WEBKIT_KEYS_AUDIT_HMAC) an attacker who can write the table cannot recompute the chain.
 func ComputeEventHashV2(key []byte, in EventHashInput) []byte {
@@ -1033,7 +1033,16 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 		cfgKey = d.Config.String("hmac_key", "")
 	}
 	if root := config.RootOf(d.Config); root.Loaded() {
-		m.svc.TamperEvidence = root.Audit.TamperEvidence != "none"
+		// A loaded config holds "none" for an absent key, so anything else here (an empty value too) is refused, never
+		// guessed: Validate reports it first, this covers a Build without Validate.
+		switch root.Audit.TamperEvidence {
+		case "hash_chain":
+			m.svc.TamperEvidence = true
+		case "none":
+			m.svc.TamperEvidence = false
+		default:
+			return fmt.Errorf("audit.tamper_evidence: must be one of none, hash_chain, got %q", root.Audit.TamperEvidence)
+		}
 		m.svc.ForwardEvents = root.Audit.Forward != ""
 		if cfgKey == "" {
 			cfgKey = root.Keys.AuditHMAC

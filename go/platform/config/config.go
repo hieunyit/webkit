@@ -412,7 +412,12 @@ func (c *Config) Validate() error {
 			}
 		}
 	}
-	if c.Audit.TamperEvidence != "" && !slices.Contains([]string{"none", "hash_chain"}, c.Audit.TamperEvidence) {
+	// Set but empty (webkit.yaml "" or null, or an empty env var) is not "not chosen": refuse it rather than guess
+	// whether the chain was meant to be on. The field of a Config built without Load stays "" and passes.
+	switch raw, set := c.lookup("audit.tamper_evidence"); {
+	case set && (raw == nil || raw == ""):
+		addErr("audit.tamper_evidence", "is set but empty: use none or hash_chain, or remove the key from webkit.yaml and env WEBKIT_AUDIT_TAMPER_EVIDENCE")
+	case c.Audit.TamperEvidence != "" && !slices.Contains([]string{"none", "hash_chain"}, c.Audit.TamperEvidence):
 		addErr("audit.tamper_evidence", "must be one of none, hash_chain")
 	}
 	if c.Audit.RetentionMonths < 0 {
@@ -542,7 +547,7 @@ func (c *Config) Validate() error {
 		addErr("observability.pprof", "requires a separate ops listener (server.ops_addr) when app.deploy_env=production")
 	}
 	// SEC-06: signing key of the audit hash chain / pii_digest comes only from env, never a default in code.
-	if c.Audit.TamperEvidence != "" && c.Audit.TamperEvidence != "none" && strings.TrimSpace(c.Keys.AuditHMAC) == "" {
+	if c.Audit.TamperEvidence == "hash_chain" && strings.TrimSpace(c.Keys.AuditHMAC) == "" {
 		addErr("audit.tamper_evidence", "requires env WEBKIT_KEYS_AUDIT_HMAC when not \"none\": set it to a random secret, e.g. $(openssl rand -base64 32)")
 	}
 	// SECREV L1: without WEBKIT_KEYS_PAGE_TOKEN the page-token signing key is a constant in the source, so tokens are
