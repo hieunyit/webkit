@@ -156,7 +156,8 @@ cluster (ClusterIP) behind the NetworkPolicy.
 
 {{/*
 webkit.yaml of the pods: .Values.config, except that observability.tracing.{enabled,endpoint} are written as the keys the
-app reads, observability.tracing (bool) and observability.otlp_endpoint.
+app reads, observability.tracing (bool) and observability.otlp_endpoint. An empty audit.tamper_evidence is left out, so
+that the app can tell "not chosen" (it warns in production) from an explicit none.
 */}}
 {{- define "webkit.appConfig" -}}
 {{- $c := deepCopy .Values.config -}}
@@ -167,6 +168,10 @@ app reads, observability.tracing (bool) and observability.otlp_endpoint.
 {{- with $t.endpoint -}}
 {{- $_ := set $o "otlp_endpoint" . -}}
 {{- end -}}
+{{- end -}}
+{{- $a := $c.audit | default dict -}}
+{{- if not $a.tamper_evidence -}}
+{{- $_ := unset $a "tamper_evidence" -}}
 {{- end -}}
 {{- toYaml $c -}}
 {{- end -}}

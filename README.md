@@ -24,6 +24,23 @@ modules (their own Postgres schema, routes, permissions and UI pages) without ch
 | Admin UI | React shell: users, groups, roles, audit, jobs, imports, system settings, notification inbox; vi/en i18n; Storybook with axe checks |
 | Observability | Prometheus `/metrics` on a separate ops port, OpenTelemetry tracing, logs with redaction of sensitive data, a Grafana dashboard and PrometheusRule in the Helm chart |
 
+## Limits
+
+- **A plugin is not a sandbox.** `trusted` and `isolated` plugins run in the same process as the core; isolation only limits the
+  damage of a faulty plugin. `isolation: remote` does not exist in this release. Run only plugins you trust ([isolation guide](docs/en/guides/plugin-isolation.md)).
+- **Audit is not tamper-evident by default.** `audit.tamper_evidence` defaults to `none`. Production should set `hash_chain` and
+  `WEBKIT_KEYS_AUDIT_HMAC` ([audit hash chain](docs/en/guides/audit-hash-chain.md)).
+- **Audited writes are slower with `hash_chain` on.** The writes are serialized. One developer machine reached about 200–245 writes
+  per second. The 600–1,000 per second for production is an estimate, not a measurement ([PERF](docs/PERF.md), Vietnamese).
+- **No multi-tenancy.** The code has no `tenant_id`. A scope limits permissions within business data; it is not a boundary
+  between organizations. To separate the data of different customers, your modules need their own design.
+- **The Helm chart has no HPA.** `replicaCount` sets the number of pods (default 2). If the maximum number of pods is above `replicaCount + 1`
+  (including surge), set `config.db.expected_replicas` to that maximum, because the Postgres connection budget is computed from it.
+  With plugins and more than 10 pods, also raise `plugins.max_pods` and run `migrate` again
+  ([configuration reference](docs/en/reference/config.md)).
+- **PostgreSQL and Redis are required.** `serve` refuses to start without `WEBKIT_REDIS_URL`. PostgreSQL is the source of truth
+  ([Redis](docs/en/guides/redis.md)).
+
 ## Architecture
 
 ```

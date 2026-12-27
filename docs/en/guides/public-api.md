@@ -54,8 +54,8 @@ A module can still recognize those errors with `apierr.As/HasCode`, because the 
 
 Tier policy: [docs/adr/ADR-api-stability-tiers.md](../../adr/ADR-api-stability-tiers.md). The symbols below have an
 `// Experimental:` line in their doc comment and are **not** covered by the SemVer commitments below: they may change or disappear in a MINOR, and the change must
-be listed in the "Experimental" section of the CHANGELOG. Until the tag `v1.0.0` exists (ADR-release-state), narrowing the commitment this way is
-allowed; after the tag, adding a new marker to a stable symbol is a breaking change. The test `go/internal/apisurface/experimental_test.go`
+be listed in the "Experimental" section of the CHANGELOG. The tag `v1.0.0` exists, so from now on adding a new
+marker to a stable symbol is a breaking change. The test `go/internal/apisurface/experimental_test.go`
 keeps this list equal to the markers in the code.
 
 - `module.Human`: re-authenticates a cookie user inside the plugin's transaction (`human_tx`)

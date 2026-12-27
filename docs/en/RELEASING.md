@@ -68,7 +68,7 @@ Releasing: go.mod is at the repository root, so the tag has no directory prefix.
 
 ```sh
 git tag -a v1.0.0 -m "webkit 1.0.0"
-git push origin v1.0.0          # NOT ACTIVATED
+git push origin v1.0.0          # done: tag v1.0.0 is on origin (commit 487f7e9); push the tags of later releases as in section 4
 ```
 
 Before tagging: `make lint`, `make test` (with a DB), `make check-gen-api`, and update `CHANGELOG.md`, `deploy/helm/webkit/Chart.yaml`

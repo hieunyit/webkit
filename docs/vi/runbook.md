@@ -71,6 +71,8 @@ Kết quả chỉ áp dụng cho cặp bản này và các luồng trên. Chưa 
 
 Đường lùi tạm thời trong giai đoạn chuyển: `config.strict: false` (env `WEBKIT_CONFIG_STRICT=false`) chỉ ghi log `WARN` bắt đầu bằng `config <key>:` và app vẫn khởi động (trừ khoá page token ngắn ở production, mục 2.2). Dùng nó để triển khai trong lúc sửa cấu hình, rồi bỏ đi; sau mỗi lần triển khai với `false`, rà các dòng này.
 
+Dòng `config audit.tamper_evidence: ...` là lời nhắc: production đang chạy không có chuỗi hash audit vì chưa ai chọn. `config.strict` không biến nó thành lỗi. Cách chọn: [chuỗi hash audit](guides/audit-hash-chain.md).
+
 ### 2.1 Nâng cấp lên bản có Secret migrate riêng
 1. Trước `helm upgrade`, tạo Secret `webkit-migrate-secrets` (đổi tên bằng `secrets.migrateSecret`) chỉ có khoá `WEBKIT_DB_MIGRATE_URL` (URL role DDL): `kubectl -n <ns> create secret generic webkit-migrate-secrets --from-literal=WEBKIT_DB_MIGRATE_URL='postgres://...'`. Thiếu Secret này thì Job migrate không chạy được.
 2. Chạy `helm upgrade`. Chỉ Job migrate và CronJob partitions mount Secret này; pod app không dùng `envFrom` và không thấy URL migrate.

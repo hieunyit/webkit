@@ -8,7 +8,7 @@ Cấu hình nguồn: [`.github/branch-protection.json`](../../../.github/branch-
 - Bắt buộc đi qua PR, 0 approval (`required_approving_review_count: 0`, không bật code-owner review vì CODEOWNERS chỉ có một người). `required_conversation_resolution: true`, không force-push, không xoá nhánh.
 - `enforce_admins: false` giai đoạn đầu để chủ repo có đường thoát. Mỗi lần bypass ghi vào `docs/DECISIONS.md`. Đặt `true` là quyết định riêng của chủ repo, sau khi `ci-gate` đã chạy ổn.
 - `strict: false` (không bắt rebase lên master mới nhất trước khi merge). Không bật linear history vì repo dùng merge commit.
-- `changesets` và `perf-smoke` không nằm trong `ci-gate`. Trivy (`build-image`) và ZAP (`dast`) đỏ thì chặn merge. Khi registry báo `Data limit exceeded` hoặc 429, chạy lại job bị hỏng (`gh run rerun <run> --failed`).
+- `changesets` và `perf-smoke` không nằm trong `ci-gate`. Trivy (`build-image`) và ZAP (`dast`) đỏ thì chặn merge. Khi registry báo `Data limit exceeded` hoặc 429, chạy lại job bị hỏng (`gh run rerun <run> --failed`). Image golang/postgres/redis của các bước `docker run` trong `ci.yml` được cache (`.github/actions/docker-images`); image của `services:`, của `docker build` và của workflow perf hằng đêm thì không, nên vẫn có thể gặp lỗi này.
 - `ci-gate` đỏ khi một job cần thiết failure, cancelled hoặc skipped. Ngoại lệ duy nhất: `api-breaking` và `core-api-compat` (chỉ chạy trên `pull_request`) được skipped ở sự kiện khác.
 - Chỉ áp dụng JSON này **sau khi** job `ci-gate` đã có trên master. PR đang mở cần một run CI mới (push hoặc đóng/mở lại) thì check `ci-gate` mới xuất hiện.
 

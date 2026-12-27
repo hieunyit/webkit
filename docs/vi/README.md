@@ -46,6 +46,7 @@ Tổng quan, tính năng và cách cài: [README](../../README.vi.md). Đóng g�
 - [Tinh chỉnh Postgres cho webkit (dành cho người vận hành)](guides/postgres-tuning.md): thiết lập cho máy chủ database
 - [Chạy webkit phía sau PgBouncer](guides/pgbouncer.md): pool kết nối và LISTEN
 - [Ranh giới khi mở rộng hàng đợi job](guides/job-queue-scaling.md): khi nào hàng đợi job cần mở rộng
+- [Chuỗi hash audit (`audit.tamper_evidence`)](guides/audit-hash-chain.md): bật bảo vệ chống sửa bản ghi audit
 - [Đẩy audit ra kho log ngoài (`audit.forward`)](guides/audit-forward.md): gửi sự kiện audit ra ngoài
 - [Luật mẫu cho SIEM (spec 9.4)](guides/siem.md): luật cảnh báo trên sự kiện audit
 - [Endpoint MCP của webkit](guides/mcp.md): endpoint cho AI client

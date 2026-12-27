@@ -100,6 +100,7 @@ round trips and its COMMIT (fsync). Writes are serialized there: measured ~200-2
 box versus 600-710/s with `none` (docs/PERF.md). The ceiling is ~1 / (2 x RTT + commit latency): keep the app close to
 the database, put WAL on low-latency storage, and leave `synchronous_commit` on (turning it off would let a crash lose
 audit rows). Batches, imports and batch invites append all their events under one lock acquisition.
+How to turn the chain on: [audit-hash-chain.md](audit-hash-chain.md).
 
 ## Seeing slow queries
 

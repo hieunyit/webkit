@@ -30,7 +30,8 @@ policies:                  # initial values of the System-page settings (a DB ov
   unused_token_days: 90    # IAM-11: tokens idle this long are listed on the System page + daily report; 0 disables
 audit:
   retention_months: 12     # AUD-05
-  tamper_evidence: none    # none | hash_chain (hash_chain needs env WEBKIT_KEYS_AUDIT_HMAC)
+  # tamper_evidence: none  # none (default) | hash_chain (needs env WEBKIT_KEYS_AUDIT_HMAC). Leave unset until you have
+  #                          decided: in production an unset key logs a startup warning, none records the choice.
 privacy:
   notice: true             # PRIV-01 -> privacy-notice routes and gate
 limits:

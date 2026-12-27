@@ -46,6 +46,7 @@ Overview, features and installation: [README](../../README.md). Contributing: [C
 - [Postgres tuning for webkit (operator guide)](guides/postgres-tuning.md): settings for the database server
 - [Running webkit behind PgBouncer](guides/pgbouncer.md): pooling and LISTEN
 - [Job queue scaling boundary](guides/job-queue-scaling.md): when the job queue needs more
+- [Audit hash chain (`audit.tamper_evidence`)](guides/audit-hash-chain.md): turning on protection against edited audit records
 - [Forwarding audit to an external log store (`audit.forward`)](guides/audit-forward.md): sending audit events out
 - [Sample SIEM rules (spec 9.4)](guides/siem.md): alert rules on audit events
 - [Webkit MCP endpoint](guides/mcp.md): the endpoint for AI clients

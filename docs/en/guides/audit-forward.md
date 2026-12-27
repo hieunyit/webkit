@@ -2,6 +2,8 @@
 
 Every audit record produces, in the same transaction, one outbox event `core.audit.recorded`. The `audit.forward` subscription (of the audit component) reads the record back and pushes it to the configured target.
 
+Protection against edits of the audit records inside the database is a separate setting: [the audit hash chain](audit-hash-chain.md).
+
 ## Configuration (`webkit.yaml` or Helm `config.audit`)
 | Key | Default | Meaning |
 |---|---|---|

@@ -672,7 +672,8 @@ policies:
   unused_token_days: 90
 audit:
   retention_months: 12
-  tamper_evidence: none
+  # tamper_evidence: hash_chain  # audit hash chain, needs env WEBKIT_KEYS_AUDIT_HMAC; "none" keeps it off on purpose.
+  #                                Unset means off, and production warns about it at startup.
 limits:
   import_max_mb: 10
   import_max_rows: 5000

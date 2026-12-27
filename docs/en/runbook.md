@@ -71,6 +71,8 @@ The result applies only to this pair of versions and these flows. Traffic during
 
 A temporary way back during a transition: `config.strict: false` (env `WEBKIT_CONFIG_STRICT=false`) only logs `WARN` lines that start with `config <key>:`, and the app starts (except with a short page token key in production, section 2.2). Use it to deploy while you fix the configuration, then remove it; after each deploy with `false`, go through these lines.
 
+The line `config audit.tamper_evidence: ...` is a reminder: production runs without the audit hash chain because nobody has chosen yet. `config.strict` never turns it into an error. How to choose: [the audit hash chain](guides/audit-hash-chain.md).
+
 ### 2.1 Upgrading to a version with a separate migrate Secret
 1. Before `helm upgrade`, create the Secret `webkit-migrate-secrets` (rename with `secrets.migrateSecret`) with only the key `WEBKIT_DB_MIGRATE_URL` (the DDL role's URL): `kubectl -n <ns> create secret generic webkit-migrate-secrets --from-literal=WEBKIT_DB_MIGRATE_URL='postgres://...'`. Without this Secret the migrate Job cannot run.
 2. Run `helm upgrade`. Only the migrate Job and the partitions CronJob mount this Secret; app pods do not use `envFrom` and do not see the migrate URL.

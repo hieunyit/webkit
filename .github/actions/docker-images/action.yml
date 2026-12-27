@@ -1,0 +1,42 @@
+name: CI image cache
+description: >-
+  Make the images of tools/ci/docker-images.txt available to `docker run`: restore them from the Actions cache, or pull
+  them with bounded retries and save them. Run after actions/checkout. `services:` containers are pulled before any
+  step and are not covered. A group with digest-pinned images may restart the Docker daemon, so do not use such a group
+  in a job with `services:`.
+inputs:
+  groups:
+    description: Space-separated groups from tools/ci/docker-images.txt
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Image cache key
+      id: key
+      shell: bash
+      env:
+        GROUPS_INPUT: ${{ inputs.groups }}
+      run: tools/ci/docker-images.sh key $GROUPS_INPUT
+    - name: Restore images
+      id: restore
+      continue-on-error: true # a cache failure only means pulling from the registry
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.key.outputs.tarball }}
+        key: ${{ steps.key.outputs.cache_key }}
+        restore-keys: ${{ steps.key.outputs.restore_key }}
+    - name: Load cached images or pull with retries
+      id: prepare
+      shell: bash
+      env:
+        GROUPS_INPUT: ${{ inputs.groups }}
+        CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
+        EVENT_NAME: ${{ github.event_name }}
+      run: tools/ci/docker-images.sh prepare $GROUPS_INPUT
+    - name: Save images
+      if: steps.prepare.outputs.save == '1'
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.key.outputs.tarball }}
+        key: ${{ steps.key.outputs.cache_key }}

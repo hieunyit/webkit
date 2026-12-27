@@ -63,7 +63,7 @@ Chọn `db.max_conns` theo tải, không theo giới hạn: số kết nối c�
 
 ### Thông lượng của chuỗi hash audit
 
-Với `audit.tamper_evidence: hash_chain`, mỗi thao tác ghi có audit giữ khoá trên dòng đầu chuỗi duy nhất trong hai lượt đi về cuối cùng và lúc COMMIT (fsync). Các thao tác ghi vì vậy bị nối tiếp ở đó: đo được khoảng 200-245 lượt ghi có audit mỗi giây trên một máy dev dùng chung, so với 600-710 lượt mỗi giây với `none` (docs/PERF.md). Trần là khoảng 1 / (2 x RTT + độ trễ commit): đặt ứng dụng gần database, để WAL trên ổ có độ trễ thấp, và giữ `synchronous_commit` bật (tắt đi thì crash có thể làm mất dòng audit). Thao tác theo lô, import và mời hàng loạt ghi toàn bộ sự kiện của mình trong một lần giữ khoá.
+Với `audit.tamper_evidence: hash_chain`, mỗi thao tác ghi có audit giữ khoá trên dòng đầu chuỗi duy nhất trong hai lượt đi về cuối cùng và lúc COMMIT (fsync). Các thao tác ghi vì vậy bị nối tiếp ở đó: đo được khoảng 200-245 lượt ghi có audit mỗi giây trên một máy dev dùng chung, so với 600-710 lượt mỗi giây với `none` (docs/PERF.md). Trần là khoảng 1 / (2 x RTT + độ trễ commit): đặt ứng dụng gần database, để WAL trên ổ có độ trễ thấp, và giữ `synchronous_commit` bật (tắt đi thì crash có thể làm mất dòng audit). Thao tác theo lô, import và mời hàng loạt ghi toàn bộ sự kiện của mình trong một lần giữ khoá. Cách bật chuỗi: [chuỗi hash audit](audit-hash-chain.md).
 
 ## Tìm truy vấn chậm
 

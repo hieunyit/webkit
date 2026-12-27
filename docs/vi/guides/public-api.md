@@ -54,9 +54,8 @@ Module vẫn nhận các lỗi đó qua `apierr.As/HasCode` vì kiểu là một
 
 Chính sách tầng: [docs/adr/ADR-api-stability-tiers.md](../../adr/ADR-api-stability-tiers.md). Symbol dưới đây có dòng
 `// Experimental:` trong doc comment, **không** nằm trong cam kết SemVer bên dưới: có thể đổi hoặc xoá ở bản MINOR và phải
-ghi vào mục "Experimental" của CHANGELOG. Cho đến khi có tag `v1.0.0` (ADR-release-state) việc thu hẹp cam kết này là
-hợp lệ; sau tag, thêm marker mới vào symbol đã stable là thay đổi phá vỡ. Test `go/internal/apisurface/experimental_test.go`
-(`go/internal/apisurface/experimental_test.go`) giữ danh sách này khớp với marker trong mã.
+ghi vào mục "Experimental" của CHANGELOG. Tag `v1.0.0` đã có, nên từ nay thêm marker mới vào symbol đã stable là thay đổi phá vỡ. Test
+`go/internal/apisurface/experimental_test.go` giữ danh sách này khớp với marker trong mã.
 
 - `module.Human`: xác thực lại người dùng cookie trong giao dịch của plugin (`human_tx`)
 - `module.HumanFunc`
