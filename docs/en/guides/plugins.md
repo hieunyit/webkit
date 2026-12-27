@@ -4,10 +4,10 @@ Plugins are drop-in modules under `plugins/<id>/` with a `plugin.yaml` manifest.
 contract: docs/plans/plugin-contract.md.
 
 Related guides: [plugin-isolation.md](plugin-isolation.md) (database role, core_api, egress, secrets),
-[module-authoring.md](../../vi/guides/module-authoring.md) (the module API a plugin uses), [plugin-profiles.md](../../vi/guides/plugin-profiles.md)
+[module-authoring.md](module-authoring.md) (the module API a plugin uses), [plugin-profiles.md](plugin-profiles.md)
 (capability profiles `standard@1` / `internal@1`, `capabilities.use`, permission vs metadata changes), runbook §2.1b
 (operations).
-Plugin or plain module? See [module-vs-plugin.md](../../vi/guides/module-vs-plugin.md).
+Plugin or plain module? See [module-vs-plugin.md](module-vs-plugin.md).
 For deployment-managed AI tool access, see [mcp.md](mcp.md).
 The reference plugin is `plugins/inventory` (CRUD, scopes, CSV import/export, search, bulk actions, DSAR, ownership
 transfer); `examples/hello` stays the smallest plain module.
@@ -67,7 +67,7 @@ Directories starting with `_` are fixtures (`plugins/_evil`, `plugins/_e2edep`):
    make obligation handlers (anonymize, ownership transfer, retention) idempotent, and expect to be disabled or tripped
    at any time: events wait as `pending`, jobs stay `queued`, data is untouched.
 
-## Plugin là code tin cậy, không sandbox
+## A plugin is trusted code, not a sandbox
 
 A plugin is compiled into the server binary and runs **in the same process** as the core. The isolation layers are
 defence in depth that limit the damage of a bug; they are not a sandbox, and installing a plugin means trusting its
@@ -203,8 +203,8 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs new billing --name "Billing"
   plugin's namespace, the core owns the bucket client and credentials (no `egress` entry). Uploads: `go/platform/upload`
   on the server, `api.upload` + `UploadField` on the web (raw `fetch`/`XMLHttpRequest` stay banned); crash-safe
   multi-step writes: `go/platform/twophase`; leftovers: `Extensions.OrphanCollectors` (names `<id>.*`). Heavy work
-  (ffmpeg, PDF, antivirus) runs in a sidecar: [plugin-sidecars.md](../../vi/guides/plugin-sidecars.md). Reference:
-  `plugins/inventory/backend/attachments.go`, module-authoring.md › "Lưu trữ file".
+  (ffmpeg, PDF, antivirus) runs in a sidecar: [plugin-sidecars.md](plugin-sidecars.md). Reference:
+  `plugins/inventory/backend/attachments.go`, module-authoring.md › "Route options: WithTimeout, Streaming, WithMiddleware, NoReplayStore".
 - DB limits: `limits.db_pool` sizes the plugin's own pool (default by [tier](#isolation-levels-tiers-and-approval): 4 for `standard`, 2 for
   `light`; core ceiling `plugins.max_db_pool` 8; the
   pool keeps no idle connection and closes idle ones after 2 minutes). `limits.statement_timeout`,
@@ -318,13 +318,13 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs <command>   # or: make plugin-syn
 | `sync [--no-gen-api]` | Validates, checks and regenerates everything derived from the manifests. Run it after every manifest or spec change and commit the result. |
 | `add <git-url>@<tag\|commit> [--path <subdir>] [--force]` | Fetches a **pinned** plugin into `plugins/<id>/`, records it in `plugins.lock`, runs `sync`. Sources: `https://`, `ssh://`, `git@host:path` only (`file://`, `ext::`, `git://`, `http://`, local paths refused); `--path` must stay inside the checkout after resolving symlinks. `plugins.lock` is CODEOWNERS-owned. |
 | `check [--skip s,…] [--only s,…] [--go docker\|local] [--base <ref>] [--sbom <file>]` | The CI gate. Exits non-zero when any step fails. |
-| `new <id> --profile standard\|internal[@<n>]` | Ghi `profile: <id>@<phiên bản>` (luôn ghim phiên bản) và `capabilities.use`. Chỉ cho plugin `isolated`. Với `--crud`: `use: [iam.directory]` và bản mẫu lưu người tạo, hiển thị tên qua Directory SDK. Xem [Phát triển plugin với CLI](#phát-triển-plugin-với-cli). |
-| `capabilities list \| describe <tên>` | Tra cứu profile, bundle, view `core_read`, hàm `core_api`: rủi ro, dữ liệu cá nhân, mở rộng thành gì, SQL/SDK nào dùng. |
-| `add capability <tên>… [--plugin <id>] [--profile <ref>]` | Khai báo quyền trong `plugin.yaml` (giữ comment), chạy `sync`, in diff quyền và có cần duyệt lại không. |
-| `explain [<id>] [--base <ref>]` | Tập quyền hiệu lực, hash duyệt, so với snapshot đã review trong git. |
-| `doctor [<id>] [--base <ref>]` | Môi trường, manifest, file sinh, lock, SQL, quyền mà code dùng nhưng chưa khai báo. Lỗi có mã. |
-| `preflight [<id>] [--fast] [--go docker\|local]` | Kiểm tra local cho một plugin. Dùng `--fast` để nhận phản hồi nhanh trong lúc sửa. |
-| `dev [<id>] [--once]` | `sync` + `doctor`, rồi chạy lại mỗi khi nguồn plugin đổi. |
+| `new <id> --profile standard\|internal[@<n>]` | Writes `profile: <id>@<version>` (the version is always pinned) and `capabilities.use`. Isolated plugins only. With `--crud`: `use: [iam.directory]`, and the template stores the creator and shows their name through the Directory SDK. See [Developing plugins with the CLI](#developing-plugins-with-the-cli). |
+| `capabilities list \| describe <name>` | Looks up profiles, bundles, `core_read` views and `core_api` functions: risk, personal data, what they expand to, which SQL and SDK calls use them. |
+| `add capability <name>… [--plugin <id>] [--profile <ref>]` | Declares the capability in `plugin.yaml` (comments are kept), runs `sync`, prints the capability diff and whether a new approval is needed. |
+| `explain [<id>] [--base <ref>]` | The effective capabilities, the approval hash, and the comparison with the snapshot reviewed in git. |
+| `doctor [<id>] [--base <ref>]` | Environment, manifest, generated files, lock, SQL, and capabilities the code uses without declaring them. Errors carry a code. |
+| `preflight [<id>] [--fast] [--go docker\|local]` | Local checks for one plugin. Use `--fast` for quick feedback while editing. |
+| `dev [<id>] [--once]` | `sync` + `doctor`, then again every time the plugin sources change. |
 
 `--skip` / `--only` are for local work only. A run that leaves a step out prints `PARTIAL CHECK: skipped …` and is not a full check. When `CI` or `GITHUB_ACTIONS` is set the CLI refuses (exit 1, nothing runs) to leave out any of `generated`, `sql`, `analyzer`, `go`, `eslint`, `audit`, `licenses`; only `capabilities` and `sbom` may be skipped there.
 
@@ -333,79 +333,86 @@ demo build already exists) the bundle budget. The budget step is reported as ski
 needs a production build; use `npm run build` before preflight when you need a fresh measurement. This target does not
 replace `make plugin-check` or CI.
 
-### Phát triển plugin với CLI
+### Developing plugins with the CLI
 
-Quy trình chuẩn cho một plugin nghiệp vụ mới :
+The standard workflow for a new business plugin:
 
 ```sh
 # from the repo root; on a fresh checkout first: (cd web && npm ci)
 webkit-plugin() { node "$REPO/tools/webkit-plugin/bin/webkit-plugin.mjs" "$@"; }   # not on PATH
 REPO="$PWD"
 webkit-plugin new assets --crud --profile internal   # plugins/assets, profile internal@2, use: [iam.directory]
-go mod tidy                                          # thêm dependency Go của plugin vào go.mod
-(cd web && npm install)                              # thêm workspace của plugin vào web/package-lock.json
+go mod tidy                                          # adds the plugin's Go dependencies to go.mod
+(cd web && npm install)                              # adds the plugin workspace to web/package-lock.json
 cd plugins/assets
-webkit-plugin add capability iam.groups              # thêm bundle, sync, in diff quyền
-webkit-plugin doctor assets                          # kiểm tra cấu hình, có mã lỗi và gợi ý
-webkit-plugin preflight assets                       # cổng local trước khi commit
+webkit-plugin add capability iam.groups              # adds the bundle, syncs, prints the capability diff
+webkit-plugin doctor assets                          # checks the setup, with error codes and hints
+webkit-plugin preflight assets                       # local gate before committing
 ```
 
-`<id>` của plugin có thể bỏ khi chạy lệnh bên trong `plugins/<id>/`; `add capability` nhận `--plugin <id>`.
+The plugin `<id>` can be left out when a command runs inside `plugins/<id>/`; `add capability` takes `--plugin <id>`.
 
-**`new --profile`.** `--profile internal` được ghi thành `profile: internal@<n>` với `<n>` là bản mới nhất lúc tạo
-(hiện là `internal@2`; cần bản 1 thì ghi rõ `--profile internal@1`; profile đã phát hành không bao giờ đổi). Profile chỉ dành cho `isolation: isolated`: `--profile` cùng `--isolation trusted` bị từ chối
-(`WEBKIT-CAP-005`) trước khi ghi file nào. Với `--crud`, plugin khai `use: [iam.directory]` và bản mẫu:
+**`new --profile`.** `--profile internal` is written as `profile: internal@<n>`, where `<n>` is the latest version at
+creation time (currently `internal@2`; write `--profile internal@1` for version 1; a released profile never changes).
+Profiles are for `isolation: isolated` only: `--profile` together with `--isolation trusted` is refused
+(`WEBKIT-CAP-005`) before any file is written. With `--crud`, the plugin declares `use: [iam.directory]` and the
+template has:
 
-- cột `owner_id` (người tạo, lấy từ actor của request) trong migration CRUD; API trả `owner_id`, `owner_name`;
-- `backend/directory.go`: `withOwnerNames` đọc tên người tạo của cả trang bằng **một** lệnh `module.UserNames`
-  (batch, không N+1), kiểm `Deps.Directory.Available()` (Directory là zero trong
-  `testkit.NewWithDB` và với module lõi; plugin trusted và isolated đều có: khi đó `owner_name` là `null`);
-- `backend/directory_test.go`: test không cần DB với `moduletest.NewDirectory()` (tên, batch một lần gọi, quyền bị từ chối);
-- trang danh sách có cột "Người tạo".
+- an `owner_id` column (the creator, taken from the request's actor) in the CRUD migration; the API returns `owner_id` and `owner_name`;
+- `backend/directory.go`: `withOwnerNames` reads the creator names of a whole page with **one** `module.UserNames` call
+  (a batch, no N+1) and checks `Deps.Directory.Available()` (Directory is zero in `testkit.NewWithDB` and for core
+  modules, while trusted and isolated plugins both have it: when it is zero, `owner_name` is `null`);
+- `backend/directory_test.go`: tests that need no database, on `moduletest.NewDirectory()` (names, a single batch call, permission denied);
+- a creator column on the list page.
 
-Không có `--profile` thì bản mẫu CRUD giữ nguyên như trước (không đọc dữ liệu core).
+Without `--profile` the CRUD template stays as it was (it reads no core data).
 
-**`capabilities list | describe`.** Đọc `tools/webkit-plugin/capability-catalog.json` (sinh từ
-`contracts/core-api/*.yaml` bằng `make core-api-gen`, có thêm summary, cột, hàm của từng view) và bảng SDK
-`lib/sdk-map.mjs`. `describe` nhận bundle (`iam.directory`), view (`users_contact`, `core_read:users_contact`), hàm
-(`users_search`), capability (`notify`) hoặc profile (`internal`, `standard@1`); tên không có thì gợi ý tên gần đúng.
+**`capabilities list | describe`.** Reads `tools/webkit-plugin/capability-catalog.json` (generated from
+`contracts/core-api/*.yaml` by `make core-api-gen`, with the summary, columns and functions of each view) and the SDK
+table `lib/sdk-map.mjs`. `describe` takes a bundle (`iam.directory`), a view (`users_contact`,
+`core_read:users_contact`), a function (`users_search`), a capability (`notify`) or a profile (`internal`,
+`standard@1`); an unknown name gets a suggestion of the closest ones.
 
-**`add capability`.** Nhận một hoặc nhiều tên: bundle (vào `capabilities.use`, cần `profile`; plugin chưa có profile
-thì thêm `--profile <ref>` hoặc khai view trực tiếp như gợi ý), view `core_read`, hàm đọc (quy về view của nó),
-`notify`, hoặc `<trường>:<giá trị>` (`jobs:assets.reindex`, `audit_actions:…`, `events_publish:…`, `permissions:…`,
-…). Lệnh sửa đúng chỗ trong file (giữ comment, thứ tự, kiểu viết), đọc lại và so với kết quả mong đợi: sửa không an
-toàn được thì từ chối (`WEBKIT-MANIFEST-002`) và không ghi gì. Manifest sau khi sửa không hợp lệ (ví dụ job không có
-tiền tố `<id>.`) thì khôi phục file cũ. Sau đó chạy `sync` và in diff quyền hiệu lực (kèm rủi ro, `!` cho L3/nhạy
-cảm) và so với `HEAD`: "re-approval needed" hay "no re-approval". **Lệnh không bao giờ phê duyệt**: tập quyền mới vẫn
-qua review CODEOWNERS của `plugins.capabilities.json` và admin duyệt lại sau deploy.
+**`add capability`.** Takes one or more names: a bundle (goes to `capabilities.use` and needs `profile`; for a plugin
+without a profile add `--profile <ref>`, or declare the views directly as the hint says), a `core_read` view, a read
+function (resolved to its view), `notify`, or `<field>:<value>` (`jobs:assets.reindex`, `audit_actions:…`,
+`events_publish:…`, `permissions:…`, …). The command edits the file in place (comments, order and style are kept), reads
+it back and compares it with the expected result: an edit that cannot be made safely is refused
+(`WEBKIT-MANIFEST-002`) and nothing is written. If the edited manifest is invalid (for example a job without the `<id>.`
+prefix), the old file is restored. It then runs `sync`, prints the diff of effective capabilities (with their risk, `!`
+for L3/sensitive ones) and compares with `HEAD`: "re-approval needed" or "no re-approval". **The command never
+approves anything**: the new capabilities still go through CODEOWNERS review of `plugins.capabilities.json`, and an
+admin approves them again after the deploy.
 
-**`explain`.** In plugin, isolation, profile và các bundle; từng view Directory/Reporting ✓/✗ (qua bundle nào, rủi ro,
-dữ liệu cá nhân, lệnh để thêm); hàm core; mạng (`egress`); hash duyệt; `plugins.capabilities.json` có cập nhật không;
-và so với snapshot ở `--base` (mặc định `HEAD`): đã duyệt, chỉ đổi metadata, hay cần duyệt lại (kèm diff).
+**`explain`.** Prints the plugin, isolation, profile and bundles; every Directory/Reporting view ✓/✗ (through which
+bundle, risk, personal data, the command that adds it); core functions; network (`egress`); the approval hash; whether
+`plugins.capabilities.json` is up to date; and the comparison with the snapshot at `--base` (default `HEAD`): approved,
+metadata-only change, or new approval needed (with the diff).
 
-**`doctor`.** Chỉ đọc, không ghi file. Các nhóm: môi trường (Node ≥ 20, `web/node_modules`, docker hoặc go, git);
-manifest (schema, profile/bundle, `requires`); file sinh và `plugins.lock` (gợi ý `webkit-plugin sync`, không bao giờ
-sửa tay); workspace trong `web/package-lock.json`; trạng thái duyệt; quét SQL như `check`; code dùng quyền chưa khai
-báo: lệnh SDK (`Directory.Users.Search` cần `users_directory`…, `WEBKIT-PERM-002`), `core_api.<object>` trong `.go`/
-`.sql` (`WEBKIT-PERM-001`) hoặc dùng Directory SDK mà không kiểm
-`Available()` (`WEBKIT-SDK-002`, cảnh báo). Gợi ý hiệu năng (N+1, quét tên…) là việc của analyzer trong `check`,
-doctor không lặp lại. Thoát 1 khi có lỗi.
+**`doctor`.** Read-only, writes no file. Its groups are: environment (Node ≥ 20, `web/node_modules`, docker or go, git);
+manifest (schema, profile/bundles, `requires`); generated files and `plugins.lock` (the hint is `webkit-plugin sync`,
+never a hand edit); the workspace in `web/package-lock.json`; approval state; the same SQL scan as `check`; and code that
+uses undeclared capabilities: SDK calls (`Directory.Users.Search` needs `users_directory`…, `WEBKIT-PERM-002`),
+`core_api.<object>` in `.go`/`.sql` files (`WEBKIT-PERM-001`), or the Directory SDK used without checking `Available()`
+(`WEBKIT-SDK-002`, a warning). Performance hints (N+1, name scans…) belong to the analyzer in `check` and are not
+repeated here. Exits 1 on any error.
 
-**`preflight`.** Các bước: `doctor`, kiểu API của frontend, analyzer, `go vet` + `go test` của plugin + `go build
-./cmd/server`, `go` (vet, gosec, govulncheck), ESLint, `npm audit`, giấy phép, diff quyền. Go chạy trong `docker
-golang:1.26` (hoặc `--go local`); đặt `WEBKIT_TEST_DB` để test DB của plugin chạy trên Postgres. Bước thiếu công cụ
-được báo `skip` kèm lý do, không bao giờ báo `ok`; `doctor` lỗi thì các bước sau không chạy. Preflight không thay
-`check`/CI. (`make plugin-preflight` là bước kiểm tra nhanh API/i18n/budget của cả repo, khác lệnh này.)
+**`preflight`.** The steps are `doctor`, the frontend API types, the analyzer, `go vet` + `go test` of the plugin +
+`go build ./cmd/server`, `go` (vet, gosec, govulncheck), ESLint, `npm audit`, licenses and the capability diff. Go runs
+in `docker golang:1.26` (or `--go local`); set `WEBKIT_TEST_DB` to run the plugin's database tests on Postgres. A step
+whose tool is missing is reported as `skip` with the reason, never as `ok`; when `doctor` fails the later steps do not
+run. Preflight does not replace `check` or CI. (`make plugin-preflight` is the quick API/i18n/budget check of the whole
+repo, a different command.)
 
-Chạy `webkit-plugin preflight <id> --fast` trong lúc sửa plugin. Chế độ này chạy `doctor`, kiểm tra kiểu API
-do OpenAPI sinh, ESLint và diff quyền. Analyzer, build/test, công cụ Go, npm audit và kiểm tra giấy phép được
-báo `skip`. Bỏ `--fast` để chạy bộ kiểm tra local đầy đủ trước khi commit.
+Run `webkit-plugin preflight <id> --fast` while editing a plugin. It runs `doctor`, the check of the API types generated
+from OpenAPI, ESLint and the capability diff. The analyzer, build/test, Go tools, npm audit and license check are
+reported as `skip`. Leave `--fast` out to run the full local checks before committing.
 
-**`dev`.** Chạy `sync` + `doctor`, in lệnh chạy backend/frontend, rồi theo dõi `plugins/<id>/` (manifest, spec, Go,
-SQL, frontend) và chạy lại cả hai sau mỗi lần lưu, bỏ qua các file sinh (`manifest.go`, `frontend/api/`).
-`--once`: một lượt rồi thoát. `dev` không tự phê duyệt quyền và không bỏ qua kiểm tra nào.
+**`dev`.** Runs `sync` + `doctor`, prints the commands that start the backend and the frontend, then watches
+`plugins/<id>/` (manifest, spec, Go, SQL, frontend) and runs both again after every save, ignoring generated files
+(`manifest.go`, `frontend/api/`). `--once`: one pass, then exit. `dev` never approves capabilities and skips no check.
 
-**Mã lỗi.** Lỗi có mã in theo dạng:
+**Error codes.** An error with a code is printed like this:
 
 ```
 webkit-plugin: error WEBKIT-CAP-004: "iam.membership" is not in profile standard@1 (it is in internal@1; ...)
@@ -413,19 +420,19 @@ webkit-plugin: error WEBKIT-CAP-004: "iam.membership" is not in profile standard
   docs: docs/vi/guides/plugin-profiles.md
 ```
 
-| Mã | Ý nghĩa |
+| Code | Meaning |
 |---|---|
-| `WEBKIT-CLI-001/002/003` | plugin không có / không xác định được plugin / giá trị option sai |
-| `WEBKIT-ENV-001…005` | Node quá cũ / chưa `npm ci` trong `web/` / không có docker hay go / không phải git work tree / `go.mod` chưa `require` `dependencies` của plugin (chạy `go mod tidy`) |
-| `WEBKIT-MANIFEST-001/002` | manifest không hợp lệ / không sửa tự động an toàn được |
-| `WEBKIT-GEN-001`, `WEBKIT-LOCK-001` | file sinh, workspace lockfile hoặc `plugins.lock` chưa cập nhật: `webkit-plugin sync` |
-| `WEBKIT-CAP-001…005` | tên quyền không có / không phải bundle / bundle cần profile / bundle không thuộc profile / profile cho plugin không isolated |
-| `WEBKIT-PERM-001/002` | code dùng đối tượng `core_api` / lệnh SDK mà manifest chưa khai báo quyền |
-| `WEBKIT-SDK-002` | Directory SDK dùng mà không kiểm `Available()` (cảnh báo) |
-| `WEBKIT-SQL-001` | SQL của plugin bị từ chối (như bước `sql` của `check`) |
-| `WEBKIT-APPROVAL-001` | tập quyền khác snapshot đã review: cần duyệt lại (thông tin) |
+| `WEBKIT-CLI-001/002/003` | no such plugin / cannot tell which plugin / invalid option value |
+| `WEBKIT-ENV-001…005` | Node too old / `npm ci` not run in `web/` / neither docker nor go / not a git work tree / `go.mod` does not `require` the plugin's `dependencies` yet (run `go mod tidy`) |
+| `WEBKIT-MANIFEST-001/002` | invalid manifest / cannot be edited safely by the tool |
+| `WEBKIT-GEN-001`, `WEBKIT-LOCK-001` | generated files, the lockfile workspace or `plugins.lock` out of date: `webkit-plugin sync` |
+| `WEBKIT-CAP-001…005` | unknown capability name / not a bundle / the bundle needs a profile / the bundle is not in the profile / a profile on a plugin that is not isolated |
+| `WEBKIT-PERM-001/002` | the code uses a `core_api` object / an SDK call whose capability the manifest does not declare |
+| `WEBKIT-SDK-002` | Directory SDK used without checking `Available()` (warning) |
+| `WEBKIT-SQL-001` | the plugin's SQL is refused (as in the `sql` step of `check`) |
+| `WEBKIT-APPROVAL-001` | the capabilities differ from the reviewed snapshot: new approval needed (information) |
 
-Lỗi cũ không có mã vẫn in như trước (`webkit-plugin: <thông báo>`).
+Older errors without a code are still printed as before (`webkit-plugin: <message>`).
 
 ### `new`
 
@@ -537,7 +544,7 @@ change its `source` to `local`. Replace a pin with `add … --force`.
 | Step | Fails on |
 |---|---|
 | `generated` | invalid manifest, compat, requires; any generated file, `plugins.lock`, the node_modules link, the plugin API types or the web lockfile workspace entry out of date |
-| `sql` | `U&'…'`/`U&"…"` (refused) and `E'…'` escapes (decoded before scanning) included, every `*.sql` file of the plugin with a goose annotation other than `Up`, `Down`, `StatementBegin`, `StatementEnd` and `NO TRANSACTION` (`ENVSUB` would expand the migrate job's environment; the Go guard has the same rule), `query_to_xml*`, or referencing `core.*`, `SET/RESET ROLE`, `SET SESSION AUTHORIZATION`, `RESET ALL`, `search_path`, `SECURITY DEFINER`, `DO`, `EXECUTE`, any dollar-quoted text (`$$`, `$tag$`), `ALTER DEFAULT PRIVILEGES`, `LISTEN/NOTIFY`, advisory locks, gọi hàm `lo_*(…)`, `COPY … PROGRAM`, server file functions, `dblink`, `GRANT/REVOKE`, `CREATE/ALTER ROLE/SCHEMA/EXTENSION`. Function bodies and dollar-quoted text are scanned as code. A plain `CREATE FUNCTION` in `LANGUAGE sql`/`plpgsql` with a `'...'` body is allowed: it is `SECURITY INVOKER` and owned by the plugin role, which also runs the migrations |
+| `sql` | `U&'…'`/`U&"…"` (refused) and `E'…'` escapes (decoded before scanning) included, every `*.sql` file of the plugin with a goose annotation other than `Up`, `Down`, `StatementBegin`, `StatementEnd` and `NO TRANSACTION` (`ENVSUB` would expand the migrate job's environment; the Go guard has the same rule), `query_to_xml*`, or referencing `core.*`, `SET/RESET ROLE`, `SET SESSION AUTHORIZATION`, `RESET ALL`, `search_path`, `SECURITY DEFINER`, `DO`, `EXECUTE`, any dollar-quoted text (`$$`, `$tag$`), `ALTER DEFAULT PRIVILEGES`, `LISTEN/NOTIFY`, advisory locks, calls to `lo_*(…)`, `COPY … PROGRAM`, server file functions, `dblink`, `GRANT/REVOKE`, `CREATE/ALTER ROLE/SCHEMA/EXTENSION`. Function bodies and dollar-quoted text are scanned as code. A plain `CREATE FUNCTION` in `LANGUAGE sql`/`plpgsql` with a `'...'` body is allowed: it is `SECURITY INVOKER` and owned by the plugin role, which also runs the migrations |
 | `analyzer` | go/analysis checker (below); a bare `go` statement is an error (use `Deps.Go`, which recovers panics) |
 | `go` | `go vet`, `gosec` (v2.31.0), `govulncheck` (v1.11.0) on `./plugins/<id>/...` |
 | `eslint` | plugin frontend rules (below); warnings are printed and do not fail. Also refuses symbolic links, file types no rule reads, CSS loading from another origin and `package.json` entries outside the sources |

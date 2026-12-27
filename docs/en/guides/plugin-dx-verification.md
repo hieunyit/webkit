@@ -4,8 +4,8 @@ This page proves that a new plugin author can use the v2 SDK end to end with the
 test kit, without touching the core. The proof is a fixture, not a business plugin: `plugins/_dxfix`. The leading `_`
 keeps it out of `webkit-plugin sync`, `cmd/server/plugins_gen.go`, `plugins.capabilities.json`, `plugins.lock` and the
 web build, so it is never shipped or enabled, and it changes neither the approval hash of `inventory` nor any other
-plugin. Related: [plugins.md](plugins.md), [plugin-profiles.md](../../vi/guides/plugin-profiles.md),
-[plugin-security-rules.md](plugin-security-rules.md), [public-api.md](../../vi/guides/public-api.md).
+plugin. Related: [plugins.md](plugins.md), [plugin-profiles.md](plugin-profiles.md),
+[plugin-security-rules.md](plugin-security-rules.md), [public-api.md](public-api.md).
 
 ## How it was built
 

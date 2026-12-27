@@ -16,10 +16,11 @@ import (
 const (
 	CompatibilityFile = "contracts/core-api/compatibility.yaml"
 	PluginSchemaFile  = "tools/webkit-plugin/plugin.schema.json"
-	DocsFile          = "docs/en/guides/plugin-isolation.md"
+	DocsFileEN        = "docs/en/guides/plugin-isolation.md"
+	DocsFileVI        = "docs/vi/guides/plugin-isolation.md"
 )
 
-// Markers of the generated table in DocsFile.
+// Markers of the generated table in DocsFileEN and DocsFileVI.
 const (
 	DocsBegin = "<!-- core-api-catalog:begin (generated from contracts/core-api/catalog.yaml by `make core-api-gen`; do not edit) -->"
 	DocsEnd   = "<!-- core-api-catalog:end -->"
@@ -161,49 +162,98 @@ func (c *Catalog) PluginSchema(schema []byte) ([]byte, error) {
 	return out, nil
 }
 
-// Docs returns doc (the content of docs/en/guides/plugin-isolation.md) with the table between DocsBegin and DocsEnd
-// regenerated from c.
-func (c *Catalog) Docs(doc []byte) ([]byte, error) {
+// docsText holds the words of the generated table in one language. The object names, types and signatures are the same
+// in every language.
+type docsText struct {
+	counts                     string // format: number of views, number of functions
+	viewsIntro, viewsHead      string
+	funcsIntro, funcsHead      string
+	viewRows, viewNoRows       string
+	funcAllowed, funcRefused   string
+	funcObligation, readsCheck string // readsCheck: format with the view name
+	personalData               map[string]string
+	noPersonalData             string
+}
+
+var docsTexts = map[string]docsText{
+	DocsFileEN: {
+		counts: "%d views and %d functions (source: `contracts/core-api/catalog.yaml`; risk levels L1 (lowest) to L3).",
+		viewsIntro: "**Views** (all `security_barrier`, revoked from PUBLIC, `SELECT` granted only when listed in `core_read`, rows\n" +
+			"gated by `core.plugin_may_read('<view>')`):",
+		viewsHead: "| View | Columns | Risk | Personal data | Disabled, tripped or pending plugin | Status |",
+		funcsIntro: "**Functions** (`SECURITY DEFINER`, `search_path = pg_catalog, pg_temp`, revoked from PUBLIC; `EXECUTE` granted\n" +
+			"only when the approved manifest gives the capability in *Checks* a non-empty value, and the function checks it again):",
+		funcsHead:      "| Function | Returns | Checks | Risk | Disabled, tripped or pending plugin | Status |",
+		viewRows:       "rows (data obligations)",
+		viewNoRows:     "no rows (needs enabled + active)",
+		funcAllowed:    "allowed (within the approval)",
+		funcRefused:    "refused (needs enabled + active)",
+		funcObligation: "allowed (data obligation of the view)",
+		readsCheck:     "`capabilities.core_read` has `%s` (`core.plugin_may_read`)",
+		noPersonalData: "none",
+	},
+	DocsFileVI: {
+		counts: "%d view và %d hàm (nguồn: `contracts/core-api/catalog.yaml`; mức rủi ro từ L1 (thấp nhất) tới L3).",
+		viewsIntro: "**View** (tất cả là `security_barrier`, đã thu hồi khỏi PUBLIC, `SELECT` chỉ được cấp khi có trong `core_read`, dòng\n" +
+			"được chặn bởi `core.plugin_may_read('<view>')`):",
+		viewsHead: "| View | Cột | Rủi ro | Dữ liệu cá nhân | Khi plugin bị tắt, bị ngắt hoặc chờ duyệt | Trạng thái |",
+		funcsIntro: "**Hàm** (`SECURITY DEFINER`, `search_path = pg_catalog, pg_temp`, đã thu hồi khỏi PUBLIC; `EXECUTE` chỉ được cấp\n" +
+			"khi manifest đã duyệt cho capability ở cột *Kiểm tra* một giá trị không rỗng, và hàm tự kiểm lại lần nữa):",
+		funcsHead:      "| Hàm | Trả về | Kiểm tra | Rủi ro | Khi plugin bị tắt, bị ngắt hoặc chờ duyệt | Trạng thái |",
+		viewRows:       "có dòng (nghĩa vụ dữ liệu)",
+		viewNoRows:     "không có dòng (cần đang bật + active)",
+		funcAllowed:    "được phép (trong phạm vi đã duyệt)",
+		funcRefused:    "bị từ chối (cần đang bật + active)",
+		funcObligation: "được phép (nghĩa vụ dữ liệu của view)",
+		readsCheck:     "`capabilities.core_read` có `%s` (`core.plugin_may_read`)",
+		personalData:   map[string]string{"name": "tên", "email": "e-mail", "membership": "tư cách thành viên"},
+		noPersonalData: "không",
+	},
+}
+
+// Docs returns doc, the content of file (DocsFileEN or DocsFileVI), with the table between DocsBegin and DocsEnd
+// regenerated from c in the language of that file.
+func (c *Catalog) Docs(file string, doc []byte) ([]byte, error) {
+	txt, ok := docsTexts[file]
+	if !ok {
+		return nil, fmt.Errorf("%s: no generated core_api table for this file", file)
+	}
 	s := string(doc)
 	i, j := strings.Index(s, DocsBegin), strings.Index(s, DocsEnd)
 	if i < 0 || j < i {
-		return nil, fmt.Errorf("%s: markers of the generated core_api table not found", DocsFile)
+		return nil, fmt.Errorf("%s: markers of the generated core_api table not found", file)
 	}
-	return []byte(s[:i+len(DocsBegin)] + "\n" + c.docsTable() + s[j:]), nil
+	return []byte(s[:i+len(DocsBegin)] + "\n" + c.docsTable(txt) + s[j:]), nil
 }
 
-func (c *Catalog) docsTable() string {
+func (c *Catalog) docsTable(txt docsText) string {
+	const rule = "|---|---|---|---|---|---|\n"
 	var b strings.Builder
 	views, funcs := c.Views(), c.Functions()
-	fmt.Fprintf(&b, "\n%d views and %d functions (source: `contracts/core-api/catalog.yaml`; risk levels L1 (lowest) to L3).\n\n",
-		len(views), len(funcs))
-	b.WriteString("**Views** (all `security_barrier`, revoked from PUBLIC, `SELECT` granted only when listed in `core_read`, rows\n")
-	b.WriteString("gated by `core.plugin_may_read('<view>')`):\n\n")
-	b.WriteString("| View | Columns | Risk | Personal data | Disabled, tripped or pending plugin | Status |\n|---|---|---|---|---|---|\n")
+	b.WriteString("\n" + fmt.Sprintf(txt.counts, len(views), len(funcs)) + "\n\n")
+	b.WriteString(txt.viewsIntro + "\n\n" + txt.viewsHead + "\n" + rule)
 	for _, o := range views {
 		var cols []string
 		for _, col := range o.Columns {
 			cols = append(cols, col.Name+" "+col.Type)
 		}
-		state := "rows (data obligations)"
+		state := txt.viewRows
 		if o.RequiresActive {
-			state = "no rows (needs enabled + active)"
+			state = txt.viewNoRows
 		}
-		fmt.Fprintf(&b, "| `%s` | %s | %s | %s | %s | %s |\n", o.ID, strings.Join(cols, ", "), o.Risk, personal(o), state, o.Lifecycle.Status)
+		fmt.Fprintf(&b, "| `%s` | %s | %s | %s | %s | %s |\n", o.ID, strings.Join(cols, ", "), o.Risk, txt.personal(o), state, o.Lifecycle.Status)
 	}
-	b.WriteString("\n**Functions** (`SECURITY DEFINER`, `search_path = pg_catalog, pg_temp`, revoked from PUBLIC; `EXECUTE` granted\n")
-	b.WriteString("only when the approved manifest gives the capability in *Checks* a non-empty value, and the function checks it again):\n\n")
-	b.WriteString("| Function | Returns | Checks | Risk | Disabled, tripped or pending plugin | Status |\n|---|---|---|---|---|---|\n")
+	b.WriteString("\n" + txt.funcsIntro + "\n\n" + txt.funcsHead + "\n" + rule)
 	for _, o := range funcs {
-		state := "allowed (within the approval)"
+		state := txt.funcAllowed
 		if o.RequiresActive {
-			state = "refused (needs enabled + active)"
+			state = txt.funcRefused
 		}
 		checks := "`capabilities." + o.Capability + "`"
 		if view, ok := o.ReadView(); ok {
-			checks = "`capabilities.core_read` has `" + view + "` (`core.plugin_may_read`)"
+			checks = fmt.Sprintf(txt.readsCheck, view)
 			if !o.RequiresActive {
-				state = "allowed (data obligation of the view)"
+				state = txt.funcObligation
 			}
 		}
 		fmt.Fprintf(&b, "| `%s` | %s | %s | %s | %s | %s |\n", o.SQLSignature(), o.ReturnsSQL(), checks, o.Risk, state, o.Lifecycle.Status)
@@ -212,9 +262,16 @@ func (c *Catalog) docsTable() string {
 	return b.String()
 }
 
-func personal(o Object) string {
+func (txt docsText) personal(o Object) string {
 	if len(o.PersonalData) == 0 {
-		return "none"
+		return txt.noPersonalData
 	}
-	return strings.Join(o.PersonalData, ", ")
+	words := make([]string, len(o.PersonalData))
+	for i, p := range o.PersonalData {
+		words[i] = p
+		if w, ok := txt.personalData[p]; ok {
+			words[i] = w
+		}
+	}
+	return strings.Join(words, ", ")
 }

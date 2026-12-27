@@ -5,7 +5,7 @@
 #     module.PluginManifest.Validate (capabilities.core_read must name a view below);
 #   - generated, checked for drift by `go test ./contracts/core-api` (regenerate: `make core-api-gen`):
 #     compatibility.yaml, the coreApiView enum of tools/webkit-plugin/plugin.schema.json and the table in
-#     docs/en/guides/plugin-isolation.md;
+#     docs/en/guides/plugin-isolation.md and docs/vi/guides/plugin-isolation.md;
 #   - the DB contract test (go/internal/platform/pluginiso, catalog_contract_test.go): after all migrations, schema
 #     core_api must hold exactly these objects with these columns / signatures, security_barrier views revoked from
 #     PUBLIC that gate rows with core.plugin_may_read('<id>'), and core.plugin_may_read must keep the views flagged

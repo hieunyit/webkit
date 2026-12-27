@@ -58,7 +58,7 @@ Every `.sql` file of the plugin. Kind: `backend/sqlc/**` = prelude (read by sqlc
 | `sql/forbidden`: `CREATE SCHEMA core_api` | **Error everywhere → allowed in a sqlc prelude only** | — (a prelude never runs; a migration still may not, and the migrate guard refuses it) | sqlc needs the schema to type `core_api` reads. `pr13-policy.test.mjs` (before/after + `CREATE SCHEMA core`, `GRANT` in the prelude, `core.*` in a prelude view, the same file as a migration) |
 | `core-api/in-migration` | **new, Error** | a migration that `server migrate` would refuse (check was green, migrate failed) | `pr13-policy.test.mjs` |
 | `core-api/unknown-object` | **new, Error** | a typo / non-contract object (names from `contracts/core-api/catalog.yaml`) | `pr13-policy.test.mjs` |
-| `core-api/not-declared` | **new, Error** | access beyond the manifest ("quyền vượt manifest"); e.g. `users_contact` (the only e-mail) without `core_read: [users_contact]`. Same rule as `pluginiso.Provision`: `core_read:<view>` for views and the directory functions, a non-empty capability for `publish_event` / `enqueue_job` / `audit_append` / `notify_send` | before, the database refused it at run time only. `pr13-policy.test.mjs`: every catalog view **and** function passes when declared and fails when not |
+| `core-api/not-declared` | **new, Error** | access beyond the manifest; e.g. `users_contact` (the only e-mail) without `core_read: [users_contact]`. Same rule as `pluginiso.Provision`: `core_read:<view>` for views and the directory functions, a non-empty capability for `publish_event` / `enqueue_job` / `audit_append` / `notify_send` | before, the database refused it at run time only. `pr13-policy.test.mjs`: every catalog view **and** function passes when declared and fails when not |
 | `perf/users-name-scan` | **new, Warning** | LIKE/ILIKE/regex or ORDER BY on `name` of `core_api.users_public` / `users_directory` (scans every user) → `users_search` / `users_page` | joins are matched by alias; the plugin's own `name` columns are not flagged. `pr13-policy.test.mjs` |
 | `perf/offset-pagination` | **new, Warning** | `OFFSET` with a parameter or ≥ 1000 → keyset | `pr13-policy.test.mjs` |
 | `policy/suppression` / `policy/unused-suppression` | **new, Error / Warning** | see Exceptions | `pr13-policy.test.mjs` |
@@ -79,7 +79,7 @@ Severity for an isolated plugin is `pluginlint.Severity`. Nothing in this table 
 | `os.Exit`, `log.Fatal*`, `runtime.GOMAXPROCS`, `debug.Set*`, `os.Chdir`, bare `go` statement | Error | the whole process (a panic in a bare goroutine kills the server) |
 | `//go:linkname`, non-Go sources, build constraints | Error | code the analyzer never sees |
 | `http.ServerContextKey`, `LocalAddrContextKey`, `pagination.KeyFor`, `errors.Register` of a foreign code, `go/platform/db` connection helpers | Error | core server, key material, core error catalog, connections |
-| undeclared third-party module | Warning (+ capability report lists new modules; go.mod/go.sum are CODEOWNERS) | dependency review ("Dependency Go mới thông thường") |
+| undeclared third-party module | Warning (+ capability report lists new modules; go.mod/go.sum are CODEOWNERS) | dependency review |
 | other public webkit packages outside the plugin-safe list, import of another isolated plugin, `runtime/debug`/`pprof`/`trace`, `encoding/gob`, `expvar`, `debug/*`, `http.Handle*`, `SetMaxPageSize`, `errors.SetBaseURL` | Warning | conventions (reviewed, no data path) |
 | `perf/n-plus-one`: `Directory.Users.Get`, `Directory.Groups.Get`, `Directory.Memberships.HasMember`, `Deps.Users.Get` inside a `for`/`range` body | **new, Warning** | N+1 → `module.LoadUsers` / `LoadGroups` / `GetMany` / `MembersPage`. `hints_test.go`, fixture `plugins/hints` |
 | `workspace/prefer-deps-workspace`: a direct `os.MkdirTemp` / `os.CreateTemp` in non-test code | **new, Warning** | still allowed (compatibility), never an error; new plugins use `Deps.Workspace` (quota, TTL, cleanup). Silence with `//webkit:allow workspace/prefer-deps-workspace <reason>`. `TestPR16C_WorkspaceHint`, fixture `plugins/wshint` |
@@ -118,7 +118,7 @@ Not lint: these hold whatever the lint says, and the rule tightening does not ch
 | Egress | `egress.go` | only approved `capabilities.egress` host:port; DNS resolved and the IP checked at dial (no rebinding); every redirect re-checked (max 5); loopback/private only for `localhost`/`*.svc`/`*.cluster.local` rules; metadata and transition ranges never; 30 s timeout, 10 MiB body; no proxy from the environment |
 | Secrets | `secrets.go` | only approved `capabilities.secrets` `WEBKIT_PLUGIN_<ID>_*`; never `_DB_PASSWORD` / `_DB_URL` |
 | DB guards | `guards.go` | statement / lock / idle-in-transaction timeouts clamped to core ceilings, set on the role and the pool |
-| Routes | `go/module/router.go` | every route needs `Require`, `Authenticated` or `Public`, else the app refuses to start ("route thiếu authorization") |
+| Routes | `go/module/router.go` | every route needs `Require`, `Authenticated` or `Public`, else the app refuses to start ("missing module.Require(...), module.Authenticated() or module.Public()") |
 | Audit | `go/module/write.go` | `Deps.Write` / `Record` commit the audit entry in the write's transaction; `audit_actions` allowlist |
 
 ## Threat coverage
@@ -152,7 +152,7 @@ Not lint: these hold whatever the lint says, and the rule tightening does not ch
   `cfg.TokenSource(ctx, tok)`; never `oauth2.NewClient(ctx, nil)` (falls back to `http.DefaultClient`).
 - A library that dials itself (raw TCP, SMTP, gRPC, database drivers, its own DNS) cannot be used from an isolated
   plugin: the egress allowlist only covers `Deps.HTTP`. Use the service's HTTP API, `Deps.Notify` for mail, or a
-  sidecar ([plugin-sidecars.md](../../vi/guides/plugin-sidecars.md)).
+  sidecar ([plugin-sidecars.md](plugin-sidecars.md)).
 - Credentials: `capabilities.secrets` + `Deps.Secrets.Get`; never in `plugin.yaml`, code or logs.
 - Frontend: npm packages go in the plugin workspace `package.json` (license allowlist, `npm audit`); network only through
   the `@hieunyit/webkit-core` client.

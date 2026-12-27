@@ -1,6 +1,6 @@
 # Plugin isolation: database, egress, secrets
 
-Contract: docs/plans/plugin-contract.md §4 and §8. Code: `go/internal/platform/pluginiso`. Migrations: `202612201100_core_api.sql`, `202612221000_p7_plugin_hardening.sql`, `202612261000_core_api_grants.sql` (privileges per capability). Operations: docs/vi/runbook.md §2.1b. The `core_api` objects (views, functions, columns, gating, risk): `contracts/core-api/catalog.yaml`, table under "`core_api`" below.
+Contract: docs/plans/plugin-contract.md §4 and §8. Code: `go/internal/platform/pluginiso`. Migrations: `202612201100_core_api.sql`, `202612221000_p7_plugin_hardening.sql`, `202612261000_core_api_grants.sql` (privileges per capability). Operations: docs/en/runbook.md §2.1b. The `core_api` objects (views, functions, columns, gating, risk): `contracts/core-api/catalog.yaml`, table under "`core_api`" below.
 
 ## Trust model (read this first)
 
@@ -14,8 +14,7 @@ use the core's own connections.
 So:
 - **In-process plugins are trusted code.** Review them like core code (CODEOWNERS on `plugins.lock`,
   `plugins.capabilities.json`, `go.mod`/`go.sum`, `go/platform/**`, `go/module/**`; `webkit-plugin check` with
-  pluginlint, govulncheck and the dependency diff). The isolation here limits the damage of a **buggy** plugin (model
-  (a) of the review) and raises the cost of a malicious one; it is not a sandbox.
+  pluginlint, govulncheck and the dependency diff). The isolation here limits the damage of a **buggy** plugin and raises the cost of a malicious one; it is not a sandbox.
 - **Untrusted code needs an out-of-process boundary** (a separate process or container talking to the core over an
   authenticated API, with its own DB role). That mode is approved and planned (DECISIONS 2026-12-12); until it exists, run only reviewed, internal plugins.
 
@@ -121,14 +120,14 @@ narrowing in Go and in the database):
   `users_directory(id, name, status, created_at)` (no e-mail, phone or login; for pickers and "created by") and
   `group_member_counts(group_id, n)` (non-expired memberships, no member identities). The PII-free stats views are
   `stats_users_by_status`, `stats_logins_daily`, `stats_audit_daily`, `stats_jobs`, `stats_plugins`.
-  `users_contact` stays the only view with an e-mail. A plugin that did not declare a view gets `42501`
+  `users_contact` stays the only view with an e-mail. A plugin that did not declare a view gets `42501`.
 - **`core_api` follows the approval, and for most of it the plugin's state.** An entry missing from
   `core.plugins.approved_capabilities` approves nothing (`{}` withholds everything), and so does a missing
   `core.plugins` row (migration `202612281000`; see "Startup order" below). The statistics views,
   `group_member_counts`, `notify_send` and any view added later need the plugin enabled and `active`. The views about
   people and groups (`users_public`, `users_contact`, `users_directory`, `groups_public`, `group_members_public`),
   `audit_append`, `publish_event` and `enqueue_job` stay open to a disabled, tripped, failed or pending plugin, within
-  its approval, because its personal data export, anonymization and retention jobs still run. Tests:
+  its approval, because its personal data export, anonymization and retention jobs still run.
 - **`core_api` privileges per capability (migration `202612261000_core_api_grants.sql`).** A plugin role holds
   in `core_api` exactly what its provisioned grants (`core.plugin_grants`, from the manifest) and its approval give it,
   and nothing is granted to every plugin role or to PUBLIC:
@@ -163,7 +162,7 @@ narrowing in Go and in the database):
   PostgreSQL 16: the statement ran and read no row), the `42501` comes with the next transaction.
 - **A plugin role without `core.plugin_grants` reads nothing.** `core.plugin_may_read` treated "no
   `core.plugin_grants` row" as a core role and returned `true`. A `webkit_plugin_*` role without its row (a half-removed
-  plugin, docs/vi/runbook.md) now reads no row, and `core.plugin_core_api_apply()` revokes its privileges; core roles
+  plugin, docs/en/runbook.md) now reads no row, and `core.plugin_core_api_apply()` revokes its privileges; core roles
   (`webkit_app`, the migrate role, trusted plugins on the core role) are unchanged. Tests: `lifecycle_matrix_test.go`.
 - **Startup order.** No plugin code runs on an approval the database does not hold. Before the first
   plugin `Init` (after the core components' `Init`, so the audit of a deploy approval is wired, and before any plugin

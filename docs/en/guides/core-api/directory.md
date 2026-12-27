@@ -1,6 +1,6 @@
 # core_api directory functions: search and pagination
 
-Plan v2 §4.2. Seven read functions in schema `core_api` for user pickers, directories and group membership, added by
+Seven read functions in schema `core_api` for user pickers, directories and group membership, added by
 `go/internal/migrations/core/202612271000_core_api_directory.sql` (functions) and `202612271001_directory_indexes.sql`
 (indexes). They are in `contracts/core-api/catalog.yaml` (lifecycle `experimental`: the signatures may still change once, with
 a catalog entry, before they become `stable`). The Go SDK over them is `Deps.Directory` (section "Go SDK" below).
@@ -102,8 +102,8 @@ SELECT u.id, u.name, u.status
 `group_has_member` answers one pair; to filter many of your rows by membership, read the group's members page by
 page (or `group_members_public` with `= ANY` of your ids), not one call per row.
 
-Members sorted by **name** are not offered: that needs every member joined to `core.users` before the limit (plan
-§4.1); page by id and sort the page in the UI, or use `users_search` for a picker.
+Members sorted by **name** are not offered: that needs every member joined to `core.users` before the limit;
+page by id and sort the page in the UI, or use `users_search` for a picker.
 
 ## When to use what
 
@@ -122,7 +122,7 @@ Do not search or sort by name through the views (`ILIKE`, `ORDER BY name` on `us
 
 ## Go SDK: `Deps.Directory`
 
-Plan v2 §5.2. `go/module/directory.go` (public; no internal import) wraps the functions above for an isolated plugin.
+`go/module/directory.go` (public; no internal import) wraps the functions above for an isolated plugin.
 Raw SQL on `core_api` keeps working: the SDK runs the same statements on the same pool.
 
 ```go

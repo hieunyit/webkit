@@ -342,7 +342,7 @@ This keeps the module responsible for its data and the dataset provider responsi
    metrics can be selected in the chart, the table remains available, and CSV exports only the rows returned to that
    viewer. A truncated-result notice means the dataset row limit was reached; CSV does not bypass that limit.
 
-The current sample report backend accepts at most four sources. Source queries execute sequentially and each dataset
-can take up to 15 seconds, so a four-source report can approach 60 seconds in the worst case. The saved report list is
+A saved report has at most 12 sources. Two sources are queried at a time and each dataset can take up to 15 seconds, so a
+12-source report can approach 90 seconds in the worst case. The saved report list is
 capped at 500. Keep dashboards to a few bounded aggregates; move expensive or long-range analytics to a summary table
 or read replica (§5–6), rather than raising per-query limits.
