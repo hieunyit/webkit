@@ -13,7 +13,7 @@ import (
 )
 
 // experimentalDoc is the file that lists every Experimental symbol (ARC-02, docs/adr/ADR-api-stability-tiers.md).
-const experimentalDoc = "../../../docs/guides/public-api.md"
+const experimentalDoc = "../../../docs/vi/guides/public-api.md"
 
 // hasExperimentalMarker reports whether a doc comment has a line starting with "Experimental:" (the Go convention
 // for a symbol-level tier, like "Deprecated:").
@@ -147,7 +147,7 @@ func documentedExperimental(t *testing.T) []string {
 }
 
 // TestARC02_ExperimentalMarkersMatchDocs: every "Experimental:" doc comment in a public package is listed under
-// "## Experimental" in docs/guides/public-api.md and the other way around. Package-level tiers (the Tier column) are
+// "## Experimental" in docs/vi/guides/public-api.md and the other way around. Package-level tiers (the Tier column) are
 // handled separately; this test covers symbol-level markers.
 func TestARC02_ExperimentalMarkersMatchDocs(t *testing.T) {
 	var found []string
@@ -159,12 +159,12 @@ func TestARC02_ExperimentalMarkersMatchDocs(t *testing.T) {
 	slices.Sort(documented)
 	for _, s := range found {
 		if !slices.Contains(documented, s) {
-			t.Errorf("%s has an \"Experimental:\" doc comment but is not listed under \"## Experimental\" in docs/guides/public-api.md: add the bullet (or remove the marker)", s)
+			t.Errorf("%s has an \"Experimental:\" doc comment but is not listed under \"## Experimental\" in docs/vi/guides/public-api.md: add the bullet (or remove the marker)", s)
 		}
 	}
 	for _, s := range documented {
 		if !slices.Contains(found, s) {
-			t.Errorf("docs/guides/public-api.md lists %s as Experimental but its doc comment has no \"Experimental:\" line: add the marker in the Go source (or drop the bullet)", s)
+			t.Errorf("docs/vi/guides/public-api.md lists %s as Experimental but its doc comment has no \"Experimental:\" line: add the marker in the Go source (or drop the bullet)", s)
 		}
 	}
 	if len(found) == 0 {

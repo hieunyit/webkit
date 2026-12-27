@@ -52,7 +52,7 @@ req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://erp.company.i
 res, err := client.Do(req) // credential được transport gắn
 ```
 
-Người vận hành khai `plugins.integrations.company_erp` trong `webkit.yaml` (hosts, auth, timeout) và super admin duyệt chính sách đó riêng. Xem [Integration profiles](../../guides/plugin-security-rules.md#integration-profiles). Lỗi: `module.ErrIntegrationNotDeclared`, `module.ErrIntegrationUnavailable`.
+Người vận hành khai `plugins.integrations.company_erp` trong `webkit.yaml` (hosts, auth, timeout) và super admin duyệt chính sách đó riêng. Xem [Integration profiles](../../en/guides/plugin-security-rules.md#integration-profiles). Lỗi: `module.ErrIntegrationNotDeclared`, `module.ErrIntegrationUnavailable`.
 
 ## Quy tắc
 
@@ -68,4 +68,4 @@ Tiêm `HTTP` giả: `module.NewHTTPClient(&http.Client{Transport: fake})` qua `a
 
 ## Nguồn
 
-[`deps.go`](../../../go/module/deps.go), [egress](../../guides/plugin-isolation.md#egress-depshttp), [`egress.go`](../../../go/internal/platform/pluginiso/egress.go).
+[`deps.go`](../../../go/module/deps.go), [egress](../../en/guides/plugin-isolation.md#egress-depshttp), [`egress.go`](../../../go/internal/platform/pluginiso/egress.go).

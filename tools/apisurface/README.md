@@ -7,4 +7,4 @@ node tools/apisurface/classify.mjs --base <git-ref> --dir <thư mục snapshot>
 node --test tools/apisurface/classify.test.mjs
 ```
 
-Cập nhật snapshot Go: `make api-surface-update`. Xem [tương thích](../../docs/COMPATIBILITY.md).
+Cập nhật snapshot Go: `make api-surface-update`. Xem [tương thích](../../docs/vi/COMPATIBILITY.md).

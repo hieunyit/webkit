@@ -79,7 +79,7 @@ type Config struct {
 		MaxConnLifetime   time.Duration
 		MaxConnIdleTime   time.Duration
 		HealthCheckPeriod time.Duration
-		// Q2 (docs/guides/pgbouncer.md): ListenURL is the DSN of the dedicated LISTEN connections (jobs wake-up,
+		// Q2 (docs/en/guides/pgbouncer.md): ListenURL is the DSN of the dedicated LISTEN connections (jobs wake-up,
 		// plugin state); "" = URL. Behind a transaction pooler it must point at Postgres directly (secret: env only,
 		// WEBKIT_DB_LISTEN_URL). QueryExecMode is the pgx exec mode: cache_statement (default) | cache_describe |
 		// describe_exec | exec | simple_protocol; transaction pooling needs exec or simple_protocol (or PgBouncer

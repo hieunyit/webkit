@@ -83,13 +83,13 @@ export async function check(root, { tag, tags = [] } = {}) {
       problems.push(`CHANGELOG.md has no dated "## [${target}] - YYYY-MM-DD" section`);
     }
     for (const file of bumpingChangesets(root)) {
-      problems.push(`${file} still bumps a version: run "changeset version" (not for 1.0.0, docs/RELEASING.md §4)`);
+      problems.push(`${file} still bumps a version: run "changeset version" (not for 1.0.0, docs/vi/RELEASING.md §4)`);
     }
     return problems;
   }
 
   // The release PR dates the section of the target version and is merged before its tag: the tag is then put on the
-  // merge commit, which is on master (docs/RELEASING.md §4). Only that version may be dated without a tag; an older
+  // merge commit, which is on master (docs/vi/RELEASING.md §4). Only that version may be dated without a tag; an older
   // dated version, or a release link, still needs one.
   const linked = [...changelog.matchAll(/releases\/tag\/v(\d+\.\d+\.\d+[\w.+-]*)/g)].map((m) => m[1]);
   const dated = datedVersions(changelog).filter((version) => version !== target);
@@ -119,7 +119,7 @@ async function main() {
   const problems = await check(root, { tag: values.tag, tags });
   for (const p of problems) console.error(`release-check: ${p}`);
   if (problems.length) {
-    console.error(`release-check: ${problems.length} problem(s); see docs/adr/ADR-release-state.md and docs/RELEASING.md.`);
+    console.error(`release-check: ${problems.length} problem(s); see docs/adr/ADR-release-state.md and docs/vi/RELEASING.md.`);
     process.exitCode = 1;
   } else {
     console.log(`release-check: consistent (${values.tag ?? `tags: ${tags.join(', ') || 'none'}`}).`);

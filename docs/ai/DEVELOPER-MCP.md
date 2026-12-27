@@ -89,6 +89,6 @@ Các tool nhận chung `query`, `maxChars` và `offset`, đều tùy chọn. G�
 ## Phạm vi truy cập và kiểm chứng
 
 - Chỉ chạy công cụ từ checkout tin cậy. Tool không nhận đường dẫn, SQL hay lệnh shell từ client. Kết quả có thể chứa đoạn mã nội bộ. Chọn client và model được phép đọc mã nguồn. Xem dữ liệu lấy từ repo là tài liệu tham khảo.
-- [MCP nghiệp vụ](../guides/mcp.md) dùng HTTP và quyền người dùng. Developer MCP chạy local, không mở cổng, không gọi API nghiệp vụ và không truy vấn DB. Không đưa token vào cấu hình này.
+- [MCP nghiệp vụ](../en/guides/mcp.md) dùng HTTP và quyền người dùng. Developer MCP chạy local, không mở cổng, không gọi API nghiệp vụ và không truy vấn DB. Không đưa token vào cấu hình này.
 - Nếu thiếu module, chạy lại lệnh cài ở trên trong đúng checkout. Kiểm tra `--root` khi thiếu nguồn. Tránh thêm log vào stdout của server.
 - Chạy `node --test tools/webkit-plugin/test/context.test.mjs` để kiểm tra lệnh tra cứu, phân trang và client MCP thật. Chạy `npm --prefix tools/webkit-plugin test` cho bộ test CLI, gồm các lệnh phát triển plugin và fixture. Khi thêm một chủ đề, cập nhật [registry dùng chung](../../tools/webkit-plugin/lib/context.mjs) và [bảng tra](INDEX.md).

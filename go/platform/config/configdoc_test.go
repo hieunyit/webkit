@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// docs/reference/config.md is generated from Registry() (DOCP-04). go test fails when the committed file differs;
+// docs/vi/reference/config.md is generated from Registry() (DOCP-04). go test fails when the committed file differs;
 // `make gen-config-docs` (WEBKIT_CONFIG_DOC_UPDATE=1) rewrites it.
 
 var configDocPath = filepath.Join("..", "..", "..", "docs", "reference", "config.md")
@@ -187,6 +187,6 @@ func TestConfigReferenceUpToDate(t *testing.T) {
 		t.Fatalf("%v: run make gen-config-docs", err)
 	}
 	if string(got) != want {
-		t.Fatal("docs/reference/config.md is stale: run make gen-config-docs and commit the result")
+		t.Fatal("docs/vi/reference/config.md is stale: run make gen-config-docs and commit the result")
 	}
 }

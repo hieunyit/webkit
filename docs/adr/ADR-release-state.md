@@ -12,7 +12,7 @@ The repository states "1.0.0 released" in several places while no `v*` git tag e
 - `CHANGELOG.md` has a dated section `## [1.0.0] - 2026-12-12` and a link to `releases/tag/v1.0.0`, which does not exist.
 - Helm `Chart.yaml` (`version`/`appVersion`) and the four `web/packages/*/package.json` carry `1.0.0`.
 - `tools/create-webkit-app/index.mjs` defaults to a ref/version that resolves to a tag that does not exist.
-- `docs/COMPATIBILITY.md` anchors upgrade guidance on "the schema of 1.0", which is not a fixed artifact.
+- `docs/vi/COMPATIBILITY.md` anchors upgrade guidance on "the schema of 1.0", which is not a fixed artifact.
 - Migrations have been edited in place (for example `202612290503` gained `IF NOT EXISTS`; see docs/DECISIONS.md
   2026-12-22), which is only safe while no environment has applied them.
 

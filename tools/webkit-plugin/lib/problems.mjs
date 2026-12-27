@@ -3,10 +3,10 @@
 // it. The codes are stable: docs and support answers may quote them. Add new codes at the end of an area.
 import { CliError } from './util.mjs';
 
-const PLUGINS = 'docs/guides/plugins.md';
-const PROFILES = 'docs/guides/plugin-profiles.md';
-const DIRECTORY = 'docs/guides/core-api/directory.md';
-const ISOLATION = 'docs/guides/plugin-isolation.md';
+const PLUGINS = 'docs/en/guides/plugins.md';
+const PROFILES = 'docs/vi/guides/plugin-profiles.md';
+const DIRECTORY = 'docs/en/guides/core-api/directory.md';
+const ISOLATION = 'docs/en/guides/plugin-isolation.md';
 
 /** code -> { title, docs }. */
 export const PROBLEMS = {

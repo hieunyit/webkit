@@ -2,7 +2,7 @@
 
 Chart triển khai một ứng dụng webkit: Deployment, Job migrate (hook `pre-install,pre-upgrade`), CronJob tạo/tách partition audit, NetworkPolicy, PodDisruptionBudget, và tuỳ chọn Ingress, ServiceMonitor, PrometheusRule, dashboard Grafana.
 
-> **Chưa publish** lên OCI registry. Cài từ checkout của repo. Image cũng chỉ có khi đã build (xem [phát hành](../../../docs/RELEASING.md)).
+> **Chưa publish** lên OCI registry. Cài từ checkout của repo. Image cũng chỉ có khi đã build (xem [phát hành](../../../docs/vi/RELEASING.md)).
 
 ## Cần có trước
 
@@ -23,5 +23,5 @@ helm upgrade --install webkit deploy/helm/webkit -n <ns> -f my-values.yaml
 ## Tham chiếu
 
 - [values.yaml](values.yaml) (có chú thích từng khoá), [values.schema.json](values.schema.json).
-- Khoá dưới `config:` được render thành `webkit.yaml`: [tham chiếu cấu hình](../../../docs/reference/config.md). Không đặt bí mật ở đây.
-- [Runbook](../../../docs/runbook.md) (cài đặt, nâng cấp, rollback) và [hướng dẫn nâng cấp](../../../docs/guides/upgrading.md).
+- Khoá dưới `config:` được render thành `webkit.yaml`: [tham chiếu cấu hình](../../../docs/vi/reference/config.md). Không đặt bí mật ở đây.
+- [Runbook](../../../docs/vi/runbook.md) (cài đặt, nâng cấp, rollback) và [hướng dẫn nâng cấp](../../../docs/vi/guides/upgrading.md).

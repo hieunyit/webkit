@@ -20,7 +20,7 @@ import (
 	"github.com/hieunyit/webkit/go/platform/config"
 )
 
-// Integration policy (A4, docs/guides/plugin-security-rules.md "Integration profiles"): an operator-owned profile of
+// Integration policy (A4, docs/en/guides/plugin-security-rules.md "Integration profiles"): an operator-owned profile of
 // webkit.yaml plugins.integrations.<id> that plugins declaring the id in capabilities.integrations may call through
 // Deps.Integrations. The policy is approved on its own (core.plugin_integrations, audit
 // plugin.integration_policy_approved): a plugin uses only the intersection of the approved policy and the current

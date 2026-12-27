@@ -1,7 +1,7 @@
 // Package httpx is the public, module-facing set of strict JSON request/response helpers (SEC-08/SEC-20).
 //
 // It re-exports the implementation in go/internal/platform/httpx. Router wiring (404/405 fallbacks, feature gates,
-// JSON error mapping) stays internal to the framework: see docs/guides/public-api.md.
+// JSON error mapping) stays internal to the framework: see docs/vi/guides/public-api.md.
 package httpx
 
 import (

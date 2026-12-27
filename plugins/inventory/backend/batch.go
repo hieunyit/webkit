@@ -15,7 +15,7 @@ import (
 	"github.com/hieunyit/webkit/plugins/inventory/backend/store"
 )
 
-// Bulk actions (J1, docs/guides/bulk-actions.md): the reference shape for a module.
+// Bulk actions (J1, docs/vi/guides/bulk-actions.md): the reference shape for a module.
 //
 //   - routes: r.Batch with the Require of the single-object routes plus AnyScope(scopeKind), because the batch
 //     package checks the permission on the scope of EVERY resource (Spec.Scope), like Scoped(scopeOf) does for one;

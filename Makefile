@@ -28,7 +28,7 @@ gen-api: ; $(DOCKER_GO) sh -c 'cd go/api/coreapi && go generate ./... && cd ../.
 check-gen-api: ; $(DOCKER_GO) sh -c 'set -e; (cd go/api/coreapi && sh gen.sh /tmp/models.check.go && (diff -q models.gen.go /tmp/models.check.go || { echo "go/api/coreapi/models.gen.go is stale: run make gen-api" >&2; exit 1; })) && (cd go/internal/coreserver && sh gen.sh /tmp/server.check.go && (diff -q server.gen.go /tmp/server.check.go || { echo "go/internal/coreserver/server.gen.go is stale: run make gen-api" >&2; exit 1; }))'
 
 # core_api contract (contracts/core-api/catalog.yaml, plan v2 §3.2). core-api-gen regenerates compatibility.yaml, the
-# core_read enum of tools/webkit-plugin/plugin.schema.json and the table in docs/guides/plugin-isolation.md (refuses a
+# core_read enum of tools/webkit-plugin/plugin.schema.json and the table in docs/en/guides/plugin-isolation.md (refuses a
 # breaking change unless WEBKIT_CORE_API_ALLOW_BREAKING=1); core-api-check is the drift check (also run by go test ./...);
 # core-api-compat BASE=<git ref> checks the catalog against the compatibility snapshot of BASE.
 .PHONY: core-api-gen core-api-check core-api-compat
@@ -47,7 +47,7 @@ release-check: ; node --test tools/release/*.test.mjs && node tools/release/chec
 .PHONY: docs-check
 docs-check: ; node --test tools/docs-check/docs-check.test.mjs && node tools/docs-check/docs-check.mjs
 
-# Config reference docs/reference/config.md, generated from go/platform/config/keys.go (DOCP-04). go test ./... fails
+# Config reference docs/vi/reference/config.md, generated from go/platform/config/keys.go (DOCP-04). go test ./... fails
 # when it is stale.
 .PHONY: gen-config-docs check-gen-config-docs
 gen-config-docs: ; docker run --rm --user $$(id -u):$$(id -g) -e HOME=/tmp -e GOCACHE=/tmp/gocache -v "$(PWD)":/src -w /src -v webkit-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false -e WEBKIT_CONFIG_DOC_UPDATE=1 $(GO_IMG) go test -count=1 -run TestConfigReferenceUpToDate ./go/platform/config
@@ -60,7 +60,7 @@ HELM ?= docker run --rm -v $(PWD)/deploy/helm:$(PWD)/deploy/helm:ro $(HELM_IMG)
 .PHONY: promtool
 promtool: ; HELM='$(HELM)' deploy/helm/promtool.sh
 
-# Plugins (tools/webkit-plugin, docs/guides/plugins.md). plugin-sync regenerates cmd/server/plugins_gen.go,
+# Plugins (tools/webkit-plugin, docs/en/guides/plugins.md). plugin-sync regenerates cmd/server/plugins_gen.go,
 # web/apps/*/src/plugins_gen.ts, workspaces, Tailwind globs, plugin API types, plugins.lock and plugins.capabilities.json.
 # plugin-check is the CI gate (manifests/generated/lock, SQL, go/analysis, go vet+gosec+govulncheck in $(GO_IMG),
 # ESLint, npm audit, licenses, capability diff vs PLUGIN_BASE, SBOM in dist/). PLUGIN_CHECK_ARGS e.g. --skip audit.

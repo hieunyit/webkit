@@ -13,7 +13,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Reporting datasets (R2, docs/guides/reporting.md).
+// Reporting datasets (R2, docs/en/guides/reporting.md).
 //
 // A module or plugin declares a dataset with a DatasetSpec (metrics, group-by dimensions, allowlisted typed filters,
 // required permissions, row/bucket ceilings) and serves it with a DatasetProvider listed in Extensions.Datasets. The

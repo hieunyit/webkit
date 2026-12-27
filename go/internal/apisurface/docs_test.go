@@ -11,15 +11,15 @@ import (
 )
 
 // ARC-01 / DOCP-05: public (apisurface_test.go) is the single source of the public package list and its tiers.
-// The table under "## Danh sách gói public" in docs/guides/public-api.md must list the same paths and tiers, and
+// The table under "## Danh sách gói public" in docs/vi/guides/public-api.md must list the same paths and tiers, and
 // prose must not state a package count that disagrees with len(public).
 
 const (
 	repoRoot        = "../../.."
-	publicAPIDoc    = "../../../docs/guides/public-api.md"
+	publicAPIDoc    = "../../../docs/vi/guides/public-api.md"
 	tableAnchor     = "## Danh sách gói public"
-	tableFixHint    = "edit the table in docs/guides/public-api.md (or the public list in go/internal/apisurface/apisurface_test.go) so both agree"
-	countFixHint    = "do not hard-code the number: link to the source instead (docs/guides/public-api.md for Go packages)"
+	tableFixHint    = "edit the table in docs/vi/guides/public-api.md (or the public list in go/internal/apisurface/apisurface_test.go) so both agree"
+	countFixHint    = "do not hard-code the number: link to the source instead (docs/vi/guides/public-api.md for Go packages)"
 	tableRowPattern = "^\\| `go/([^`]+)`[^|]*\\| *([a-z-]+) *\\|"
 )
 
@@ -66,20 +66,20 @@ func TestARC01_PublicTableMatchesAllowList(t *testing.T) {
 		}
 	}
 	if len(table) == 0 {
-		t.Fatalf("docs/guides/public-api.md: no package rows found under %q (rows look like | `go/<path>` | <tier> | ... |)", tableAnchor)
+		t.Fatalf("docs/vi/guides/public-api.md: no package rows found under %q (rows look like | `go/<path>` | <tier> | ... |)", tableAnchor)
 	}
 	for _, p := range public {
 		tier, ok := table[p.Path]
 		switch {
 		case !ok:
-			t.Errorf("docs/guides/public-api.md: go/%s is public (tier %s) but has no row in the table: %s", p.Path, p.Tier, tableFixHint)
+			t.Errorf("docs/vi/guides/public-api.md: go/%s is public (tier %s) but has no row in the table: %s", p.Path, p.Tier, tableFixHint)
 		case tier != p.Tier:
-			t.Errorf("docs/guides/public-api.md: go/%s has tier %q in the table but %q in the allow-list: %s", p.Path, tier, p.Tier, tableFixHint)
+			t.Errorf("docs/vi/guides/public-api.md: go/%s has tier %q in the table but %q in the allow-list: %s", p.Path, tier, p.Tier, tableFixHint)
 		}
 	}
 	for path := range table {
 		if !slices.Contains(publicPaths(), path) {
-			t.Errorf("docs/guides/public-api.md: the table lists go/%s but it is not in the allow-list: %s", path, tableFixHint)
+			t.Errorf("docs/vi/guides/public-api.md: the table lists go/%s but it is not in the allow-list: %s", path, tableFixHint)
 		}
 	}
 }
@@ -129,7 +129,7 @@ func livingDocs(t *testing.T) []string {
 }
 
 // TestARC01_NoStaleHardCodedCount: a package count stated in any living Markdown file must match its source, and the
-// number of core components is not written anywhere (docs/ARCHITECTURE.md lists them).
+// number of core components is not written anywhere (docs/vi/ARCHITECTURE.md lists them).
 func TestARC01_NoStaleHardCodedCount(t *testing.T) {
 	entries, err := os.ReadDir(repoRoot + "/web/packages")
 	if err != nil {
@@ -142,7 +142,7 @@ func TestARC01_NoStaleHardCodedCount(t *testing.T) {
 		}
 	}
 	docs := livingDocs(t)
-	for _, want := range []string{"README.md", "docs/COMPATIBILITY.md", "docs/ARCHITECTURE.md", "docs/guides/public-api.md"} {
+	for _, want := range []string{"README.md", "docs/vi/COMPATIBILITY.md", "docs/vi/ARCHITECTURE.md", "docs/vi/guides/public-api.md"} {
 		if !slices.Contains(docs, want) {
 			t.Fatalf("%s was not scanned: the Markdown walk is broken", want)
 		}
@@ -161,7 +161,7 @@ func TestARC01_NoStaleHardCodedCount(t *testing.T) {
 			check(goCountPhrases, len(public), "the public allow-list")
 			check(npmCountPhrases, npm, "web/packages")
 			if m := componentCountPhrase.FindString(line); m != "" {
-				t.Errorf("%s:%d says %q: do not hard-code the number of core components, link to docs/ARCHITECTURE.md", f, i+1, m)
+				t.Errorf("%s:%d says %q: do not hard-code the number of core components, link to docs/vi/ARCHITECTURE.md", f, i+1, m)
 			}
 		}
 	}

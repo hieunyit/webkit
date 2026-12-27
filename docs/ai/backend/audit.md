@@ -102,4 +102,4 @@ e.Pool.QueryRow(ctx, `SELECT count(*) FROM core.audit_events WHERE action = $1 A
 
 ## Nguồn
 
-[`write.go`](../../../go/module/write.go), [`write_tx_test.go`](../../../go/module/write_tx_test.go), [`store.go`](../../../plugins/inventory/backend/store.go), [hướng dẫn module](../../guides/module-authoring.md#ghi--audit--event-trong-một-tx-modulewrite).
+[`write.go`](../../../go/module/write.go), [`write_tx_test.go`](../../../go/module/write_tx_test.go), [`store.go`](../../../plugins/inventory/backend/store.go), [hướng dẫn module](../../vi/guides/module-authoring.md#ghi--audit--event-trong-một-tx-modulewrite).

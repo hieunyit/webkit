@@ -105,7 +105,7 @@ function tokenPrefix(appName) {
   return (letters.slice(0, 3) || 'app').padEnd(3, 'x');
 }
 
-/** What decides which plugin code runs and with which capabilities (docs/guides/plugin-isolation.md). */
+/** What decides which plugin code runs and with which capabilities (docs/en/guides/plugin-isolation.md). */
 function codeowners(owner) {
   const paths = ['/.github/CODEOWNERS', '/plugins.capabilities.json', '/plugins.lock', '/cmd/server/plugins_gen.go', '/plugins/*/plugin.yaml', '/go.mod', '/go.sum', '/api/'];
   const head = `# Needs "Require review from Code Owners" on the default branch; on its own this file blocks nothing.
@@ -919,7 +919,7 @@ export const WEB_RANGE = '^1.0.0';
 export const WEB_RELEASE = 'v1.0.0';
 /**
  * Are the @hieunyit/webkit-* packages of WEB_RANGE (and webkit-plugin@1) on the npm registry? A git tag does not say
- * so: npm publishing is on hold. The release that publishes them sets this to true (docs/RELEASING.md §2).
+ * so: npm publishing is on hold. The release that publishes them sets this to true (docs/vi/RELEASING.md §2).
  */
 export const WEB_PUBLISHED = false;
 

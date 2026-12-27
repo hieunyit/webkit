@@ -2,7 +2,7 @@
 
 Bộ công cụ test frontend: render một module trong app shell thật với quyền và API giả, và kiểm mọi route bị chặn khi thiếu quyền. Chỉ dùng trong test. Nó không thay test quyền phía server.
 
-> **Chưa publish.** Gói này chưa có trên registry nào ([quy trình phát hành](https://github.com/hieunyit/webkit/blob/master/docs/RELEASING.md)). Hiện dùng trong workspace `web/` của repo, hoặc qua `create-webkit-app --webkit-path <checkout>` (dependency `file:`).
+> **Chưa publish.** Gói này chưa có trên registry nào ([quy trình phát hành](https://github.com/hieunyit/webkit/blob/master/docs/vi/RELEASING.md)). Hiện dùng trong workspace `web/` của repo, hoặc qua `create-webkit-app --webkit-path <checkout>` (dependency `file:`).
 
 ## Dùng trong repo
 
@@ -27,7 +27,7 @@ Peer dependencies: `react`, `react-dom` (`^18.3.0 || ^19.0.0`), `@testing-librar
 | `mockApi`, `jsonResponse` | `fetch` giả và response giả |
 | Kiểu | `MockRoutes`, `MockHandler`, `MockApi`, `RenderModuleOptions`, `RenderModuleResult`, `RoutePermissionCheck` |
 
-Tham chiếu: [webkit-testkit](https://github.com/hieunyit/webkit/blob/master/docs/reference/web/webkit-testkit.md).
+Tham chiếu: [webkit-testkit](https://github.com/hieunyit/webkit/blob/master/docs/vi/reference/web/webkit-testkit.md).
 
 ## Ví dụ
 

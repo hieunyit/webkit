@@ -58,7 +58,7 @@ Results and the candidate comparison: `baselines/search-audit-pr15b/report.md`.
 `budgets/{small,standard,large}.txt` hold the p95 budget (ms) of each query. `run.sh <size> --check budgets/<size>.txt` runs
 `corebench check` after the run (exit 1 on a breach, an error, a result that differs from its reference, or a budget naming a
 missing query); `-- -budgets <file>` restricts the run to the budgeted queries and their references (the PR smoke:
-`perf-smoke` in `ci.yml`). Nightly Standard: `perf-nightly.yml`; Large before a release: `perf-large.yml` (docs/RELEASING.md).
+`perf-smoke` in `ci.yml`). Nightly Standard: `perf-nightly.yml`; Large before a release: `perf-large.yml` (docs/vi/RELEASING.md).
 
 ### Roles
 

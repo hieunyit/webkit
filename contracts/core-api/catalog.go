@@ -2,7 +2,7 @@
 // build time and parsed once. It is the single list of the views and functions a plugin role can reach in schema
 // core_api (plan v2 §3.2). pluginiso (provisioning), module.PluginManifest.Validate (core_read names) and the
 // generated files (compatibility.yaml, the core_read enum of tools/webkit-plugin/plugin.schema.json, the table in
-// docs/guides/plugin-isolation.md) derive from it; the DB contract test of pluginiso checks it against the migrated
+// docs/en/guides/plugin-isolation.md) derive from it; the DB contract test of pluginiso checks it against the migrated
 // schema. It describes the migrations, it never generates or runs SQL.
 package corecatalog
 

@@ -1,17 +1,17 @@
 # Mục lục tài liệu
 
-Bắt đầu từ [README của repo](../README.md). Chạy lần đầu: [getting-started](getting-started.md). Viết code bằng agent: [docs/ai/INDEX.md](ai/INDEX.md).
+Bắt đầu từ [README của repo](../README.md). Chạy lần đầu: [getting-started](vi/getting-started.md). Viết code bằng agent: [docs/ai/INDEX.md](ai/INDEX.md).
 
 ## Sản phẩm (dành cho người dùng webkit)
 
-- [Kiến trúc](ARCHITECTURE.md), [quy ước](CONVENTIONS.md), [tương thích và phiên bản](COMPATIBILITY.md), [đặc tả](spec.md)
-- [Hướng dẫn](guides/): [viết module](guides/module-authoring.md), [plugin](guides/plugins.md), [API công khai](guides/public-api.md), [nâng cấp](guides/upgrading.md)
-- Tham chiếu: [SDK Go](reference/go/README.md), [SDK web](reference/web/README.md), [cấu hình](reference/config.md)
-- Gặp lỗi: [xử lý sự cố](guides/troubleshooting.md)
+- [Kiến trúc](vi/ARCHITECTURE.md), [quy ước](vi/CONVENTIONS.md), [tương thích và phiên bản](vi/COMPATIBILITY.md), [đặc tả](spec.md)
+- [Hướng dẫn](vi/guides/): [viết module](vi/guides/module-authoring.md), [plugin](en/guides/plugins.md), [API công khai](vi/guides/public-api.md), [nâng cấp](vi/guides/upgrading.md)
+- Tham chiếu: [SDK Go](vi/reference/go/README.md), [SDK web](vi/reference/web/README.md), [cấu hình](vi/reference/config.md)
+- Gặp lỗi: [xử lý sự cố](vi/guides/troubleshooting.md)
 
 ## Vận hành
 
-- [Runbook](runbook.md), [diễn tập](drills.md), [hiệu năng](PERF.md), [phát hành](RELEASING.md)
+- [Runbook](vi/runbook.md), [diễn tập](vi/drills.md), [hiệu năng](PERF.md), [phát hành](vi/RELEASING.md)
 
 ## Quyết định
 

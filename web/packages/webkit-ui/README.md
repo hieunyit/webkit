@@ -2,7 +2,7 @@
 
 Component giao diện (Radix + Tailwind), template trang, form và design token. Dùng cho mọi màn hình của app và plugin để giao diện và trạng thái lỗi nhất quán.
 
-> **Chưa publish.** Gói này chưa có trên registry nào ([quy trình phát hành](https://github.com/hieunyit/webkit/blob/master/docs/RELEASING.md)). Hiện dùng trong workspace `web/` của repo, hoặc qua `create-webkit-app --webkit-path <checkout>` (dependency `file:`).
+> **Chưa publish.** Gói này chưa có trên registry nào ([quy trình phát hành](https://github.com/hieunyit/webkit/blob/master/docs/vi/RELEASING.md)). Hiện dùng trong workspace `web/` của repo, hoặc qua `create-webkit-app --webkit-path <checkout>` (dependency `file:`).
 
 ## Dùng trong repo
 
@@ -33,10 +33,10 @@ Tailwind của app phải dùng preset [web/tailwind.preset.js](https://github.c
 
 | Nhóm | Export tiêu biểu | Tham chiếu |
 |---|---|---|
-| Trang và bố cục | `ListPage`, `DetailPage`, `FormPage`, `FormDialog`, `HubPage`, `Wizard`, `SettingsLayout`, `PageHeader` | [ui-layout](https://github.com/hieunyit/webkit/blob/master/docs/reference/web/ui-layout.md) |
-| Dữ liệu | `DataTable`, `Table`, `DataRegion`, `EmptyState`, `ErrorState`, `Badge`, `Card` | [ui-data](https://github.com/hieunyit/webkit/blob/master/docs/reference/web/ui-data.md) |
-| Form | `Button`, `Input`, `Select`, `FormField`, `useWebkitForm`, `useConflict412`, `SchemaForm`, `UploadField` | [ui-forms](https://github.com/hieunyit/webkit/blob/master/docs/reference/web/ui-forms.md) |
-| Phản hồi và token | `Dialog`, `ConfirmDialog`, `useToast`, `Tabs`, `DropdownMenu`, `Tooltip`, `WEBKIT_TOKENS`, `cn` | [ui-feedback](https://github.com/hieunyit/webkit/blob/master/docs/reference/web/ui-feedback.md) |
+| Trang và bố cục | `ListPage`, `DetailPage`, `FormPage`, `FormDialog`, `HubPage`, `Wizard`, `SettingsLayout`, `PageHeader` | [ui-layout](https://github.com/hieunyit/webkit/blob/master/docs/vi/reference/web/ui-layout.md) |
+| Dữ liệu | `DataTable`, `Table`, `DataRegion`, `EmptyState`, `ErrorState`, `Badge`, `Card` | [ui-data](https://github.com/hieunyit/webkit/blob/master/docs/vi/reference/web/ui-data.md) |
+| Form | `Button`, `Input`, `Select`, `FormField`, `useWebkitForm`, `useConflict412`, `SchemaForm`, `UploadField` | [ui-forms](https://github.com/hieunyit/webkit/blob/master/docs/vi/reference/web/ui-forms.md) |
+| Phản hồi và token | `Dialog`, `ConfirmDialog`, `useToast`, `Tabs`, `DropdownMenu`, `Tooltip`, `WEBKIT_TOKENS`, `cn` | [ui-feedback](https://github.com/hieunyit/webkit/blob/master/docs/vi/reference/web/ui-feedback.md) |
 
 ## Ví dụ
 
@@ -76,7 +76,7 @@ export function ServerList({ rows, loading }: { rows: Server[]; loading: boolean
 ## Xem thêm
 
 - Storybook: `cd web && npm run storybook` (cổng 6006)
-- [Chỉ mục tham chiếu web](https://github.com/hieunyit/webkit/blob/master/docs/reference/web/README.md)
+- [Chỉ mục tham chiếu web](https://github.com/hieunyit/webkit/blob/master/docs/vi/reference/web/README.md)
 - Danh sách export đầy đủ: [web/api-surface/webkit-ui.api.txt](https://github.com/hieunyit/webkit/blob/master/web/api-surface/webkit-ui.api.txt)
 
 Giấy phép MIT.

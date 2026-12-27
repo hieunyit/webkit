@@ -1,6 +1,6 @@
-// Package apisurface guards the public Go API of webkit (X8, docs/guides/public-api.md): only the packages listed
+// Package apisurface guards the public Go API of webkit (X8, docs/vi/guides/public-api.md): only the packages listed
 // in public may live outside go/internal. Adding a public package is a deliberate API decision: update the list,
-// docs/guides/public-api.md and docs/DECISIONS.md together.
+// docs/vi/guides/public-api.md and docs/DECISIONS.md together.
 package apisurface
 
 import (
@@ -20,7 +20,7 @@ const (
 )
 
 // public is the complete importable surface of github.com/hieunyit/webkit/go/... (paths relative to go/), with the
-// stability tier of each package. It is the single source: the table in docs/guides/public-api.md and every prose
+// stability tier of each package. It is the single source: the table in docs/vi/guides/public-api.md and every prose
 // count of public packages are checked against it by docs_test.go.
 var public = []struct{ Path, Tier string }{
 	{"api/coreapi", TierStable},
@@ -103,7 +103,7 @@ func TestL_X8_PublicPackagesAreAllowListed(t *testing.T) {
 	for _, p := range got {
 		if !slices.Contains(publicPaths(), p) {
 			t.Errorf("go/%s is importable by downstream apps but not in the public allow-list: move it under go/internal/ "+
-				"or, if it is a deliberate public API, add it here, to docs/guides/public-api.md and docs/DECISIONS.md", p)
+				"or, if it is a deliberate public API, add it here, to docs/vi/guides/public-api.md and docs/DECISIONS.md", p)
 		}
 	}
 	for _, p := range publicPaths() {
@@ -132,7 +132,7 @@ func TestL_X8_OutsideCodeUsesPublicSurfaceOnly(t *testing.T) {
 				return err
 			}
 			if strings.Contains(string(b), "hieunyit/webkit/go/internal/") {
-				t.Errorf("%s imports github.com/hieunyit/webkit/go/internal/...: use the public API (docs/guides/public-api.md)", p)
+				t.Errorf("%s imports github.com/hieunyit/webkit/go/internal/...: use the public API (docs/vi/guides/public-api.md)", p)
 			}
 			return nil
 		})

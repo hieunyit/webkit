@@ -242,7 +242,7 @@ Máy chạy chung với các container khác và các agent khác chạy test so
 - **Goroutine** tăng một bậc lúc 05:54Z, từ khoảng 45 lên khoảng 58, rồi giữ phẳng trong suốt giờ thứ 3 mà không tăng tuyến tính.
 - Bậc tăng này trùng lúc máy chạy test nặng song song. Cách giải thích hợp lý: độ trễ tăng làm k6 mở thêm VU và kết nối keep-alive, mỗi kết nối giữ một goroutine. Đây không phải dấu hiệu rò rỉ.
 - Chưa xác nhận được nguyên nhân bằng goroutine dump, vì binary không mở pprof.
-- **Đã thêm (PRF-01):** `/debug/pprof` trên cổng ops, sau cấu hình `observability.pprof` (mặc định tắt, [runbook](runbook.md)). Lần soak sau so dump đầu và cuối; nguyên nhân của lần đo này vẫn chưa được xác nhận.
+- **Đã thêm (PRF-01):** `/debug/pprof` trên cổng ops, sau cấu hình `observability.pprof` (mặc định tắt, [runbook](vi/runbook.md)). Lần soak sau so dump đầu và cuối; nguyên nhân của lần đo này vẫn chưa được xác nhận.
 
 ## Q — DBA: Q2 (vận hành DB, ngân sách kết nối, PgBouncer, plugin)
 

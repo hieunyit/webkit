@@ -24,7 +24,7 @@ import (
 // types have no field that points at a core service, the core pool, a key or the config, so even a plugin that
 // reflects over its Deps (reflect is banned by pluginlint anyway) finds nothing but funcs it may already call.
 // Closures are opaque to reflect; only unsafe, linkname or cgo (banned too) could read what they capture, which is
-// why docs/guides/plugin-isolation.md treats in-process plugins as trusted code and an out-of-process plugin as the
+// why docs/en/guides/plugin-isolation.md treats in-process plugins as trusted code and an out-of-process plugin as the
 // boundary for untrusted code.
 //
 // On top of the shape, Seal adds the plugin-only rules: Settings reads only the plugin's own keys, Services only the

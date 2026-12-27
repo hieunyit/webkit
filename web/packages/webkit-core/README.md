@@ -2,7 +2,7 @@
 
 Phần lõi không có giao diện của frontend webkit: client API, phiên đăng nhập, quyền, module, i18n và tuỳ chọn người dùng. Cần nó khi viết bất kỳ màn hình nào gọi API webkit.
 
-> **Chưa publish.** Gói này chưa có trên registry nào ([quy trình phát hành](https://github.com/hieunyit/webkit/blob/master/docs/RELEASING.md)). Hiện dùng trong workspace `web/` của repo, hoặc qua `create-webkit-app --webkit-path <checkout>` (dependency `file:`).
+> **Chưa publish.** Gói này chưa có trên registry nào ([quy trình phát hành](https://github.com/hieunyit/webkit/blob/master/docs/vi/RELEASING.md)). Hiện dùng trong workspace `web/` của repo, hoặc qua `create-webkit-app --webkit-path <checkout>` (dependency `file:`).
 
 ## Dùng trong repo
 
@@ -22,9 +22,9 @@ Peer dependencies: `react` và `react-dom` (`^18.3.0 || ^19.0.0`).
 
 | Nhóm | Export tiêu biểu | Tham chiếu |
 |---|---|---|
-| API và lỗi | `createApiClient`, `createTypedClient`, `ApiError`, `describeError`, kiểu `paths`, schema zod | [core-api](https://github.com/hieunyit/webkit/blob/master/docs/reference/web/core-api.md) |
-| Phiên, quyền, theme, i18n, tuỳ chọn | `useAuth`, `usePermission`, `Can`, `useTheme`, `formatDateTime`, `usePreferenceActions` | [core-session](https://github.com/hieunyit/webkit/blob/master/docs/reference/web/core-session.md) |
-| Module, plugin, slot, bulk | `defineModule`, `loadPlugins`, `Slot`, `defineBulkAction`, `batchItems` | [core-modules](https://github.com/hieunyit/webkit/blob/master/docs/reference/web/core-modules.md) |
+| API và lỗi | `createApiClient`, `createTypedClient`, `ApiError`, `describeError`, kiểu `paths`, schema zod | [core-api](https://github.com/hieunyit/webkit/blob/master/docs/vi/reference/web/core-api.md) |
+| Phiên, quyền, theme, i18n, tuỳ chọn | `useAuth`, `usePermission`, `Can`, `useTheme`, `formatDateTime`, `usePreferenceActions` | [core-session](https://github.com/hieunyit/webkit/blob/master/docs/vi/reference/web/core-session.md) |
+| Module, plugin, slot, bulk | `defineModule`, `loadPlugins`, `Slot`, `defineBulkAction`, `batchItems` | [core-modules](https://github.com/hieunyit/webkit/blob/master/docs/vi/reference/web/core-modules.md) |
 
 ## Ví dụ
 
@@ -58,8 +58,8 @@ export default defineModule({
 
 ## Xem thêm
 
-- [Chỉ mục tham chiếu web](https://github.com/hieunyit/webkit/blob/master/docs/reference/web/README.md)
-- [API công khai](https://github.com/hieunyit/webkit/blob/master/docs/guides/public-api.md)
+- [Chỉ mục tham chiếu web](https://github.com/hieunyit/webkit/blob/master/docs/vi/reference/web/README.md)
+- [API công khai](https://github.com/hieunyit/webkit/blob/master/docs/vi/guides/public-api.md)
 - Danh sách export đầy đủ: [web/api-surface/webkit-core.api.txt](https://github.com/hieunyit/webkit/blob/master/web/api-surface/webkit-core.api.txt)
 
 Giấy phép MIT.

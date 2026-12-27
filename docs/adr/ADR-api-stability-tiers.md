@@ -6,7 +6,7 @@
 
 ## Context
 
-`docs/guides/public-api.md` promises SemVer for every exported name of the public Go packages: signatures are never
+`docs/vi/guides/public-api.md` promises SemVer for every exported name of the public Go packages: signatures are never
 changed or removed inside a major. PR #89 added `Deps.Machines`, `Machines`, `MachineIntent`, `MachineRef`,
 `EnrollmentIntent`, `EnrollmentRef`, `Capabilities.MachineTx`, `MachineOnly`, `TransactionalReplay` and
 `RouteSpec.Machine` next to the older `human_tx` surface (`Human`, `HumanIntent`, `Deps.Human`, `Capabilities.HumanTx`)
@@ -26,7 +26,7 @@ Three tiers. The default is `stable`.
 Experimental can be declared at two levels:
 
 - **Symbol:** the doc comment has a line starting `// Experimental:` (like `// Deprecated:`). Symbols are listed under
-  "## Experimental" in `docs/guides/public-api.md`. `go/internal/apisurface/experimental_test.go` fails when a marker and
+  "## Experimental" in `docs/vi/guides/public-api.md`. `go/internal/apisurface/experimental_test.go` fails when a marker and
   that list disagree, naming the symbol and the file to fix.
 - **Package:** the Tier column of the public package table (ARC-01).
 

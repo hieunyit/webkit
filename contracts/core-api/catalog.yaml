@@ -5,7 +5,7 @@
 #     module.PluginManifest.Validate (capabilities.core_read must name a view below);
 #   - generated, checked for drift by `go test ./contracts/core-api` (regenerate: `make core-api-gen`):
 #     compatibility.yaml, the coreApiView enum of tools/webkit-plugin/plugin.schema.json and the table in
-#     docs/guides/plugin-isolation.md;
+#     docs/en/guides/plugin-isolation.md;
 #   - the DB contract test (go/internal/platform/pluginiso, catalog_contract_test.go): after all migrations, schema
 #     core_api must hold exactly these objects with these columns / signatures, security_barrier views revoked from
 #     PUBLIC that gate rows with core.plugin_may_read('<id>'), and core.plugin_may_read must keep the views flagged
@@ -153,7 +153,7 @@ objects:
   - id: stats_logins_daily
     kind: view
     version: 1
-    summary: Logins per UTC day and result (aggregate over the whole audit log; no time-range pushdown). Deprecation planned; use stats_logins_range (docs/guides/reporting.md).
+    summary: Logins per UTC day and result (aggregate over the whole audit log; no time-range pushdown). Deprecation planned; use stats_logins_range (docs/en/guides/reporting.md).
     columns:
       - {name: day, type: date}
       - {name: result, type: text}
@@ -172,7 +172,7 @@ objects:
   - id: stats_audit_daily
     kind: view
     version: 1
-    summary: Audit entries per UTC day, module, action and result (aggregate over the whole audit log, every module). Deprecation planned; use stats_audit_range (docs/guides/reporting.md).
+    summary: Audit entries per UTC day, module, action and result (aggregate over the whole audit log, every module). Deprecation planned; use stats_audit_range (docs/en/guides/reporting.md).
     columns:
       - {name: day, type: date}
       - {name: module, type: text}
@@ -344,7 +344,7 @@ objects:
   # ---- core.plugin_core_api_allowed in 202612281400_core_api_function_signatures.sql); the body gates the caller with
   # ---- core.plugin_may_read('<view>') like the view (same data obligations) and returns exactly the view's columns.
   # ---- Keyset pagination with id tie-breaker, hard limits in SQL, no e-mail. experimental until the Go SDK (Agent 07)
-  # ---- has used them for one release. Guide: docs/guides/core-api/directory.md.
+  # ---- has used them for one release. Guide: docs/en/guides/core-api/directory.md.
 
   - id: users_search
     kind: function
@@ -668,7 +668,7 @@ datasets:
 # ---- only (maps_to) and grants exactly them: the view, the read functions granted with it, and the datasets listed.
 # ---- Resolution is ResolveLogical; the expansion is recorded in tools/webkit-plugin/capability-catalog.json and frozen
 # ---- like a profile version (changing maps_to needs WEBKIT_CORE_API_ALLOW_BREAKING=1 and means approving again).
-# ---- No view is dropped here: deprecation path in docs/guides/plugin-profiles.md ("Logical capabilities").
+# ---- No view is dropped here: deprecation path in docs/vi/guides/plugin-profiles.md ("Logical capabilities").
 logical_capabilities:
   - id: reporting.audit.aggregate
     summary: Audit entries per UTC day, module, action and result (aggregate counts).

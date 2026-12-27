@@ -2,7 +2,7 @@
 
 Lớp ứng dụng: `createApp` (provider, router, shell), trang lỗi, URL state, thao tác hàng loạt và import/export. Ứng dụng webkit nào cũng bắt đầu từ `createApp`.
 
-> **Chưa publish.** Gói này chưa có trên registry nào ([quy trình phát hành](https://github.com/hieunyit/webkit/blob/master/docs/RELEASING.md)). Hiện dùng trong workspace `web/` của repo, hoặc qua `create-webkit-app --webkit-path <checkout>` (dependency `file:`).
+> **Chưa publish.** Gói này chưa có trên registry nào ([quy trình phát hành](https://github.com/hieunyit/webkit/blob/master/docs/vi/RELEASING.md)). Hiện dùng trong workspace `web/` của repo, hoặc qua `create-webkit-app --webkit-path <checkout>` (dependency `file:`).
 
 ## Dùng trong repo
 
@@ -29,7 +29,7 @@ Peer dependencies: `react` và `react-dom` (`^18.3.0 || ^19.0.0`). Cấu hình C
 | Import/export | `ImportWizard`, `ExportDialog`, `downloadListCsv`, `parseCsv` |
 | Báo lỗi | `installGlobalErrorReporting`, `useOnlineStatus` |
 
-Tham chiếu: [webkit-app](https://github.com/hieunyit/webkit/blob/master/docs/reference/web/webkit-app.md).
+Tham chiếu: [webkit-app](https://github.com/hieunyit/webkit/blob/master/docs/vi/reference/web/webkit-app.md).
 
 ## Ví dụ
 
@@ -47,11 +47,11 @@ const hello = defineModule({
 createApp({ modules: [hello], brand: { name: 'Acme', primaryColor: '#2563eb' } }).mount('#root');
 ```
 
-App gọi API ở `/api/v1` cùng origin. Chạy với server thật: [getting-started](https://github.com/hieunyit/webkit/blob/master/docs/getting-started.md).
+App gọi API ở `/api/v1` cùng origin. Chạy với server thật: [getting-started](https://github.com/hieunyit/webkit/blob/master/docs/vi/getting-started.md).
 
 ## Xem thêm
 
-- [Chỉ mục tham chiếu web](https://github.com/hieunyit/webkit/blob/master/docs/reference/web/README.md)
+- [Chỉ mục tham chiếu web](https://github.com/hieunyit/webkit/blob/master/docs/vi/reference/web/README.md)
 - [App demo](https://github.com/hieunyit/webkit/blob/master/web/apps/demo/src/main.tsx)
 - Danh sách export đầy đủ: [web/api-surface/webkit-app.api.txt](https://github.com/hieunyit/webkit/blob/master/web/api-surface/webkit-app.api.txt)
 

@@ -47,7 +47,7 @@ services:
       test: ["CMD", "/mailpit", "readyz"]
       interval: 5s
       retries: 10
-  # Cache and rate limit counters, required by `serve`: app -> WEBKIT_REDIS_URL=redis://redis:6379/0 (docs/guides/redis.md). No password, so it listens on
+  # Cache and rate limit counters, required by `serve`: app -> WEBKIT_REDIS_URL=redis://redis:6379/0 (docs/vi/guides/redis.md). No password, so it listens on
   # this machine only; nothing is kept on disk.
   redis:
     image: redis:7.2-alpine

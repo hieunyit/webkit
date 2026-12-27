@@ -57,7 +57,7 @@ spec:
             severity: warning
           annotations:
             summary: "Job nền của module {{ "{{ $labels.module }}" }} đang chờ quá lâu trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#job-queue-bị-trễ"
+            runbook: "docs/vi/runbook.md#job-queue-bị-trễ"
         # Q1 / spec 7.3: the partitions CronJob keeps 3 months ahead; warn 7 days before the next month has none (the
         # rows would go to the DEFAULT partition, which also blocks DETACH PARTITION CONCURRENTLY). Every pod reports
         # the same value: min, not sum.
@@ -69,7 +69,7 @@ spec:
           annotations:
             summary: "Partition audit của tháng tới chưa được tạo trên {{ include "webkit.fullname" . }} (CronJob partitions)"
         # Redis outage: requests still work (PostgreSQL answers), but slower, and a revoked session or permission may
-        # be honoured by reads for up to 5s. Runbook: docs/guides/redis.md.
+        # be honoured by reads for up to 5s. Runbook: docs/vi/guides/redis.md.
         - alert: WebkitRedisFailing
           expr: sum by (namespace) (rate(webkit_redis_errors_total[5m])) > 0.1
           for: 10m
@@ -78,7 +78,7 @@ spec:
           annotations:
             summary: "Redis lỗi liên tục trên {{ include "webkit.fullname" . }}: đang đọc thẳng PostgreSQL"
         # P4a: requests queue for a DB connection (pool exhausted) on a pod for 10 minutes. rate(wait seconds) is the
-        # average number of waiters; it stays 0 while the pool has room. Runbook: docs/runbook.md "Pool DB chờ kết nối".
+        # average number of waiters; it stays 0 while the pool has room. Runbook: docs/vi/runbook.md "Pool DB chờ kết nối".
         # Q2: per pool: plugin="" is the core pool, plugin="<id>" a plugin's own pool (raise its limits.db_pool instead).
         - alert: WebkitDBPoolWaiting
           expr: |
@@ -89,7 +89,7 @@ spec:
             severity: warning
           annotations:
             summary: "Pod {{ "{{ $labels.pod }}" }} chờ kết nối DB kéo dài (pool đầy{{ "{{ if $labels.plugin }}, plugin {{ $labels.plugin }}{{ end }}" }}) trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#pool-db-chờ-kết-nối"
+            runbook: "docs/vi/runbook.md#pool-db-chờ-kết-nối"
         # Q2: planned Postgres connections (db.expected_replicas x (max_conns + LISTEN + plugin pools) + reserved) above
         # 80% of max_connections (or of the app role's CONNECTION LIMIT). Above 100% the pods refuse to start unless
         # db.allow_overcommit. One value per pod, identical: max, never sum. docs/PERF.md "Sizing".
@@ -100,7 +100,7 @@ spec:
             severity: warning
           annotations:
             summary: "Kế hoạch kết nối Postgres chiếm {{ "{{ $value | humanizePercentage }}" }} max_connections trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#pool-db-chờ-kết-nối"
+            runbook: "docs/vi/runbook.md#pool-db-chờ-kết-nối"
         # P1 (PLATFORM-EXT-PLAN §1.9.3): a plugin circuit breaker opened (N panics/5xx in the window). The plugin is
         # gated like a disabled one until its cooldown ends (it then returns by itself, audit plugin.recovered) or an
         # admin re-enables it (POST /plugins/{id}:enable). Warning on every trip; the two critical alerts below cover a
@@ -112,7 +112,7 @@ spec:
             severity: warning
           annotations:
             summary: "Plugin {{ "{{ $labels.plugin }}" }} bị ngắt (cầu dao) trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
+            runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
         # Three or more trips within the default backoff reset window (plugins.breaker.reset_after, 30 min): the plugin
         # recovers and fails again, each time with a longer cooldown.
         - alert: WebkitPluginTrippedRepeatedly
@@ -122,7 +122,7 @@ spec:
             severity: critical
           annotations:
             summary: "Plugin {{ "{{ $labels.plugin }}" }} bị ngắt lặp lại (từ 3 lần trong 30 phút) trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
+            runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
         # Tripped with no recovery deadline (breaker_exhausted, or plugins.breaker.auto_recover=false): only :enable helps.
         - alert: WebkitPluginBreakerExhausted
           expr: max by (plugin) (webkit_plugin_tripped) > 0 and max by (plugin) (webkit_plugin_tripped_until_timestamp_seconds) == 0
@@ -131,7 +131,7 @@ spec:
             severity: critical
           annotations:
             summary: "Plugin {{ "{{ $labels.plugin }}" }} bị ngắt và không tự phục hồi, cần quản trị viên bật lại, trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
+            runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
         # A breaker transition committed but the plugin_read/core_api grants could not be re-applied (phase trip: the
         # tripped plugin's role may still hold grants; recover: it holds fewer than it should). Retried every few seconds;
         # this fires while the database refuses the re-apply.
@@ -142,7 +142,7 @@ spec:
             severity: critical
           annotations:
             summary: "Plugin {{ "{{ $labels.plugin }}" }}: không áp lại được quyền sau khi cầu dao đổi trạng thái ({{ "{{ $labels.phase }}" }}) trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
+            runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
         # P1: a plugin failed at startup (Init/DB error, capability violation, incompatible, missing dependency).
         - alert: WebkitPluginFailed
           expr: max by (plugin) (webkit_plugin_state{state="failed"}) > 0
@@ -151,7 +151,7 @@ spec:
             severity: warning
           annotations:
             summary: "Plugin {{ "{{ $labels.plugin }}" }} không khởi động được trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
+            runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
         # P1: events and jobs held back while a plugin is not enabled (they run after it is enabled again).
         - alert: WebkitPluginBacklog
           expr: max by (plugin) (webkit_plugin_backlog) > {{ .Values.metrics.prometheusRule.thresholds.pluginBacklog | default 1000 }}
@@ -160,7 +160,7 @@ spec:
             severity: warning
           annotations:
             summary: "Plugin {{ "{{ $labels.plugin }}" }} đang tắt và tồn đọng event/job trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
+            runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
         # P7 (review H1): the core watchdog terminated a plugin DB session (idle in transaction, a statement past the
         # ceiling, an advisory lock held, a core session blocked). Each one also counts toward the plugin's breaker.
         - alert: WebkitPluginWatchdogTerminations
@@ -171,7 +171,7 @@ spec:
             category: security
           annotations:
             summary: "Watchdog đã ngắt phiên DB của plugin {{ "{{ $labels.plugin }}" }} ({{ "{{ $labels.reason }}" }}) trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
+            runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
         # P7 re-review: queued plugin audit entries the core could not chain (duplicate/replay, append error) were moved
         # to core.audit_plugin_quarantine. Nothing is lost, but the entries are outside the chain until reviewed.
         - alert: WebkitAuditPluginQuarantined
@@ -182,7 +182,7 @@ spec:
             category: security
           annotations:
             summary: "Audit của plugin {{ "{{ $labels.plugin }}" }} bị cách ly ({{ "{{ $labels.reason }}" }}) trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
+            runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
         # Plugin audit entries queued in core.audit_plugin_pending and not chained yet (all plugins; each pod measures the
         # same table, hence max). At core.plugin_grants.audit_max_pending (10000 per plugin by default) the plugin's
         # audited writes are refused, so warn well before.
@@ -193,7 +193,7 @@ spec:
             severity: warning
           annotations:
             summary: "Hàng đợi audit của plugin còn {{ "{{ $value }}" }} dòng chưa nối chuỗi trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
+            runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
         # P7 (review C2/Low): a queued plugin audit entry did not carry a valid entry MAC (raw SQL on core_api.audit_append).
         - alert: WebkitAuditPluginForged
           expr: sum by (plugin) (increase(webkit_audit_plugin_forged_total[15m])) > 0
@@ -203,7 +203,7 @@ spec:
             category: security
           annotations:
             summary: "Plugin {{ "{{ $labels.plugin }}" }} ghi audit giả (MAC sai) trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
+            runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
         - alert: WebkitFailedLoginSpike
           expr: sum(increase(webkit_auth_login_failures_total[5m])) > {{ .Values.metrics.prometheusRule.thresholds.failedLoginsPer5m }}
           for: 5m
@@ -211,7 +211,7 @@ spec:
             severity: critical
           annotations:
             summary: "Đăng nhập thất bại tăng vọt trên {{ include "webkit.fullname" . }}"
-        # OPS-08: SLO availability {{ .Values.metrics.prometheusRule.slo.availability }} per month; error budget burn rate (see docs/runbook.md)
+        # OPS-08: SLO availability {{ .Values.metrics.prometheusRule.slo.availability }} per month; error budget burn rate (see docs/vi/runbook.md)
         - alert: WebkitSLOErrorBudgetFastBurn
           expr: |
             (sum(rate(webkit_http_requests_total{status=~"5.."}[1h])) / sum(rate(webkit_http_requests_total[1h])))
@@ -240,7 +240,7 @@ spec:
 {{- $sec := .Values.metrics.prometheusRule.securityAlerts | default dict }}
 {{- if $sec.enabled }}
     # SEC-27 / spec 9.4: security events (webkit_security_events_total{action}, incremented when the audit entry is
-    # written). for: 0m — one event is enough. Runbook: docs/runbook.md section 10; SIEM rules: docs/guides/siem.md.
+    # written). for: 0m — one event is enough. Runbook: docs/vi/runbook.md section 10; SIEM rules: docs/vi/guides/siem.md.
     - name: webkit.security
       rules:
         - alert: WebkitBreakGlassUsed
@@ -252,7 +252,7 @@ spec:
           annotations:
             summary: "Tài khoản khẩn cấp (break-glass) vừa được dùng trên {{ include "webkit.fullname" . }}"
             description: "sso.break_glass: đăng nhập cục bộ khi SSO bắt buộc. Xác minh với người dùng ngay; xem audit_events action=sso.break_glass."
-            runbook: "docs/runbook.md#103-break-glass"
+            runbook: "docs/vi/runbook.md#103-break-glass"
         - alert: WebkitSuperAdminGranted
           expr: {{ include "webkit.securityEventFired" (dict "match" "action=\"rbac.super_admin_granted\"" "window" ($sec.eventWindow | default "10m")) }}
           for: 0m
@@ -261,7 +261,7 @@ spec:
             category: security
           annotations:
             summary: "Vai trò super_admin vừa được gán trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#104-gán-super-admin"
+            runbook: "docs/vi/runbook.md#104-gán-super-admin"
         - alert: WebkitMFADisabled
           expr: {{ include "webkit.securityEventFired" (dict "match" "action=~\"mfa.disabled|mfa.reset\"" "window" ($sec.eventWindow | default "10m")) }}
           for: 0m
@@ -270,7 +270,7 @@ spec:
             category: security
           annotations:
             summary: "MFA của một tài khoản vừa bị tắt hoặc reset ({{ "{{ $labels.action }}" }}) trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#105-tắt-hoặc-reset-mfa"
+            runbook: "docs/vi/runbook.md#105-tắt-hoặc-reset-mfa"
         - alert: WebkitBulkRead
           expr: {{ include "webkit.securityEventFired" (dict "match" "action=\"security.bulk_read\"" "window" ($sec.eventWindow | default "10m")) }}
           for: 0m
@@ -279,7 +279,7 @@ spec:
             category: security
           annotations:
             summary: "Một tài khoản đọc hơn 20.000 bản ghi trong 1 giờ trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#106-đọc-hàng-loạt"
+            runbook: "docs/vi/runbook.md#106-đọc-hàng-loạt"
         - alert: WebkitExportRateHigh
           expr: |
             sum(increase(webkit_security_events_total{action=~"export.created|export.downloaded"}[1h]))
@@ -290,7 +290,7 @@ spec:
             category: security
           annotations:
             summary: "Số lượt tạo/tải file xuất dữ liệu trong 1 giờ vượt {{ $sec.exportsPerHour | default 20 }} trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#107-xuất-dữ-liệu-bất-thường"
+            runbook: "docs/vi/runbook.md#107-xuất-dữ-liệu-bất-thường"
         - alert: WebkitIDTokenInvalidSignature
           expr: |
             sum(increase(webkit_security_events_total{action="sso.id_token_invalid"}[10m]))
@@ -301,7 +301,7 @@ spec:
             category: security
           annotations:
             summary: "ID token SSO sai chữ ký/không hợp lệ vượt {{ $sec.idTokenInvalidPer10m | default 5 }} lần trong 10 phút trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#108-id-token-sai-chữ-ký"
+            runbook: "docs/vi/runbook.md#108-id-token-sai-chữ-ký"
         # Audit forwarder (gap #3). The outbox is one shared table: max over pods, never sum.
         - alert: WebkitAuditForwardBacklog
           expr: |
@@ -314,7 +314,7 @@ spec:
             category: security
           annotations:
             summary: "Audit chuyển sang SIEM bị trễ (sự kiện cũ nhất chờ > {{ $sec.auditOutboxLagSeconds | default 900 }}s hoặc > {{ $sec.auditOutboxPending | default 1000 }} sự kiện) trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#109-chuyển-audit-sang-siem"
+            runbook: "docs/vi/runbook.md#109-chuyển-audit-sang-siem"
         - alert: WebkitAuditForwardFailing
           expr: sum(rate(webkit_audit_forward_failures_total{reason!="disabled"}[10m])) > 0
           for: {{ $sec.auditForwardFailingFor | default "15m" }}
@@ -323,7 +323,7 @@ spec:
             category: security
           annotations:
             summary: "Chuyển audit sang SIEM lỗi liên tục trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#109-chuyển-audit-sang-siem"
+            runbook: "docs/vi/runbook.md#109-chuyển-audit-sang-siem"
         - alert: WebkitAuditForwardDeadLetter
           expr: max(webkit_audit_outbox_dead_letter) > 0
           for: 0m
@@ -332,7 +332,7 @@ spec:
             category: security
           annotations:
             summary: "Có sự kiện audit nằm trong dead-letter (không tới được SIEM) trên {{ include "webkit.fullname" . }}"
-            runbook: "docs/runbook.md#109-chuyển-audit-sang-siem"
+            runbook: "docs/vi/runbook.md#109-chuyển-audit-sang-siem"
 {{- end }}
 {{- if .Values.monitoring.certManagerAlerts.enabled }}
     - name: webkit.certificates

@@ -311,12 +311,12 @@ func TestCoreAPIDirectoryFunctions(t *testing.T) {
 	}
 }
 
-// TestCoreAPIDirectoryGuideSQL runs every ```sql block of docs/guides/core-api/directory.md (the documented examples
+// TestCoreAPIDirectoryGuideSQL runs every ```sql block of docs/en/guides/core-api/directory.md (the documented examples
 // must parse, type-check and run against the migrated schema; in a transaction rolled back, as the core role).
 func TestCoreAPIDirectoryGuideSQL(t *testing.T) {
 	pool := connectDB(t)
 	ctx := context.Background()
-	raw, err := os.ReadFile("../../../../docs/guides/core-api/directory.md")
+	raw, err := os.ReadFile("../../../../docs/en/guides/core-api/directory.md")
 	if err != nil {
 		t.Fatal(err)
 	}

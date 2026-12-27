@@ -258,9 +258,9 @@ func TestRedis_ErrorReplyIsNotAnOutage(t *testing.T) {
 	}
 }
 
-const redisGuide = "../../../../docs/guides/redis.md"
+const redisGuide = "../../../../docs/vi/guides/redis.md"
 
-// documentedACL returns the ACL SETUSER line of docs/guides/redis.md.
+// documentedACL returns the ACL SETUSER line of docs/vi/guides/redis.md.
 func documentedACL(t *testing.T) string {
 	t.Helper()
 	b, err := os.ReadFile(redisGuide)

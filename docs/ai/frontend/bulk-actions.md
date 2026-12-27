@@ -47,7 +47,7 @@ Nút của người thiếu quyền bị khoá kèm lý do, không bị ẩn.
 
 ## Phía server
 
-Route `:batch<Action>` đăng ký bằng `Router.Batch` và [platform/batch](../../../go/platform/batch). Hợp đồng và giới hạn: [bulk actions](../../guides/bulk-actions.md). Server kiểm quyền và version **từng mục**.
+Route `:batch<Action>` đăng ký bằng `Router.Batch` và [platform/batch](../../../go/platform/batch). Hợp đồng và giới hạn: [bulk actions](../../vi/guides/bulk-actions.md). Server kiểm quyền và version **từng mục**.
 
 ## Import và export
 

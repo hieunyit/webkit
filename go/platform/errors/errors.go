@@ -3,7 +3,7 @@
 //
 // It re-exports the implementation in go/internal/platform/errors (same types, so errors.As and apierr.As work
 // across both). Framework-only wiring (base URL, request id injection) and constructors for core-only codes
-// (login, MFA, CSRF, SSO, last super admin...) are deliberately not exported here: see docs/guides/public-api.md.
+// (login, MFA, CSRF, SSO, last super admin...) are deliberately not exported here: see docs/vi/guides/public-api.md.
 package errors
 
 import (

@@ -1,11 +1,11 @@
 # Changelog
 
 Mọi thay đổi đáng chú ý của webkit được ghi ở đây. Định dạng theo [Keep a Changelog](https://keepachangelog.com/),
-version theo [SemVer](https://semver.org/) (chính sách: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
+version theo [SemVer](https://semver.org/) (chính sách: [docs/COMPATIBILITY.md](docs/vi/COMPATIBILITY.md)).
 Go module `github.com/hieunyit/webkit` và các gói npm `@hieunyit/webkit-*` cùng version trong 1.x. Bản phát hành đầu tiên là 1.0.0
 (tag `v1.0.0`): Go module và image; gói npm và Helm chart chưa publish. Từ sau 1.0.0, changelog của gói npm sinh bằng changesets
 (`web/.changeset`); file này tổng hợp cho cả repo.
-Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/upgrading.md](docs/guides/upgrading.md).
+Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/upgrading.md](docs/vi/guides/upgrading.md).
 
 ## [Unreleased]
 
@@ -405,7 +405,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 - Redis bắt buộc: trước khi nâng cấp, thêm `WEBKIT_REDIS_URL` vào Secret của app, sửa `networkPolicy.egress.redis` và cấp quyền cho tài khoản Redis (chi tiết ở mục Redis trong Breaking và `docs/guides/redis.md`).
 - Helm / Secret: với công cụ dùng `helm template` đặt `pluginDB.existingSecret` (`docs/runbook.md` 2.1b); release cũ còn giữ `WEBKIT_DB_MIGRATE_URL` trong Secret của app thì làm theo `NOTES.txt` của chart.
 - Role plugin: `pg_hba` phải cho role `webkit_plugin_<id>` đăng nhập từ Job migrate; chạy `webkit-plugin sync` sau khi nâng cấp.
-- Migration: chạy `migrate` (gồm `202612290505` và `202612290506` cho `machine_tx`) trước khi triển khai binary mới. `202612290506` chỉ thay thân hàm `core_api.machine_require`, giữ nguyên chữ ký. Dùng `machine_tx` cần đủ bốn khoá `tls.*` và `machine_ca.*` ([tham chiếu cấu hình](docs/reference/config.md)). `202612290505` đã được sửa tại chỗ vì chưa phát hành; goose không chạy lại migration đã áp dụng. `202612290300` và `202612281310` khoá bảng trong lúc dựng index.
+- Migration: chạy `migrate` (gồm `202612290505` và `202612290506` cho `machine_tx`) trước khi triển khai binary mới. `202612290506` chỉ thay thân hàm `core_api.machine_require`, giữ nguyên chữ ký. Dùng `machine_tx` cần đủ bốn khoá `tls.*` và `machine_ca.*` ([tham chiếu cấu hình](docs/vi/reference/config.md)). `202612290505` đã được sửa tại chỗ vì chưa phát hành; goose không chạy lại migration đã áp dụng. `202612290300` và `202612281310` khoá bảng trong lúc dựng index.
 - Cấu hình: kiểm tra `app.deploy_env` thuộc enum hợp lệ (`prod` nay là `production`, tiền tố Redis đổi theo) và `policies.inactive_lock_days` là `0` hoặc >= 8. Plugin `isolated` chưa có bản duyệt khớp sẽ ở `pending_approval`.
 - Script vận hành: thêm `--confirm-database` cho `anonymize-copy`; xử lý mã thoát khác 0 của `rotate-keys`.
 - Đổi public API Go / npm: `Deps.HTTP` là `module.HTTPClient` (dùng `StdClient()`), `batchTarget` thành `batchItems`, thao tác lô gửi `items: [{id, version}]`, npm scope `@hieunyit`, package inventory chuyển sang `plugins/inventory`.
@@ -414,7 +414,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 ### Nền tảng ban đầu
 
 Chưa có tag `v1.0.0` và chưa publish (Go module private, npm GitHub Packages và Helm OCI đang tạm dừng). 1.0.0 là version mục tiêu;
-các commit dưới đây mới ở local. Khi gắn tag, mục này chuyển thành `## [1.0.0] - <ngày>` (xem [docs/RELEASING.md](docs/RELEASING.md)).
+các commit dưới đây mới ở local. Khi gắn tag, mục này chuyển thành `## [1.0.0] - <ngày>` (xem [docs/RELEASING.md](docs/vi/RELEASING.md)).
 
 #### Lõi và module (Wave A-H, `94ba38f`)
 - Khung modular monolith: `go/module` (hợp đồng `Module`, `Router`, `Deps`, `Extensions`), `go/webkit`

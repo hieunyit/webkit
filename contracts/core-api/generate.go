@@ -16,7 +16,7 @@ import (
 const (
 	CompatibilityFile = "contracts/core-api/compatibility.yaml"
 	PluginSchemaFile  = "tools/webkit-plugin/plugin.schema.json"
-	DocsFile          = "docs/guides/plugin-isolation.md"
+	DocsFile          = "docs/en/guides/plugin-isolation.md"
 )
 
 // Markers of the generated table in DocsFile.
@@ -161,7 +161,7 @@ func (c *Catalog) PluginSchema(schema []byte) ([]byte, error) {
 	return out, nil
 }
 
-// Docs returns doc (the content of docs/guides/plugin-isolation.md) with the table between DocsBegin and DocsEnd
+// Docs returns doc (the content of docs/en/guides/plugin-isolation.md) with the table between DocsBegin and DocsEnd
 // regenerated from c.
 func (c *Catalog) Docs(doc []byte) ([]byte, error) {
 	s := string(doc)

@@ -44,7 +44,7 @@ export function dev(root, plugin, { once = false, genApi = true, log = console }
   const ok = devCycle(root, id, { first: true, genApi, log });
   if (once) return ok;
   log.log(`
-Run the app in other terminals (docs: README.md, docs/guides/plugins.md):
+Run the app in other terminals (docs: README.md, docs/en/guides/plugins.md):
   go run ./cmd/server migrate     # core + plugin schemas, the plugin's own DB role
   go run ./cmd/server serve       # API on :8080
   npm run dev -w @hieunyit/webkit-demo   # web (in web/)

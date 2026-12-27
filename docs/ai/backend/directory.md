@@ -35,7 +35,7 @@ capabilities:
 | `Groups.*` | `groups_public` |
 | `Memberships.*` | `group_members_public` |
 
-`Deps.Users` cần `users_public`; thêm `users_contact` mới có email, và email là PII ([users_contact](../../guides/plugin-isolation.md#users_contact-e-mail-is-personal-data)).
+`Deps.Users` cần `users_public`; thêm `users_contact` mới có email, và email là PII ([users_contact](../../en/guides/plugin-isolation.md#users_contact-e-mail-is-personal-data)).
 
 ## Ví dụ: kiểm người được gán
 
@@ -85,4 +85,4 @@ Ví dụ `Example_picker` và `Example_enrichment`: [`directory_test.go`](../../
 
 ## Nguồn
 
-[`directory.go`](../../../go/module/directory.go), [`sdk_directory.go`](../../../go/internal/platform/pluginiso/sdk_directory.go), [danh bạ SQL](../../guides/core-api/directory.md), [giao việc](../examples/user-assignment.md).
+[`directory.go`](../../../go/module/directory.go), [`sdk_directory.go`](../../../go/internal/platform/pluginiso/sdk_directory.go), [danh bạ SQL](../../en/guides/core-api/directory.md), [giao việc](../examples/user-assignment.md).

@@ -82,7 +82,7 @@ test('problems: registered codes, standard format, report counts', () => {
   assert.deepEqual(formatProblem(e), [
     'error WEBKIT-PERM-002: Plugin "assets" cannot search users',
     '  hint: webkit-plugin add capability iam.directory',
-    '  docs: docs/guides/core-api/directory.md',
+    '  docs: docs/en/guides/core-api/directory.md',
   ]);
   const r = new Report();
   r.section('S');

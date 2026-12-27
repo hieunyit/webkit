@@ -7,7 +7,7 @@ chuẩn. Dự án mới viết module nghiệp vụ (schema Postgres riêng, rou
 Bản phát hành: **1.0.0** (tag `v1.0.0`; Go module và image `ghcr.io/hieunyit/webkit`). Gói npm và Helm chart chưa publish ([CHANGELOG](CHANGELOG.md)).
 
 > Chưa có bản phát hành nào: Go module, npm GitHub Packages và Helm OCI **chưa publish** và đang tạm dừng. Chỉ dùng nội bộ,
-> qua checkout repo này (`--webkit-path` cho `create-webkit-app`). Quy trình tương lai: [docs/RELEASING.md](docs/RELEASING.md) (chưa kích hoạt).
+> qua checkout repo này (`--webkit-path` cho `create-webkit-app`). Quy trình tương lai: [docs/vi/RELEASING.md](docs/vi/RELEASING.md) (chưa kích hoạt).
 
 ## Tính năng
 
@@ -29,7 +29,7 @@ Bản phát hành: **1.0.0** (tag `v1.0.0`; Go module và image `ghcr.io/hieunyi
 cmd/server (main của bạn)
   webkit.New(webkit.MustLoadConfig()) + registerPlugins(app) + app.Run()   // plugin: plugins/*, sinh bởi make plugin-sync
       │
-      ├── lõi (go/internal/core/*, go/internal/plugins): danh sách đầy đủ ở docs/ARCHITECTURE.md, mục "Component lõi"
+      ├── lõi (go/internal/core/*, go/internal/plugins): danh sách đầy đủ ở docs/vi/ARCHITECTURE.md, mục "Component lõi"
       │      ▲ implement interface của go/module
       └── module nghiệp vụ ──► chỉ import go/module + go/platform/* (bề mặt public)
              mỗi module: schema Postgres riêng, migration goose riêng, route /api/v1/..., quyền, audit action, extension
@@ -37,18 +37,18 @@ cmd/server (main của bạn)
 
 - **Hợp đồng module** nằm ở `go/module`: `Module` (nhúng `module.Base`), `Router` (mỗi route phải khai đúng một trong
   `module.Require(...)`, `module.Authenticated()`, `module.Public()`), `Deps` (DB, Tx, Authz, Audit, Jobs, Events,
-  Notify, Settings, Config...), `Extensions`. Chi tiết: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+  Notify, Settings, Config...), `Extensions`. Chi tiết: [docs/vi/ARCHITECTURE.md](docs/vi/ARCHITECTURE.md).
 - **Bề mặt API public** là các gói Go liệt kê trong bảng có cột tầng (Stable / Experimental / Test-support) ở
-  [docs/guides/public-api.md](docs/guides/public-api.md). Mọi thứ khác nằm trong `go/internal` và có thể đổi bất kỳ lúc nào.
+  [docs/vi/guides/public-api.md](docs/vi/guides/public-api.md). Mọi thứ khác nằm trong `go/internal` và có thể đổi bất kỳ lúc nào.
 - API theo OpenAPI-first: `api/core.openapi.yaml` sinh model Go (`make gen-api`) và type TypeScript (`npm run gen:api`);
   spec của module được gộp vào `/api/docs`.
 
 ## Bắt đầu nhanh
 
-Chạy lần đầu, từng bước kèm kết quả mong đợi: [docs/getting-started.md](docs/getting-started.md).
+Chạy lần đầu, từng bước kèm kết quả mong đợi: [docs/vi/getting-started.md](docs/vi/getting-started.md).
 
 Yêu cầu: Docker, Node.js ^22.22.2, ^24.15.0 hoặc ≥ 26 (CI dùng 26), Go ≥ 1.26 (CI và image dùng 1.27; hoặc dùng image `golang:1.27` qua `make`). Phiên bản chi tiết:
-[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
+[docs/vi/COMPATIBILITY.md](docs/vi/COMPATIBILITY.md).
 
 ### 1. Hạ tầng dev
 
@@ -80,7 +80,7 @@ dùng `host.docker.internal` thay cho `localhost`.
 ### 3. Chạy server demo (lõi + plugin `plugins/inventory`)
 
 Cấu hình đọc từ `webkit.yaml` (đổi bằng `WEBKIT_CONFIG`), env `WEBKIT_<KHOÁ>` ghi đè. Bí mật chỉ đặt qua env.
-Key lạ, giá trị sai kiểu hoặc khoá page token ngắn hơn 32 byte làm app từ chối khởi động (`config.strict` mặc định `true`; phạm vi và ngoại lệ ở [tham chiếu cấu hình](docs/reference/config.md), xử lý ở [runbook](docs/runbook.md#20c-cảnh-báo-cấu-hình-lúc-khởi-động)).
+Key lạ, giá trị sai kiểu hoặc khoá page token ngắn hơn 32 byte làm app từ chối khởi động (`config.strict` mặc định `true`; phạm vi và ngoại lệ ở [tham chiếu cấu hình](docs/vi/reference/config.md), xử lý ở [runbook](docs/vi/runbook.md#20c-cảnh-báo-cấu-hình-lúc-khởi-động)).
 Keyring TOTP, CSRF và cookie SSO có dạng `<phiên bản>:<base64 32 byte>`; `WEBKIT_KEYS_PAGE_TOKEN` là một chuỗi bí mật, không đánh phiên bản:
 
 ```sh
@@ -89,7 +89,7 @@ export WEBKIT_DB_URL='postgres://webkit:webkit@localhost:5432/webkit?sslmode=dis
 export WEBKIT_KEYS_PAGE_TOKEN="$(openssl rand -base64 32)"
 export WEBKIT_KEYS_TOTP="$(k)" WEBKIT_KEYS_CSRF="$(k)" WEBKIT_KEYS_SSO_COOKIE="$(k)"
 export WEBKIT_SMTP_URL='smtp://localhost:1025?tls=none'   # Mailpit; tls=none chỉ hợp lệ khi app.deploy_env=dev
-export WEBKIT_REDIS_URL='redis://localhost:6379/0'         # bắt buộc khi serve (docs/guides/redis.md)
+export WEBKIT_REDIS_URL='redis://localhost:6379/0'         # bắt buộc khi serve (docs/vi/guides/redis.md)
 export WEBKIT_APP_BASE_URL='https://localhost:4174'        # địa chỉ trình duyệt sẽ mở (bước 4); link mời của create-admin dùng địa chỉ này
 
 go run ./cmd/server migrate                                   # lõi + plugin: tạo role webkit_plugin_inventory (dev: mật khẩu dẫn xuất)
@@ -97,7 +97,7 @@ go run ./cmd/server create-admin admin@example.test "Admin"   # in ra link mời
 go run ./cmd/server serve                                     # :8080 (API, SPA, /api/docs), ops :9090 (/metrics, /readyz)
 ```
 
-Lệnh CLI khác: `partitions`, `reset-mfa`, `anonymize-copy`, `rotate-keys`, `routes` (xem [docs/runbook.md](docs/runbook.md)).
+Lệnh CLI khác: `partitions`, `reset-mfa`, `anonymize-copy`, `rotate-keys`, `routes` (xem [docs/vi/runbook.md](docs/vi/runbook.md)).
 
 ### 4. Web
 
@@ -135,10 +135,10 @@ Chạy lần đầu: làm theo mục "Chạy lần đầu" trong `README.md` c�
 
 ## Viết module
 
-Vòng lặp hằng ngày (chạy, sinh lại mã, test, gate): [docs/guides/dev-loop.md](docs/guides/dev-loop.md). Đọc [docs/guides/module-authoring.md](docs/guides/module-authoring.md) (hợp đồng, pagination, `module.Write`,
-validate, crud, import, service, OpenAPI, frontend) và [docs/guides/bulk-actions.md](docs/guides/bulk-actions.md).
+Vòng lặp hằng ngày (chạy, sinh lại mã, test, gate): [docs/vi/guides/dev-loop.md](docs/vi/guides/dev-loop.md). Đọc [docs/vi/guides/module-authoring.md](docs/vi/guides/module-authoring.md) (hợp đồng, pagination, `module.Write`,
+validate, crud, import, service, OpenAPI, frontend) và [docs/vi/guides/bulk-actions.md](docs/vi/guides/bulk-actions.md).
 Plugin mẫu để chép: `plugins/inventory` (module đóng gói thành plugin: `plugin.yaml` khai năng lực, role DB và pool
-riêng, bật/tắt trên UI; xem [docs/guides/plugins.md](docs/guides/plugins.md)); module nhỏ nhất: `examples/hello`.
+riêng, bật/tắt trên UI; xem [docs/en/guides/plugins.md](docs/en/guides/plugins.md)); module nhỏ nhất: `examples/hello`.
 
 ```go
 // plugins/inventory/backend/module.go (rút gọn)
@@ -187,7 +187,7 @@ helm upgrade --install webkit deploy/helm/webkit -n <ns> -f my-values.yaml
 ```
 
 Trước khi cài: tạo Secret ứng dụng (`secrets.existingSecret`) và Secret `webkit-migrate-secrets` chứa
-`WEBKIT_DB_MIGRATE_URL`. Đang nâng cấp bản đã cài: đọc [hướng dẫn nâng cấp](docs/guides/upgrading.md) trước. Vận hành, rollback, xoay khoá, backup/PITR, cảnh báo: [docs/runbook.md](docs/runbook.md).
+`WEBKIT_DB_MIGRATE_URL`. Đang nâng cấp bản đã cài: đọc [hướng dẫn nâng cấp](docs/vi/guides/upgrading.md) trước. Vận hành, rollback, xoay khoá, backup/PITR, cảnh báo: [docs/vi/runbook.md](docs/vi/runbook.md).
 
 ## Kiểm thử
 
@@ -240,17 +240,17 @@ Makefile             build/test/lint/gen-api qua Docker
 - [Context CLI và Developer MCP](docs/ai/DEVELOPER-MCP.md) tra cứu cục bộ SDK, component, OpenAPI và capability theo yêu cầu.
 - [Hướng dẫn AI Agent](docs/ai/INDEX.md) giúp chọn tài liệu, mã mẫu và lệnh kiểm tra theo nhiệm vụ.
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): bản đồ gói, hợp đồng module, vòng đời, migration, cấu hình
-- [docs/guides/module-authoring.md](docs/guides/module-authoring.md), [docs/guides/bulk-actions.md](docs/guides/bulk-actions.md), [docs/guides/public-api.md](docs/guides/public-api.md)
-- [docs/CONVENTIONS.md](docs/CONVENTIONS.md): quy ước code và API
-- [docs/runbook.md](docs/runbook.md): vận hành
-- [docs/reference/config.md](docs/reference/config.md): mọi key cấu hình và biến `WEBKIT_*` tương ứng (sinh từ mã)
-- [docs/guides/upgrading.md](docs/guides/upgrading.md): nâng cấp, thay đổi phá vỡ và rollback
+- [docs/vi/ARCHITECTURE.md](docs/vi/ARCHITECTURE.md): bản đồ gói, hợp đồng module, vòng đời, migration, cấu hình
+- [docs/vi/guides/module-authoring.md](docs/vi/guides/module-authoring.md), [docs/vi/guides/bulk-actions.md](docs/vi/guides/bulk-actions.md), [docs/vi/guides/public-api.md](docs/vi/guides/public-api.md)
+- [docs/vi/CONVENTIONS.md](docs/vi/CONVENTIONS.md): quy ước code và API
+- [docs/vi/runbook.md](docs/vi/runbook.md): vận hành
+- [docs/vi/reference/config.md](docs/vi/reference/config.md): mọi key cấu hình và biến `WEBKIT_*` tương ứng (sinh từ mã)
+- [docs/vi/guides/upgrading.md](docs/vi/guides/upgrading.md): nâng cấp, thay đổi phá vỡ và rollback
 - [docs/PERF.md](docs/PERF.md): hiệu năng và sizing
 - [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md), [docs/DECISIONS.md](docs/DECISIONS.md)
 - [docs/COMPLIANCE.md](docs/COMPLIANCE.md): độ phủ so với spec (`docs/spec.md`)
-- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): ma trận tương thích và chính sách version
-- [docs/RELEASING.md](docs/RELEASING.md): quy trình phát hành (chưa kích hoạt)
+- [docs/vi/COMPATIBILITY.md](docs/vi/COMPATIBILITY.md): ma trận tương thích và chính sách version
+- [docs/vi/RELEASING.md](docs/vi/RELEASING.md): quy trình phát hành (chưa kích hoạt)
 - [CHANGELOG.md](CHANGELOG.md)
 
 ## Giấy phép

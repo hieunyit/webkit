@@ -5,7 +5,7 @@ Repo phát hành theo giấy phép [MIT](LICENSE); đóng góp của bạn đư�
 ## Chuẩn bị
 
 Bạn cần Docker, Node.js ^22.22.2, ^24.15.0 hoặc ≥ 26 (CI dùng 26) và `make`. Các lệnh Go chạy trong image `golang:1.27`, nên không cần cài Go.
-Phiên bản đầy đủ: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Dựng môi trường dev: [README](README.md#bắt-đầu-nhanh).
+Phiên bản đầy đủ: [docs/vi/COMPATIBILITY.md](docs/vi/COMPATIBILITY.md). Dựng môi trường dev: [README](README.md#bắt-đầu-nhanh).
 
 Đọc [luật cứng hay vấp](docs/ai/RULES.md#luật-cứng-hay-vấp) trước khi sửa (áp dụng cho cả người và coding agent).
 [docs/ai/INDEX.md](docs/ai/INDEX.md) chỉ tài liệu theo nhiệm vụ; coding agent bắt đầu từ [AGENTS.md](AGENTS.md).
@@ -56,7 +56,7 @@ Không trỏ `WEBKIT_TEST_DB` vào database `webkit` (dữ liệu dev). Test c�
 - Thay đổi người dùng nhìn thấy: thêm một dòng tiếng Anh vào `CHANGELOG.md`, dưới `## [Unreleased]`, mục `### Added`,
   `### Changed`, `### Fixed`, `### Breaking` hoặc `### Migration notes`.
 - Sửa `web/packages/**`: thêm changeset (`cd web && npm run changeset`, xem
-  [docs/RELEASING.md](docs/RELEASING.md#2-gói-npm-bằng-changesets)).
+  [docs/vi/RELEASING.md](docs/vi/RELEASING.md#2-gói-npm-bằng-changesets)).
 - Sửa OpenAPI: thêm mục `x-changelog`.
 - Thông điệp lỗi API viết bằng tiếng Anh, `code` ổn định.
 - Quyết định thiết kế hoặc thay đổi phá vỡ: thêm mục mới ở cuối [docs/DECISIONS.md](docs/DECISIONS.md), không viết lại

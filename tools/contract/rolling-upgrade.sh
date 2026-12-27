@@ -5,7 +5,7 @@
 # job claim and lease takeover, an idempotent retry of a route that must not replay its secret, and image rollback.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-# Baseline policy (docs/runbook.md): the latest release tag. ROLLING_BASELINE overrides it.
+# Baseline policy (docs/vi/runbook.md): the latest release tag. ROLLING_BASELINE overrides it.
 baseline=${ROLLING_BASELINE:-v1.0.0}
 tmp=$(mktemp -d)
 cleanup() {

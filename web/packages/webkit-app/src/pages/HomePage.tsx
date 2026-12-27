@@ -8,7 +8,7 @@ const ReportsHome = lazy(() => import('./reports/ReportsHome'));
 
 /**
  * Home is the core reports dashboard surface. Without reports:read it greets the user instead of rendering an empty
- * page. Plugins keep their extension point below it: the `home.widgets` slot (docs/guides/plugins.md), each widget in
+ * page. Plugins keep their extension point below it: the `home.widgets` slot (docs/en/guides/plugins.md), each widget in
  * its own PluginErrorBoundary.
  */
 export default function HomePage() {

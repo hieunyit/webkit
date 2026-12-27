@@ -68,7 +68,7 @@ test('internal IDs are found, legitimate tokens are not', () => {
 test('internal IDs fail only in reader-facing docs', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-check-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const files = ['README.md', 'docs/guides/core-api/a.md', 'docs/runbook.md', 'docs/DECISIONS.md', 'CHANGELOG.md', 'docs/improvement/TASKS.md'];
+  const files = ['README.md', 'docs/guides/core-api/a.md', 'docs/vi/runbook.md', 'docs/DECISIONS.md', 'CHANGELOG.md', 'docs/improvement/TASKS.md'];
   for (const rel of files) {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
     fs.writeFileSync(path.join(root, rel), 'ok\nsee SEC-02\n');
@@ -76,6 +76,6 @@ test('internal IDs fail only in reader-facing docs', (t) => {
   assert.deepEqual(check(root, files), [
     'README.md:2: internal ID: SEC-02',
     'docs/guides/core-api/a.md:2: internal ID: SEC-02',
-    'docs/runbook.md:2: internal ID: SEC-02',
+    'docs/vi/runbook.md:2: internal ID: SEC-02',
   ]);
 });

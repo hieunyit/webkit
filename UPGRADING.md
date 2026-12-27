@@ -1,3 +1,3 @@
 # Nâng cấp
 
-Hướng dẫn nâng cấp nằm ở [docs/guides/upgrading.md](docs/guides/upgrading.md).
+Hướng dẫn nâng cấp nằm ở [docs/vi/guides/upgrading.md](docs/vi/guides/upgrading.md).

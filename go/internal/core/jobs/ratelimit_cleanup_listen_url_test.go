@@ -58,7 +58,7 @@ func TestQ2_RateLimitsCleanupJob(t *testing.T) {
 
 // Q2 #4: behind a transaction pooler (WEBKIT_TEST_DB = PgBouncer, pool_mode=transaction) LISTEN on the pool's DSN
 // never hears a NOTIFY; db.listen_url (Service.ListenURL = WEBKIT_TEST_LISTEN_DB, Postgres directly) restores the
-// wake-up. Skipped unless WEBKIT_TEST_LISTEN_DB is set (docs/guides/pgbouncer.md "Kiểm thử").
+// wake-up. Skipped unless WEBKIT_TEST_LISTEN_DB is set (docs/en/guides/pgbouncer.md "Kiểm thử").
 func TestQ2_ListenURLBypassesPooler(t *testing.T) {
 	direct := os.Getenv("WEBKIT_TEST_LISTEN_DB")
 	if direct == "" {
