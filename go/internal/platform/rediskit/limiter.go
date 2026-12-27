@@ -14,16 +14,21 @@ import (
 // windowScript adds ARGV[1] to the fixed-window counter KEYS[1] (window ARGV[2] ms, started by the first add) unless it
 // already reached the limit ARGV[3] (0 = no limit). It returns {counted, total, ms left}. One script, so a counter can
 // never be left without an expiry; Redis' clock decides the window, so pods with skewed clocks agree.
+//
+// A counter without time left (PTTL 0 in the last millisecond of its window, or -1 without an expiry) belongs to an
+// ended window: the add starts a new one at ARGV[1] instead of counting on top of it. INCRBY by the difference keeps
+// the command set of the documented ACL.
 const windowScript = `
 local total = tonumber(redis.call('GET', KEYS[1]) or '0')
 local left = redis.call('PTTL', KEYS[1])
 local limit = tonumber(ARGV[3])
-if limit > 0 and total >= limit and left > 0 then return {0, total, left} end
-total = redis.call('INCRBY', KEYS[1], ARGV[1])
 if left <= 0 then
+  total = redis.call('INCRBY', KEYS[1], tonumber(ARGV[1]) - total)
   redis.call('PEXPIRE', KEYS[1], ARGV[2])
-  left = tonumber(ARGV[2])
+  return {1, total, tonumber(ARGV[2])}
 end
+if limit > 0 and total >= limit then return {0, total, left} end
+total = redis.call('INCRBY', KEYS[1], ARGV[1])
 return {1, total, left}`
 
 var window = redis.NewScript(windowScript)

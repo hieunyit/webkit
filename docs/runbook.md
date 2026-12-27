@@ -34,7 +34,7 @@ Nội dung dưới đây do test chạy trong CI kiểm (tên test ghi cạnh t�
 
 **Kiểm tra binary cũ trên schema mới.** Chạy `tools/contract/rolling-upgrade.sh` từ gốc repo với lịch sử Git đầy đủ, Go theo go.mod, Docker, Bash, jq, curl, OpenSSL và hai cổng trống 18081, 18082. Job CI `rolling-upgrade` dùng cùng lệnh.
 
-Mốc so sánh là tag phát hành mới nhất. Cho tới khi có tag `v1.0.0`, script cố định merge commit `b65bf43` trên master (trước các migration `202612290930`–`202612291000`); ngay sau khi gắn tag, đổi `baseline` sang tag đó. `ROLLING_BASELINE` ghi đè tạm thời. Khi đổi mốc, đổi cả phép kiểm tra thay đổi schema (`ticket_column`) và bảo đảm `tools/contract/testdata/rolling-server` (lõi, inventory và một plugin fixture có một route máy, một job) biên dịch được trên mốc: script chép thư mục này vào cây mã cũ.
+Mốc so sánh là tag phát hành mới nhất, hiện là `v1.0.0`; gắn tag mới thì đổi `baseline` sang tag đó. `ROLLING_BASELINE` ghi đè tạm thời. Script so version migration core mới nhất của mốc với của cây mã: `migrate` cũ phải tới version của mốc, `migrate` mới tới version của cây mã, rollback không đổi schema. Khi không có migration core mới, hai pod chạy chung schema của mốc. Khi đổi mốc, bảo đảm `tools/contract/testdata/rolling-server` (lõi, inventory và một plugin fixture có một route máy, một job) biên dịch được trên mốc: script chép thư mục này vào cây mã cũ.
 
 Script tạo PostgreSQL 16 và Redis 7.2 tạm, tách role migrate và app theo `deploy/db-roles.sql`, chạy cả hai server với TLS trực tiếp và CA máy, rồi kiểm:
 
