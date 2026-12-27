@@ -172,7 +172,7 @@ var configDocVIDesc = map[string]string{
 	"audit.forward_timeout":                   "thời hạn mỗi lần thử",
 	"audit.forward_tls_verify":                "kiểm chứng chỉ của đích",
 	"audit.retention_months":                  "thời gian lưu audit (tháng)",
-	"audit.tamper_evidence":                   "none hoặc hash_chain",
+	"audit.tamper_evidence":                   "none hoặc hash_chain (chuỗi hash audit); nếu không đặt ở production, app cảnh báo lúc khởi động rằng chuỗi đang tắt",
 	"brand.logo":                              "đường dẫn hoặc URL của logo",
 	"brand.primary":                           "màu chính, dạng hex",
 	"config.strict":                           "mọi cảnh báo cấu hình đều làm app không khởi động; false chỉ ghi log (lối thoát tạm khi chuyển đổi; keys.page_token ngắn vẫn làm app từ chối khởi động ở production)",
