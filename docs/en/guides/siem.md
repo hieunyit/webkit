@@ -216,7 +216,7 @@ index=webkit sourcetype=webkit:audit event.action IN ("dataio.export.create","da
 ```
 
 ```spl
-`comment("invalid ID token: earliest=-10m; audit is rate-limited, keep the threshold low")`
+`comment("earliest=-10m; invalid ID token; audit is rate-limited, keep the threshold low")`
 index=webkit sourcetype=webkit:audit event.action="sso.id_token_invalid"
 | dedup idempotency_key
 | spath path=event.changes{} output=chg | mvexpand chg | spath input=chg

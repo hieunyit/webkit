@@ -3,6 +3,6 @@
 - `gate.sh`: decides the `ci-gate` job. A new job in `ci.yml` must be added to the `needs` of `ci-gate` or to the `NOT_REQUIRED` list in the script.
 - `check-pins.sh`: the images of CI tools (kubeconform, promtool) must be pinned as `tag@sha256` and be the same everywhere.
 - `docker-images.sh` + `docker-images.txt` (action `.github/actions/docker-images`): caches the golang/postgres/redis images of `public.ecr.aws` for steps that use `docker run`; when the cache misses, it pulls with a limited number of retries. It does not cover `services:`.
-- `check-images.sh`: `docker-images.txt` must match the images used in the workflows and in `rolling-upgrade.sh`; when a digest or the Go version changes, edit both places.
+- `check-images.sh`: `docker-images.txt` must match the images used in the workflows and in `rolling-upgrade.sh`; when a digest or the Go version changes, edit both places. It also reports a job of `ci.yml` that calls `make` without using the cache action first.
 
 Tests: `bash tools/ci/gate_test.sh`, `bash tools/ci/check-pins_test.sh`, `bash tools/ci/docker-images_test.sh`.

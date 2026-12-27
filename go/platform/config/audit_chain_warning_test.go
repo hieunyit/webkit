@@ -25,8 +25,8 @@ func TestAuditChainWarning(t *testing.T) {
 			for _, strict := range []bool{true, false} {
 				t.Run(fmt.Sprintf("deploy_env=%q/%s/strict=%v", deployEnv, src.name, strict), func(t *testing.T) {
 					t.Setenv("WEBKIT_DB_URL", "postgres://u:p@h/db?sslmode=verify-full")
-					t.Setenv("WEBKIT_KEYS_PAGE_TOKEN", "0123456789abcdef0123456789abcdef")
-					t.Setenv("WEBKIT_KEYS_AUDIT_HMAC", "0123456789abcdef0123456789abcdef")
+					t.Setenv("WEBKIT_KEYS_PAGE_TOKEN", strings.Repeat("k", 32))
+					t.Setenv("WEBKIT_KEYS_AUDIT_HMAC", strings.Repeat("k", 32))
 					t.Setenv("WEBKIT_CONFIG_STRICT", fmt.Sprint(strict))
 					t.Setenv("WEBKIT_AUDIT_TAMPER_EVIDENCE", src.env)
 					if src.env == "" {
@@ -69,7 +69,7 @@ func TestAuditChainWarning(t *testing.T) {
 // A strict start refused for another problem does not list the hash chain advice among its errors.
 func TestAuditChainWarningIsNotAStrictError(t *testing.T) {
 	t.Setenv("WEBKIT_DB_URL", "postgres://u:p@h/db?sslmode=verify-full")
-	t.Setenv("WEBKIT_KEYS_PAGE_TOKEN", "0123456789abcdef0123456789abcdef")
+	t.Setenv("WEBKIT_KEYS_PAGE_TOKEN", strings.Repeat("k", 32))
 	c := writeCfg(t, "app: {name: Demo, base_url: \"https://x.example.com\"}\nnope: 1\n")
 	err := c.Validate()
 	if err == nil || !strings.Contains(err.Error(), "nope") || strings.Contains(err.Error(), "tamper_evidence") {
@@ -97,8 +97,8 @@ func TestAuditTamperEvidenceEmpty(t *testing.T) {
 		for _, strict := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s/strict=%v", tc.name, strict), func(t *testing.T) {
 				t.Setenv("WEBKIT_DB_URL", "postgres://u:p@h/db?sslmode=verify-full")
-				t.Setenv("WEBKIT_KEYS_PAGE_TOKEN", "0123456789abcdef0123456789abcdef")
-				t.Setenv("WEBKIT_KEYS_AUDIT_HMAC", "0123456789abcdef0123456789abcdef")
+				t.Setenv("WEBKIT_KEYS_PAGE_TOKEN", strings.Repeat("k", 32))
+				t.Setenv("WEBKIT_KEYS_AUDIT_HMAC", strings.Repeat("k", 32))
 				t.Setenv("WEBKIT_CONFIG_STRICT", fmt.Sprint(strict))
 				t.Setenv(env, "")
 				if tc.env != nil {

@@ -1,0 +1,8 @@
+# Dummy keys (0123456789abcdef repeated) in a unit test, no longer in the file but still in these two commits.
+2c19d097520c2450eb9d413a15855995e785a421:go/platform/config/audit_chain_warning_test.go:generic-api-key:100
+2c19d097520c2450eb9d413a15855995e785a421:go/platform/config/audit_chain_warning_test.go:generic-api-key:101
+4b16f879b129409ff8f7bc2c1f5e3d76790eefbc:go/platform/config/audit_chain_warning_test.go:generic-api-key:27
+4b16f879b129409ff8f7bc2c1f5e3d76790eefbc:go/platform/config/audit_chain_warning_test.go:generic-api-key:28
+4b16f879b129409ff8f7bc2c1f5e3d76790eefbc:go/platform/config/audit_chain_warning_test.go:generic-api-key:71
+# A comment in a Splunk search, not a key. Reworded since, but still in this commit.
+dc6e1934ec145ee4dec2782f8f98d71847d474bb:docs/en/guides/siem.md:generic-api-key:219
