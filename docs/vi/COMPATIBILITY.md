@@ -104,12 +104,12 @@ Các bước cho từng thay đổi phá vỡ: [hướng dẫn nâng cấp](guid
 
 | | Cam kết | Đã kiểm |
 |---|---|---|
-| Nâng cấp | Từ schema tại tag `v1.0.0`: mọi migration trước `202612201000_plugins.sql` lên bản hiện tại, một lần, giữ dữ liệu và bản duyệt plugin | `TestR10_UpgradeFromFirstRelease` (`go/internal/platform/pluginiso/schema_upgrade_test.go`) |
+| Nâng cấp | Từ schema đầu tiên, trước khi có plugin: mọi migration trước `202612201000_plugins.sql` lên bản hiện tại, một lần, giữ dữ liệu và bản duyệt plugin | `TestR10_UpgradeFromFirstRelease` (`go/internal/platform/pluginiso/schema_upgrade_test.go`) |
 | Rollback image | Chỉ khi bản mới chỉ có migration mở rộng; Job migrate của bản cũ chạy trên schema mới mà không đổi gì | cùng test, bước cuối. CI còn kiểm đọc/ghi nhóm bằng binary cũ sau migration và khi khởi động lại ([runbook mục 2.0b](runbook.md#20b-nâng-cấp-rollback-và-nhiều-replica)) |
 | `goose down` | Không hỗ trợ trên database đã phát hành | không |
 | Nhiều replica | Migrate đồng thời, thông báo trạng thái plugin, plugin thiếu trên một pod; workspace dùng chung volume chia sẻ thao tác xoá (một volume mỗi pod) | `go/webkit/replicas_test.go`, `go/internal/platform/workspace/shared_volume_test.go`; chi tiết `docs/vi/runbook.md` mục 2.0b |
 
-Repo chưa có tag phát hành, nên "bản đầu" là tập migration trên; khi có tag, thêm tập schema của tag mới nhất vào test nâng cấp.
+Test bắt đầu từ tập migration ở trên, cũ hơn tag `v1.0.0`. Chưa có bước riêng bắt đầu từ đủ schema của tag mới nhất.
 
 ### Cam kết ổn định API public
 

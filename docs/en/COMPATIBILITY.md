@@ -104,12 +104,12 @@ Steps for each breaking change: [upgrade guide](guides/upgrading.md).
 
 | | Commitment | Tested |
 |---|---|---|
-| Upgrade | From the schema at tag `v1.0.0`: every migration before `202612201000_plugins.sql` to the current version, in one step, keeping data and plugin approvals | `TestR10_UpgradeFromFirstRelease` (`go/internal/platform/pluginiso/schema_upgrade_test.go`) |
+| Upgrade | From the first schema, before plugins existed: every migration before `202612201000_plugins.sql` to the current version, in one step, keeping data and plugin approvals | `TestR10_UpgradeFromFirstRelease` (`go/internal/platform/pluginiso/schema_upgrade_test.go`) |
 | Image rollback | Only when the new version has expand migrations only; the old version's migrate Job runs on the new schema and changes nothing | the same test, last step. CI also checks group reads/writes with the old binary after the migration and on restart ([runbook section 2.0b](runbook.md#20b-upgrades-rollback-and-multiple-replicas)) |
 | `goose down` | Not supported on a released database | no |
 | Multiple replicas | Concurrent migration, plugin state notifications, a plugin missing on one pod; a workspace on a shared volume shares deletes (one volume per pod) | `go/webkit/replicas_test.go`, `go/internal/platform/workspace/shared_volume_test.go`; details in `docs/en/runbook.md` section 2.0b |
 
-The repository has no release tag yet, so "the first release" is the migration set above; once there is a tag, add the schema set of the latest tag to the upgrade test.
+The test starts from the migration set above, which is older than tag `v1.0.0`. It does not have a separate step yet that starts from the full schema of the latest tag.
 
 ### Stability of the public API
 

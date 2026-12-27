@@ -18,7 +18,7 @@ import (
 	"github.com/hieunyit/webkit/go/platform/db"
 )
 
-// Review R-10. The oldest schema docs/en/COMPATIBILITY.md promises to upgrade from is webkit 1.0 (no git tag exists yet,
+// Review R-10. The oldest schema docs/en/COMPATIBILITY.md promises to upgrade from is webkit 1.0 (older than tag v1.0.0,
 // so the "released" sets are cut from the embedded migrations by file name):
 //
 //	r10First = every file before 202612201000_plugins.sql: the 1.0 schema, before plugins existed
