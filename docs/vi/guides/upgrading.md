@@ -14,10 +14,10 @@ Tài liệu này dành cho người đang chạy webkit từ một commit `maste
 - [ ] `app.deploy_env` là một giá trị hợp lệ; `policies.inactive_lock_days` là `0` hoặc từ `8` ([mục 3](#3-appdeploy_env-chỉ-nhận-giá-trị-trong-danh-sách), [mục 4](#4-policiesinactive_lock_days-là-0-hoặc-từ-8)).
 - [ ] Đã chạy `webkit-plugin sync`, commit kết quả, và biết plugin nào cần duyệt ([mục 5](#5-plugin-lần-cài-đầu-cần-được-duyệt), [mục 6](#6-plugin-role-migration-và-giới-hạn-mặc-định)).
 - [ ] Đã sửa script gọi `anonymize-copy`, `rotate-keys` và `create-webkit-app` ([mục 7](#7-anonymize-copy-bắt-buộc---confirm-database), [mục 8](#8-rotate-keys-thoát-khác-0-khi-còn-dòng-không-giải-mã-được), [mục 9](#9-create-webkit-app-từ-chối-khi-chưa-có-bản-phát-hành)).
-- [ ] Đã sửa code plugin, client API và giao diện dùng các API đã đổi ([mục 10](#10-code-plugin-client-api-và-giao-diện), [mục 14](#14-go-api-platformconfig-xoá-hai-field-đặt-tên-struct-observability), [mục 15](#15-schema-zod-settingspatchschema-nhận-null), [mục 16](#16-go-api-coreapi-object-lồng-nhau-có-kiểu-tên)).
+- [ ] Đã sửa code plugin, client API và giao diện dùng các API đã đổi ([mục 10](#10-code-plugin-client-api-và-giao-diện), [mục 16](#16-go-api-platformconfig-xoá-hai-field-đặt-tên-struct-observability), [mục 17](#17-schema-zod-settingspatchschema-nhận-null), [mục 18](#18-go-api-coreapi-object-lồng-nhau-có-kiểu-tên)).
 - [ ] Đã kiểm quyền của job ẩn danh audit ([Thay đổi hành vi](#thay-đổi-hành-vi-cần-kiểm)).
 - [ ] Bản đang chạy không còn cảnh báo `config <key>:` (thử bằng `WEBKIT_CONFIG_STRICT=true`), vì `config.strict` nay mặc định `true` ([mục 13](#13-configstrict-mặc-định-true)).
-- [ ] Code Go của dự án không dùng `webkit.RotateKeys`, `webkit.RotateReport` hay `pagination.Codec` ([mục 14](#14-gỡ-api-xoay-khoá-và-paginationcodec)).
+- [ ] Code Go của dự án không dùng `webkit.RotateKeys`, `webkit.RotateReport` hay `pagination.Codec` ([mục 15](#15-gỡ-api-xoay-khoá-và-paginationcodec)).
 
 ## Thứ tự nâng cấp
 
@@ -205,27 +205,28 @@ Thông báo trước đây hẹn thay đổi này cho bản major sau; nó có h
 - **Việc cần làm:** trước khi nâng cấp, rà các route POST của module và plugin có path như trên. Route nào trả secret dùng một lần thì thêm `module.NoReplayStore()`. Nếu tự bọc handler bằng `idempotency.Middleware`, đừng bọc route cấp secret.
 - **Rollback:** quay về binary cũ.
 
-### 14. Gỡ API xoay khoá và `pagination.Codec`
+### 15. Gỡ API xoay khoá và `pagination.Codec`
 
 - **Trước:** `webkit.RotateKeys`, `webkit.RotateKeysInput` và `pagination.NewCodec` được export nhưng chữ ký đòi kiểu trong `go/internal`, nên code ngoài module webkit không tạo được giá trị để truyền vào. `webkit.RotateReport`, `pagination.Codec` và `pagination.Cursor` chỉ có ích cùng các hàm đó.
 - **Sau:** cả sáu không còn trong API public.
 - **Việc cần làm:** xoay khoá bằng lệnh `rotate-keys [--dry-run]` của app (không đổi, [runbook mục 2.2](../runbook.md#22-xoay-khoá)). Ký page token trong module bằng `Deps.Pages`, nơi khác bằng `pagination.NewKeysetCodec`. Token của `NewKeysetCodec` khác định dạng với `Codec` cũ.
 - **Rollback:** quay về bản code cũ; không có dữ liệu bị ảnh hưởng.
-### 14. Go API `platform/config`: xoá hai field, đặt tên struct observability
+
+### 16. Go API `platform/config`: xoá hai field, đặt tên struct observability
 
 - **Trước:** `config.Config` có `HTTP.MaxBodyBytes` và `Seed.Roles`; `Config.Observability` là struct ẩn danh.
 - **Sau:** hai field bị xoá (khoá tương ứng vốn không có tác dụng; giới hạn body JSON cố định 1 MiB, role không được seed từ cấu hình). `Config.Observability` có kiểu tên `config.ObservabilityConfig`, cùng các field.
 - **Việc cần làm:** bỏ các chỗ đọc hai field. Code dùng reflection, type assertion hoặc type switch trên struct observability ẩn danh cần đổi sang `config.ObservabilityConfig`; truy cập field và literal không đổi.
 - **Rollback:** revert code cùng lúc với phiên bản webkit.
 
-### 15. Schema zod `Settings*PatchSchema` nhận `null`
+### 17. Schema zod `Settings*PatchSchema` nhận `null`
 
 - **Trước:** mọi `Settings*PatchSchema` của `@hieunyit/webkit-core` là `ZodObject`.
 - **Sau:** schema của từng giá trị (`Brand`, `PasswordPolicy`, `Session`, `Smtp`, `Banner`, `Maintenance`, `Audit`, `Privacy`, `Mcp`) là `ZodNullable<ZodObject>`; `SettingsMessagePatchSchema`, `SettingsCorePatchSchema`, `SettingsPoliciesPatchSchema` và `SettingsPatchSchema` vẫn là `ZodObject`. gửi `null` cho một key của `PATCH /settings` xoá giá trị đã lưu. HTTP chỉ nới rộng.
 - **Việc cần làm:** mã TypeScript đọc `.shape` của các schema nullable ở trên đổi thành `.unwrap().shape`; bốn schema còn lại giữ `.shape`.
 - **Rollback:** quay về gói cũ. Không có dữ liệu bị ảnh hưởng.
 
-### 16. Go API `coreapi`: object lồng nhau có kiểu tên
+### 18. Go API `coreapi`: object lồng nhau có kiểu tên
 
 - **Trước:** model trong `go/api/coreapi` dùng struct ẩn danh cho object lồng nhau, ví dụ `User.Groups` là `*[]struct{Id Id; Name string}`. Thêm một trường tuỳ chọn vào object đó trong spec làm code Go dùng struct ẩn danh không còn biên dịch.
 - **Sau:** mỗi object lồng nhau là schema có tên, field dùng kiểu Go có tên (`User.Groups` là `*[]coreapi.UserGroupRef`, `Job.Progress` là `coreapi.JobProgress`, `Plugin.Routes` là `[]coreapi.PluginRoute`...). Một số kiểu enum đổi tên theo, ví dụ `DatasetMetricsAggregation` thành `DatasetMetricAggregation`, ba kiểu role của cột gộp thành `DatasetColumnRole`. Hằng enum luôn mang tiền tố là tên kiểu, ví dụ `Pending` thành `IntegrationPolicyStatusStatusPending`, `Bar` thành `ChartTypeBar`. Danh sách đầy đủ ở CHANGELOG. HTTP API và kiểu TypeScript của các trường không đổi.
@@ -258,16 +259,3 @@ Các thay đổi này không nằm trong `### Breaking` nhưng có thể ảnh h
 ## Cấu hình khoá và page token
 
 Bản hiện tại không đổi định dạng khoá. Production bắt buộc `WEBKIT_KEYS_PAGE_TOKEN`; ở mọi môi trường, giá trị ngắn hơn 32 byte làm app từ chối khởi động ([mục 13](#13-configstrict-mặc-định-true)); ở production điều này không phụ thuộc `config.strict`. Khoá này không theo keyring: đổi nó làm cursor phân trang và link tải đã ký hết hiệu lực. Cách xoay: [runbook mục 2.2](../runbook.md#22-xoay-khoá).
-
-## Đang mở PR
-
-Các thay đổi sau **chưa merge** khi viết mục này (2026-12-23). Kiểm trạng thái PR trước khi dựa vào chúng.
-
-| PR | Thay đổi dự kiến | Chuẩn bị |
-|---|---|---|
-| [#121](https://github.com/hieunyit/webkit/pull/121) | Cảnh báo lúc khởi động khi `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte. Từ bản này, khi `config.strict` mặc định `true`, khoá ngắn làm app từ chối khởi động ([mục 13](#13-configstrict-mặc-định-true)). | Dùng `openssl rand -base64 32`. |
-| [#122](https://github.com/hieunyit/webkit/pull/122) | Cảnh báo `config <key>: ...` cho key lạ, biến `WEBKIT_*` lạ, giá trị sai kiểu và key không có tác dụng. Tắt cảnh báo key lạ bằng `config.warn_unknown: false`. | Đọc log sau khi nâng cấp và dọn cấu hình. |
-| [#126](https://github.com/hieunyit/webkit/pull/126) | `Build` dừng khi `Deps.Audit` bị bọc bởi lớp không chuyển tiếp đủ method. | Wrapper audit phải chuyển tiếp `RecordOutcome` và `RecordDenied`. |
-| [#127](https://github.com/hieunyit/webkit/pull/127) | `GET /me/personal-data` và bật MFA thất bại khi không ghi được audit. | Giám sát đường ghi audit. |
-| [#136](https://github.com/hieunyit/webkit/pull/136) | Super admin đăng nhập được khi đang bảo trì; thêm `webkit maintenance on\|off\|status`. | Không cần. |
-Bản hiện tại không đổi định dạng khoá. Production bắt buộc `WEBKIT_KEYS_PAGE_TOKEN`; ở mọi môi trường, giá trị ngắn hơn 32 byte làm app từ chối khởi động ([mục 13](#13-configstrict-mặc-định-true)). Khoá này không theo keyring: đổi nó làm cursor phân trang và link tải đã ký hết hiệu lực. Cách xoay: [runbook mục 2.2](../runbook.md#22-xoay-khoá).
