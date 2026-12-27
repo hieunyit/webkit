@@ -93,7 +93,7 @@ var keyRows = []struct{ key, kind, def, desc string }{
 	{"policies.unused_token_days", KindInt, "90", "report idle tokens; 0 off"},
 
 	{"audit.retention_months", KindInt, "12", "audit retention"},
-	{"audit.tamper_evidence", KindString, "none", "none or hash_chain"},
+	{"audit.tamper_evidence", KindString, "none", "none or hash_chain (audit hash chain); left unset in production, a startup warning says the chain is off"},
 	{"audit.forward", KindString, "", "stdout or an http(s) destination"},
 	{"audit.forward_include_pii", KindBool, "false", "add PII to forwarded events"},
 	{"audit.forward_batch_size", KindInt, "100", "events per request"},

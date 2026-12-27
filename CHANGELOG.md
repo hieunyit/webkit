@@ -11,6 +11,9 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Changed
 
+- Audit: a production install that never set `audit.tamper_evidence` (neither `webkit.yaml` nor `WEBKIT_AUDIT_TAMPER_EVIDENCE`) now logs a startup warning that the audit hash chain is off. The default stays `none`, and the warning never stops the start, also under `config.strict`. Set `hash_chain` (with `WEBKIT_KEYS_AUDIT_HMAC`) to turn the chain on, or `none` to keep it off and silence the warning.
+- Helm chart: `config.audit.tamper_evidence` now defaults to `""` (not chosen), which is left out of `webkit.yaml`; `none` and `hash_chain` behave as before. The install notes say when the chain is not enabled. A release upgraded with `--reuse-values`, or a values file that copied the old default, still sends `none` and shows no startup warning.
+- `webkit.yaml` of the repository and of `create-webkit-app` no longer sets `audit.tamper_evidence`, so that a configuration copied from them does not hide the warning. The effective value is the same.
 - Build and CI: Go 1.27 (`golang:1.27`, `golang:1.27-alpine` in the image) and Node.js 26 (`node:26-alpine`), golangci-lint v2.16.0, gosec v2.31.0 and govulncheck v1.11.0 in `webkit-plugin check` (the earlier versions cannot read Go 1.27 packages). The module still requires Go 1.26.0 or newer (`go.mod`), and `web/` still supports Node.js ^22.22.2, ^24.15.0 or >=26.
 
 ### Fixed
@@ -413,8 +416,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Nền tảng ban đầu
 
-Chưa có tag `v1.0.0` và chưa publish (Go module private, npm GitHub Packages và Helm OCI đang tạm dừng). 1.0.0 là version mục tiêu;
-các commit dưới đây mới ở local. Khi gắn tag, mục này chuyển thành `## [1.0.0] - <ngày>` (xem [docs/RELEASING.md](docs/RELEASING.md)).
+Tag `v1.0.0` đã có trên origin: Go module và image `ghcr.io/hieunyit/webkit` đã phát hành; gói npm, scaffold CLI và Helm chart chưa publish (đang tạm dừng). Các commit dưới đây là nền tảng ban đầu của 1.0.0, trước tag (xem [docs/RELEASING.md](docs/RELEASING.md)).
 
 #### Lõi và module (Wave A-H, `94ba38f`)
 - Khung modular monolith: `go/module` (hợp đồng `Module`, `Router`, `Deps`, `Extensions`), `go/webkit`
@@ -474,4 +476,5 @@ bea38c9 Wave I+K: external review fixes, real e2e, ops hardening
 94ba38f webkit 1.0: modular monolith framework (Go + React)
 ```
 
-<!-- Link so sánh [Unreleased]/[1.0.0] thêm sau khi tag v1.0.0 có trên origin (gate release-check đòi tag cho link release). -->
+[Unreleased]: https://github.com/hieunyit/webkit/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/hieunyit/webkit/tree/v1.0.0

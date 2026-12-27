@@ -291,6 +291,7 @@
             "tamper_evidence": {
               "type": "string",
               "enum": [
+                "",
                 "none",
                 "hash_chain"
               ]

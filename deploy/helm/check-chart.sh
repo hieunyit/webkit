@@ -83,6 +83,30 @@ has "$trc" 'otlp_endpoint: http://otel:4318' "observability.tracing.endpoint doe
 has "$app" 'tracing: false' "tracing is not off by default"
 hasnt "$app" 'otlp_endpoint' "an empty tracing endpoint is written"
 
+# Audit hash chain: not chosen leaves the key out of webkit.yaml (the app warns in production); a chosen value is written
+# as before, in the app and in the migrate ConfigMap; NOTES says when the chain is off.
+for d in "$app" "$hook"; do hasnt "$d" 'tamper_evidence' "an unchosen tamper_evidence is written"; done
+for v in none hash_chain; do
+  chosen="$(t --set "config.audit.tamper_evidence=$v")"
+  for n in w-webkit-app-config w-webkit-config; do
+    has "$(doc "$chosen" ConfigMap "$n")" "tamper_evidence: $v" "tamper_evidence=$v does not reach $n"
+  done
+done
+hasnt "$(t --set config.audit.tamper_evidence=null)" 'tamper_evidence' "a null tamper_evidence is written"
+refused 'tamper_evidence' --set pluginDB.existingSecret=p --set config.audit.tamper_evidence=object_lock
+# `helm template` leaves NOTES out and `helm install --dry-run` needs a cluster: a copy of the chart renders them.
+tmpc="$(mktemp -d)"; trap 'rm -rf "$tmpc"' EXIT
+cp -R "$c/." "$tmpc/"; cp "$c/templates/NOTES.txt" "$tmpc/files/check-notes.tpl"
+printf 'notes: |\n  {{- tpl (.Files.Get "files/check-notes.tpl") . | nindent 2 }}\n' >"$tmpc/templates/check-notes.yaml"
+notes() { helm template w "$tmpc" -s templates/check-notes.yaml --set pluginDB.existingSecret=p "$@"; }
+has "$(notes)" 'WARNING: the audit hash chain is NOT enabled' "NOTES is silent about an unchosen tamper_evidence"
+has "$(notes --set config.audit.tamper_evidence=none)" 'NOT enabled (tamper_evidence is none)' "NOTES with none"
+has "$(notes --set config.audit.tamper_evidence=hash_chain)" 'Audit hash chain: enabled.' "NOTES with hash_chain"
+env=(--set 'extraEnv[0].name=WEBKIT_AUDIT_TAMPER_EVIDENCE')
+has "$(notes "${env[@]}" --set 'extraEnv[0].value=hash_chain')" 'Audit hash chain: enabled.' "NOTES ignores extraEnv"
+has "$(notes "${env[@]}" --set 'extraEnv[0].valueFrom.configMapKeyRef.name=x' --set 'extraEnv[0].valueFrom.configMapKeyRef.key=y')" \
+  'cannot tell whether it is on' "NOTES with a referenced value"
+
 # /tmp follows the config.
 tmp() { doc "$(t "$@")" Deployment w-webkit | sed -n 's/.*sizeLimit: //p'; }
 eq() { [ "$1" = "$2" ] || die "/tmp is $1, want $2"; }

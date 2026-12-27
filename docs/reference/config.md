@@ -49,7 +49,7 @@ Các key mà framework đọc từ `webkit.yaml` và từ biến môi trường.
 | `audit.forward_timeout` | `WEBKIT_AUDIT_FORWARD_TIMEOUT` | duration | `10s` |  | timeout per attempt |
 | `audit.forward_tls_verify` | `WEBKIT_AUDIT_FORWARD_TLS_VERIFY` | bool | `true` |  | verify the destination certificate |
 | `audit.retention_months` | `WEBKIT_AUDIT_RETENTION_MONTHS` | int | `12` |  | audit retention |
-| `audit.tamper_evidence` | `WEBKIT_AUDIT_TAMPER_EVIDENCE` | string | `none` |  | none or hash_chain |
+| `audit.tamper_evidence` | `WEBKIT_AUDIT_TAMPER_EVIDENCE` | string | `none` |  | none or hash_chain (audit hash chain); left unset in production, a startup warning says the chain is off |
 
 ### brand
 

@@ -2,6 +2,8 @@
 
 Mỗi bản ghi audit, trong cùng transaction, sinh một event outbox `core.audit.recorded`. Subscription `audit.forward` (của component audit) đọc lại bản ghi đó rồi đẩy ra đích được cấu hình.
 
+Chống sửa bản ghi audit ngay trong database là một cấu hình riêng: [chuỗi hash audit](audit-hash-chain.md).
+
 ## Cấu hình (`webkit.yaml` hoặc Helm `config.audit`)
 | Khoá | Mặc định | Ý nghĩa |
 |---|---|---|

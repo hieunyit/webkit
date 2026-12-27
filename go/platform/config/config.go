@@ -609,11 +609,27 @@ func (c *Config) Validate() error {
 	if strictErrs > 0 {
 		errs = append(errs, strictHint)
 	}
+	// Advice, not a Warning: nothing configured is ignored, and config.strict must never refuse the start over it
+	// (a deployment that never set the key has to keep starting after an upgrade).
+	if c.auditChainNotChosen() {
+		slog.Warn("config audit.tamper_evidence: "+auditChainAdvice, "key", "audit.tamper_evidence")
+	}
 	if len(errs) > 0 {
 		return &ValidationError{Problems: errs}
 	}
 	return nil
 }
+
+// auditChainNotChosen reports a production setup that runs without the audit hash chain only because nobody set
+// audit.tamper_evidence, neither in webkit.yaml nor in the environment. An explicit none records the choice.
+func (c *Config) auditChainNotChosen() bool {
+	_, set := c.lookup("audit.tamper_evidence")
+	return !set && c.IsProduction() && c.Audit.TamperEvidence == "none"
+}
+
+const auditChainAdvice = "the audit hash chain is off (the default) in app.deploy_env=production; to turn it on set " +
+	"audit.tamper_evidence: hash_chain and env WEBKIT_KEYS_AUDIT_HMAC, or set audit.tamper_evidence: none to keep it off " +
+	"and silence this warning"
 
 // strictHint closes the list once when config.strict turned warnings into errors.
 const strictHint = "config.strict: the problems marked (config.strict) refuse the start; fix them, or set WEBKIT_CONFIG_STRICT=false to only log them during the transition"

@@ -13,5 +13,24 @@ UPGRADING from a release that kept WEBKIT_DB_MIGRATE_URL in "{{ .Values.secrets.
          --from-literal={{ .Values.secrets.dbMigrateUrlKey }}='postgres://...'
   2. Run helm upgrade (only the migrate Job and the partitions CronJob mount it; the app pod never does).
   3. After the rollout, delete the {{ .Values.secrets.dbMigrateUrlKey }} key from "{{ .Values.secrets.existingSecret }}".
-Audit hash chain: keep WEBKIT_KEYS_AUDIT_HMAC unchanged once set; changing it invalidates verification of existing events.
+{{- /* extraEnv overrides webkit.yaml; any value other than none turns the chain on (the app refuses unknown ones). */}}
+{{- $tamper := (.Values.config.audit | default dict).tamper_evidence | default "" }}
+{{- $fromRef := false }}
+{{- range .Values.extraEnv }}
+{{- if eq .name "WEBKIT_AUDIT_TAMPER_EVIDENCE" }}
+{{- if .valueFrom }}{{ $fromRef = true }}{{ else }}{{ $tamper = toString (.value | default "") }}{{ $fromRef = false }}{{ end }}
+{{- end }}
+{{- end }}
+{{- if $fromRef }}
+Audit hash chain: set by WEBKIT_AUDIT_TAMPER_EVIDENCE from a reference in extraEnv; the chart cannot tell whether it is on.
+{{- else if eq $tamper "" }}
+WARNING: the audit hash chain is NOT enabled: audit events are not protected against tampering.
+  Turn it on: --set config.audit.tamper_evidence=hash_chain (key {{ .Values.secrets.auditHmacKey }} in Secret "{{ .Values.secrets.existingSecret }}").
+  Keep it off on purpose: set it to none (this also silences the startup warning of production pods).
+{{- else if eq $tamper "none" }}
+Audit hash chain: NOT enabled (tamper_evidence is none): audit events are not protected against tampering.
+{{- else }}
+Audit hash chain: enabled.
+{{- end }}
+Audit hash chain key: keep WEBKIT_KEYS_AUDIT_HMAC unchanged once set; changing it invalidates verification of existing events.
 Response compression: the app does not gzip API responses (BREACH). The ingress/CDN must compress static assets (html/js/css/svg) and must not compress application/json globally; API compression needs a per-path allow-list and never on /api/v1/auth/* or other routes returning one-time secrets. See docs/runbook.md "Nén response và ingress" and docs/adr/ADR-response-compression.md.
