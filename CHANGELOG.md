@@ -12,6 +12,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 ### Fixed
 
 - Audit: the audit event query (`GET /api/v1/audit/events` and the audit export) now follows `limits.page_size_max` like every other list. Before, it always allowed up to 200 rows per page, whatever the configured ceiling.
+- Rate limits on Redis: a call in the last millisecond of a window no longer counts on top of that window's total. Before, it was allowed even at the limit and started the next window one call short.
 
 ## [1.0.0] - 2026-12-26
 

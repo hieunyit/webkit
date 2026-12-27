@@ -133,6 +133,28 @@ func TestRedis_LimitSharedAcrossPods(t *testing.T) {
 	}
 }
 
+// A counter with no time left is an ended window: the next call starts a new one at 1, not on top of the old total.
+// PTTL 0 (the last millisecond of a window) and -1 (no expiry) take the same branch; -1 can be set up exactly.
+func TestRedis_LimitEndedWindowStartsAtOne(t *testing.T) {
+	c := testClient(t, "wktest:"+uuid.NewString()+":")
+	l, ctx := NewLimiter(c), context.Background()
+	key := c.Key("rl", "s", "k")
+	if err := c.rdb.Set(ctx, key, 20, 0).Err(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.rdb.Del(context.Background(), key).Err() })
+	d, err := l.Allow(ctx, "s", "k", 20, time.Minute)
+	if err != nil || !d.Allowed || d.Remaining != 19 {
+		t.Fatalf("ended window: %+v %v", d, err)
+	}
+	if ttl, err := c.rdb.PTTL(ctx, key).Result(); err != nil || ttl <= 0 || ttl > time.Minute {
+		t.Fatalf("new window has no expiry: %v %v", ttl, err)
+	}
+	if n, err := l.Add(ctx, "bulk", "ended", 3, time.Minute); err != nil || n != 3 {
+		t.Fatal(n, err)
+	}
+}
+
 func TestRedis_CountersAddAndAlwaysExpire(t *testing.T) {
 	c := testClient(t, "wktest:"+uuid.NewString()+":")
 	l, ctx := NewLimiter(c), context.Background()

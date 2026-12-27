@@ -92,10 +92,10 @@ create_group() {
 check_group() {
   groups "$1" "/$2" | jq -e --arg id "$2" --arg name "$3" '.id == $id and .name == $name' >/dev/null
 }
-# wait_sql QUERY EXPECTED: poll (up to 60 s) until the query returns EXPECTED.
+# wait_sql QUERY EXPECTED [SECONDS]: poll (up to SECONDS, default 60) until the query returns EXPECTED.
 wait_sql() {
-  local got=
-  for _ in {1..300}; do
+  local got= deadline=$((SECONDS + ${3:-60}))
+  while ((SECONDS < deadline)); do
     got=$(sql -c "$1")
     [[ $got == "$2" ]] && return
     sleep 0.2
@@ -216,11 +216,18 @@ sleep 17
 touch "$tmp/release-held"
 wait_sql "$(job_state "$held")" "succeeded 1"
 
-# Two claimers on one queue: every job runs exactly once.
+# Two claimers on one queue: every job runs exactly once. The baseline pod acknowledges a stream entry it cannot claim
+# (its plugin at the worker cap) without making the job publishable again, so that job waits for the baseline's fixed
+# 1 minute redispatch; the wait covers it. Past the wait, the jobs that did not finish are printed.
 touch "$tmp/release-now"
 sql -c "INSERT INTO core.jobs(id,name,module,payload) SELECT gen_random_uuid(),'rollfix.hold','rollfix',
   jsonb_build_object('log','$tmp/runs','release','$tmp/release-now','batch',true) FROM generate_series(1,40)"
-wait_sql "SELECT count(*) FROM core.jobs WHERE payload ? 'batch' AND status='succeeded' AND attempt=1" 40
+batch_done="SELECT count(*) FROM core.jobs WHERE payload ? 'batch' AND status='succeeded' AND attempt=1"
+if ! (wait_sql "$batch_done" 40 120); then
+  sql -c "SELECT id, status, attempt, worker_id, redis_published_at, lease_until FROM core.jobs
+    WHERE payload ? 'batch' AND NOT (status='succeeded' AND attempt=1)" >&2
+  fail "the 40 batch jobs did not all succeed on their first attempt"
+fi
 for id in $(sql -c "SELECT id FROM core.jobs WHERE payload ? 'batch'"); do
   [[ $(runs "$id") == 1 ]] || fail "job $id ran $(runs "$id") times"
 done
