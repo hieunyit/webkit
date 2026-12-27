@@ -7,8 +7,8 @@ Mọi giá trị dưới đây lấy từ file trong repo (cột "Nguồn"). Khi
 
 | Thành phần | Hỗ trợ | Đã kiểm | Nguồn |
 |---|---|---|---|
-| Go | ≥ 1.26.0 | 1.26 (`golang:1.26`, `golang:1.26-alpine`) | `go.mod` (`go 1.26.0`), `Makefile` (`GO_IMG`), `deploy/Dockerfile`, CI `GO_VERSION` |
-| golangci-lint | v2.6.2 | v2.6.2 | `Makefile` (`GOLANGCI_VERSION`), CI |
+| Go | ≥ 1.26.0 | 1.27 (`golang:1.27`, `golang:1.27-alpine`) | `go.mod` (`go 1.26.0`), `Makefile` (`GO_IMG`), `deploy/Dockerfile`, CI `GO_VERSION` |
+| golangci-lint | v2.16.0 | v2.16.0 | `Makefile` (`GOLANGCI_VERSION`), CI |
 | PostgreSQL | 16 trở lên | 16 (`postgres:16`, `postgres:16-alpine`) | `docker-compose.yml`, CI service, `docs/spec.md` ("PostgreSQL 16+") |
 | Extension Postgres | `ltree`, `pg_trgm`, `citext` (contrib) | như trên | `go/internal/migrations/core/202612010000_init.sql` |
 | Driver / migration | pgx v5.13, goose v3.30 | | `go.mod` |
@@ -25,7 +25,7 @@ Lưu ý Postgres:
 
 | Thành phần | Hỗ trợ | Đã kiểm | Nguồn |
 |---|---|---|---|
-| Node.js | `^22.22.2 \|\| ^24.15.0 \|\| >=26.0.0` cho workspace `web/` (CLI trong `tools/` khai báo ≥ 20) | 24 (CI, `node:24-alpine`), 24.x dev | `web/package.json` `engines` (theo `engines` của `jsdom`, `undici` trong `web/package-lock.json`), CI `NODE_VERSION`, `deploy/Dockerfile` |
+| Node.js | `^22.22.2 \|\| ^24.15.0 \|\| >=26.0.0` cho workspace `web/` (CLI trong `tools/` khai báo ≥ 20) | 26 (CI, `node:26-alpine`) | `web/package.json` `engines` (theo `engines` của `jsdom`, `undici` trong `web/package-lock.json`), CI `NODE_VERSION`, `deploy/Dockerfile` |
 | npm | ≥ 7 (workspaces, `lockfileVersion: 3`) | 11.x | `web/package-lock.json` |
 | React / React DOM | `^18.3.0 \|\| ^19.0.0` (peer của mọi gói `@hieunyit/webkit-*`) | 19.3.1 (workspace), 18.3.1 (`apps/demo`) | `web/packages/*/package.json`, `web/package-lock.json` |
 | `@tanstack/react-query` | `^5.62.7` | 5.108.7 | `web/packages/webkit-app/package.json`, lockfile |

@@ -9,9 +9,14 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ## [Unreleased]
 
+### Changed
+
+- Build and CI: Go 1.27 (`golang:1.27`, `golang:1.27-alpine` in the image) and Node.js 26 (`node:26-alpine`), golangci-lint v2.16.0, gosec v2.31.0 and govulncheck v1.11.0 in `webkit-plugin check` (the earlier versions cannot read Go 1.27 packages). The module still requires Go 1.26.0 or newer (`go.mod`), and `web/` still supports Node.js ^22.22.2, ^24.15.0 or >=26.
+
 ### Fixed
 
 - Audit: the audit event query (`GET /api/v1/audit/events` and the audit export) now follows `limits.page_size_max` like every other list. Before, it always allowed up to 200 rows per page, whatever the configured ceiling.
+- Web tests on Node.js 25 and newer: Node's own `localStorage` and `sessionStorage` globals hid jsdom's, so every test that used storage failed. Vitest now starts its workers with `--no-experimental-webstorage`.
 - Rate limits on Redis: a call in the last millisecond of a window no longer counts on top of that window's total. Before, it was allowed even at the limit and started the next window one call short.
 
 ## [1.0.0] - 2026-12-26

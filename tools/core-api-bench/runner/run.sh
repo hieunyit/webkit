@@ -2,12 +2,12 @@
 # core-api-bench: one command from an empty database to results (tools/core-api-bench/README.md).
 #   tools/core-api-bench/run.sh small|standard|large [--save] [--keep] [--check <budgets file>] [-- corebench run flags]
 # Creates wk_bench_<size> on the PostgreSQL 16 of docker compose (localhost:5432, webkit/webkit), builds the server and
-# the runner in golang:1.26, migrates (which provisions the inventory plugin role), provisions the bench plugin role
+# the runner in golang:1.27, migrates (which provisions the inventory plugin role), provisions the bench plugin role
 # (webkit_plugin_corebench, every core_api view), seeds the size, VACUUM ANALYZE, runs every query file under its plugin
 # role, then drops the database. --save copies the results to tools/core-api-bench/baselines/<size>/.
 # Env: WK_BENCH_PG (host:port, default localhost:5432), WK_BENCH_PGUSER/WK_BENCH_PGPASSWORD (webkit/webkit),
 #      WK_BENCH_DB (default wk_bench_<size>, must start with wk_bench_), WK_BENCH_WORK (build/output dir, default
-#      ${TMPDIR:-/tmp}/core-api-bench), WK_BENCH_PSQL_IMAGE (postgres:16), WK_BENCH_GO_IMAGE (golang:1.26).
+#      ${TMPDIR:-/tmp}/core-api-bench), WK_BENCH_PSQL_IMAGE (postgres:16), WK_BENCH_GO_IMAGE (golang:1.27).
 set -euo pipefail
 BENCH=$(cd "$(dirname "$0")/.." && pwd)
 REPO=$(cd "$BENCH/../.." && pwd)
@@ -35,7 +35,7 @@ OUT=$WORK/out/$SIZE
 mkdir -p "$WORK" "$OUT"
 DSN="postgres://$PGU:$PGPASSWORD@$PGH:$PGP/$DB?sslmode=disable"
 PSQL_IMAGE=${WK_BENCH_PSQL_IMAGE:-postgres:16}
-GO_IMAGE=${WK_BENCH_GO_IMAGE:-golang:1.26}
+GO_IMAGE=${WK_BENCH_GO_IMAGE:-golang:1.27}
 PSQL=(docker run --rm -i --network host -e PGPASSWORD "$PSQL_IMAGE" psql -X -q -v ON_ERROR_STOP=1 -h "$PGH" -p "$PGP" -U "$PGU")
 GO=(docker run --rm --network host -v "$REPO":/src -w /src -v webkit-gomod:/go/pkg/mod -v webkit-gobuild:/root/.cache/go-build
     -v "$WORK":/work -e GOFLAGS=-buildvcs=false -e CGO_ENABLED=0 "$GO_IMAGE")

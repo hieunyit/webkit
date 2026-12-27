@@ -63,7 +63,7 @@ export function dbaSql(root, file, { goMode = 'docker', log = console } = {}) {
     ? spawnSync('sh', ['-c', script], { cwd: root, encoding: 'utf8', env: { ...process.env, GOFLAGS: '-buildvcs=false' } })
     : spawnSync('docker', ['run', '--rm', '-u', `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`, '-v', `${root}:/src`, '-w', '/src', '-v', 'webkit-gomod:/go/pkg/mod',
       '-e', 'GOFLAGS=-buildvcs=false', '-e', 'GOCACHE=/tmp/gocache', '-e', 'HOME=/tmp', ...Object.entries(process.env).filter(([k]) => k.startsWith('WEBKIT_')).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
-      process.env.WEBKIT_GO_IMAGE || 'golang:1.26', 'sh', '-c', script], { encoding: 'utf8' });
+      process.env.WEBKIT_GO_IMAGE || 'golang:1.27', 'sh', '-c', script], { encoding: 'utf8' });
   if (r.error || r.status !== 0) throw new CliError(`--dba-sql failed: ${r.error?.message || ''}${r.stdout || ''}${r.stderr || ''}`.trim());
   log.log(`webkit-plugin sync: wrote ${relOut} (DBA script for plugins.provisioning: external)`);
   return out;

@@ -2,13 +2,13 @@
 #
 # Base images are pinned to tag@sha256 (multi-arch index digest) so a rebuild is reproducible and a retagged
 # upstream image cannot slip in (SEC-16/SEC-24). To update one, pick the tag and read its current index digest:
-#   docker buildx imagetools inspect node:24-alpine | grep -m1 Digest
+#   docker buildx imagetools inspect node:26-alpine | grep -m1 Digest
 # (or `docker pull <tag> && docker inspect --format '{{index .RepoDigests 0}}' <tag>`), replace the digest below,
 # rebuild (`docker build -f deploy/Dockerfile .`) and let CI's Trivy scan pass. Dependabot (.github/dependabot.yml,
 # ecosystem "docker", directory /deploy) proposes these digest bumps automatically.
 
 # Stage 1: Build React SPA
-FROM public.ecr.aws/docker/library/node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS web-builder
+FROM public.ecr.aws/docker/library/node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS web-builder
 WORKDIR /src/web
 COPY web/ ./
 # Plugin frontends are npm workspaces (../plugins/<id>/frontend, `webkit-plugin sync`); their bare imports resolve
@@ -20,7 +20,7 @@ RUN --mount=type=cache,target=/root/.npm \
 RUN npm run build --if-present
 
 # Stage 2: Build static Go binary
-FROM public.ecr.aws/docker/library/golang:1.26-alpine@sha256:d34389256c71ba781b9caf896befc399bc5327885fe91de8d3edf449a6c04b2c AS go-builder
+FROM public.ecr.aws/docker/library/golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS go-builder
 WORKDIR /src
 ARG VERSION=dev
 ARG COMMIT=unknown

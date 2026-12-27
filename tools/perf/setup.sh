@@ -11,7 +11,7 @@ cd "$(dirname "$0")/../.."
 DB=${PERF_DB:-webkit_g6}; OUT=${PERF_OUT:-.orch/g6}; DBHOST=${PERF_DB_HOST:-localhost}
 perf_guard_db "$DB"; perf_guard_host "$DBHOST"
 mkdir -p $OUT
-GO="docker run --rm --network host -v $PWD:/src -w /src -v webkit-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false golang:1.26"
+GO="docker run --rm --network host -v $PWD:/src -w /src -v webkit-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false golang:1.27"
 PSQL="docker compose exec -T db psql -v ON_ERROR_STOP=1 -U webkit"
 docker compose exec -T db dropdb -U webkit --if-exists --force "$DB"
 docker compose exec -T db createdb -U webkit "$DB"

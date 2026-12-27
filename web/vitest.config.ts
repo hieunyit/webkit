@@ -17,6 +17,9 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    // Node 25+ has its own localStorage/sessionStorage globals (unusable without --localstorage-file), and they hide
+    // jsdom's. The flag turns them off; Node 22 and 24 accept it too.
+    execArgv: ['--no-experimental-webstorage'],
     globals: true,
     testTimeout: 40000,
     setupFiles: ['./vitest.setup.ts'],

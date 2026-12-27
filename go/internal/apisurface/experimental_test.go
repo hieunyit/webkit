@@ -34,61 +34,70 @@ func hasExperimentalMarker(g *ast.CommentGroup) bool {
 func markedSymbols(t *testing.T, pkgPath, dir string) []string {
 	t.Helper()
 	fset := token.NewFileSet()
-	pkgs, err := parser.ParseDir(fset, dir, func(fi os.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, parser.ParseComments)
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
+	var files []*ast.File
+	for _, e := range entries {
+		if name := e.Name(); e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, filepath.Join(dir, e.Name()), nil, parser.ParseComments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, f)
+	}
 	var out []string
 	add := func(name string) { out = append(out, pkgPath+"."+name) }
-	for _, pkg := range pkgs {
-		for _, f := range pkg.Files {
-			for _, decl := range f.Decls {
-				switch d := decl.(type) {
-				case *ast.FuncDecl:
-					if !d.Name.IsExported() || !hasExperimentalMarker(d.Doc) {
-						continue
-					}
-					if d.Recv != nil && len(d.Recv.List) == 1 {
-						add(recvName(d.Recv.List[0].Type) + "." + d.Name.Name)
-					} else {
-						add(d.Name.Name)
-					}
-				case *ast.GenDecl:
-					for _, spec := range d.Specs {
-						switch s := spec.(type) {
-						case *ast.TypeSpec:
-							if !s.Name.IsExported() {
+	for _, f := range files {
+		for _, decl := range f.Decls {
+			switch d := decl.(type) {
+			case *ast.FuncDecl:
+				if !d.Name.IsExported() || !hasExperimentalMarker(d.Doc) {
+					continue
+				}
+				if d.Recv != nil && len(d.Recv.List) == 1 {
+					add(recvName(d.Recv.List[0].Type) + "." + d.Name.Name)
+				} else {
+					add(d.Name.Name)
+				}
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					switch s := spec.(type) {
+					case *ast.TypeSpec:
+						if !s.Name.IsExported() {
+							continue
+						}
+						if hasExperimentalMarker(s.Doc) || (len(d.Specs) == 1 && hasExperimentalMarker(d.Doc)) {
+							add(s.Name.Name)
+						}
+						var fields *ast.FieldList
+						switch ty := s.Type.(type) {
+						case *ast.StructType:
+							fields = ty.Fields
+						case *ast.InterfaceType:
+							fields = ty.Methods
+						}
+						if fields == nil {
+							continue
+						}
+						for _, fl := range fields.List {
+							if !hasExperimentalMarker(fl.Doc) {
 								continue
 							}
-							if hasExperimentalMarker(s.Doc) || (len(d.Specs) == 1 && hasExperimentalMarker(d.Doc)) {
-								add(s.Name.Name)
-							}
-							var fields *ast.FieldList
-							switch ty := s.Type.(type) {
-							case *ast.StructType:
-								fields = ty.Fields
-							case *ast.InterfaceType:
-								fields = ty.Methods
-							}
-							if fields == nil {
-								continue
-							}
-							for _, fl := range fields.List {
-								if !hasExperimentalMarker(fl.Doc) {
-									continue
-								}
-								for _, n := range fl.Names {
-									if n.IsExported() {
-										add(s.Name.Name + "." + n.Name)
-									}
+							for _, n := range fl.Names {
+								if n.IsExported() {
+									add(s.Name.Name + "." + n.Name)
 								}
 							}
-						case *ast.ValueSpec:
-							if hasExperimentalMarker(s.Doc) || (len(d.Specs) == 1 && hasExperimentalMarker(d.Doc)) {
-								for _, n := range s.Names {
-									if n.IsExported() {
-										add(n.Name)
-									}
+						}
+					case *ast.ValueSpec:
+						if hasExperimentalMarker(s.Doc) || (len(d.Specs) == 1 && hasExperimentalMarker(d.Doc)) {
+							for _, n := range s.Names {
+								if n.IsExported() {
+									add(n.Name)
 								}
 							}
 						}

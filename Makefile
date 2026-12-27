@@ -1,4 +1,4 @@
-GO_IMG ?= golang:1.26
+GO_IMG ?= golang:1.27
 # host network lets tests reach Postgres/Redis published on localhost (compose). Docker Desktop (macOS/Windows):
 # pass DOCKER_NET= and use host.docker.internal instead of localhost in WEBKIT_TEST_DB.
 DOCKER_NET ?= --network host
@@ -14,8 +14,8 @@ lint: ; $(DOCKER_GO) sh -c 'find . -type d \( -name .git -o -name .orch -o -name
 # the Go commands of the CI test job (tools/ci/test-go.sh); needs WEBKIT_TEST_DB and WEBKIT_TEST_REDIS
 .PHONY: test-ci
 test-ci: ; $(DOCKER_GO) bash tools/ci/test-go.sh
-# golangci-lint v2 pinned, built with the repo's Go (the official image lags behind go 1.26); config: .golangci.yml
-GOLANGCI_VERSION ?= v2.6.2
+# golangci-lint v2 pinned, built with the repo's Go (the official image can lag behind the Go release); config: .golangci.yml
+GOLANGCI_VERSION ?= v2.16.0
 .PHONY: golangci
 golangci: ; docker run --rm $(DOCKER_NET) -v "$(PWD)":/src -w /src -v webkit-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false $(GO_IMG) sh -c 'go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION) && golangci-lint run'
 tidy: ; $(DOCKER_GO) go mod tidy

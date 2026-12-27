@@ -89,7 +89,7 @@ SQL
   sed -i 's/^default_enabled: false/default_enabled: true/' $d/plugin.yaml
 done
 
-GO="docker run --rm --network host -v $T:/src -w /src -v webkit-gomod:/go/pkg/mod -v webkit-gobuild:/root/.cache/go-build -e GOFLAGS=-buildvcs=false golang:1.26"
+GO="docker run --rm --network host -v $T:/src -w /src -v webkit-gomod:/go/pkg/mod -v webkit-gobuild:/root/.cache/go-build -e GOFLAGS=-buildvcs=false golang:1.27"
 $GO sh -c 'go build -o /src/server-lt ./cmd/server && go build -o /src/hashpw ./go/internal/cmd/hashpw'
 cp "$T/server-lt" "$T/hashpw" "$OUT/"; cp "$R/webkit.yaml" "$OUT/webkit.yaml"
 PSQL="docker exec -i $PGC psql -v ON_ERROR_STOP=1 -U webkit"
