@@ -31,4 +31,6 @@ done < <(awk '
   /^  [A-Za-z0-9_-]+:/ { job = $1; sub(/:.*/, "", job); cached = 0 }
   /uses: \.\/\.github\/actions\/docker-images/ { cached = 1 }
   /^ +(- )?(run: )?make / && !cached { print job }' .github/workflows/ci.yml | sort -u)
+# The runner pulls `services:` images before any step, so the cache cannot serve them: use tools/ci/services.sh.
+if grep -nE '^    services:' .github/workflows/ci.yml >&2; then err "ci.yml uses services:"; fi
 exit "$bad"
