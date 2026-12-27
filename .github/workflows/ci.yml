@@ -197,6 +197,10 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: ./.github/actions/docker-images
+        with:
+          groups: go
+
       - name: Catalog against the merge base
         env:
           BASE_REF: ${{ github.base_ref }}

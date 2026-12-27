@@ -23,4 +23,12 @@ for var in GO_IMG WEBKIT_GO_IMAGE; do
   value=$(sed -n "s/^  $var:[[:space:]]*//p" .github/workflows/ci.yml)
   [ "$value" = "$go" ] || err "$var of ci.yml is '$value', docker-images.txt has '$go'"
 done
+
+# The make targets run Go with `docker run`: a job of ci.yml that calls make needs the image cache before it.
+while read -r job; do
+  [ -z "$job" ] || err "job $job of ci.yml runs make without ./.github/actions/docker-images before it"
+done < <(awk '
+  /^  [A-Za-z0-9_-]+:/ { job = $1; sub(/:.*/, "", job); cached = 0 }
+  /uses: \.\/\.github\/actions\/docker-images/ { cached = 1 }
+  /^ +(- )?(run: )?make / && !cached { print job }' .github/workflows/ci.yml | sort -u)
 exit "$bad"
