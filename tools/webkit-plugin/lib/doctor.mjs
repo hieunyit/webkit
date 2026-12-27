@@ -58,7 +58,7 @@ export function environment(root, report) {
   else report.warn('WEBKIT-ENV-002', 'web/node_modules is not installed: sync cannot generate the plugin API types and check cannot run ESLint', { hint: 'cd web && npm ci' });
   const go = goToolchain();
   if (go) report.ok(`Go toolchain: ${go}`);
-  else report.warn('WEBKIT-ENV-003', 'neither docker nor go is available: preflight skips the Go build, tests and analyzer (CI still runs them)', { hint: 'install Docker (image golang:1.26) or Go 1.26' });
+  else report.warn('WEBKIT-ENV-003', 'neither docker nor go is available: preflight skips the Go build, tests and analyzer (CI still runs them)', { hint: 'install Docker (image golang:1.27) or Go 1.26+' });
   const g = spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: root, encoding: 'utf8' });
   if (g.status === 0) report.ok('git work tree');
   else report.warn('WEBKIT-ENV-004', 'not a git work tree: the approval state against the reviewed snapshot cannot be shown', { hint: 'run inside the git checkout' });

@@ -24,7 +24,7 @@ import { explainChanges, formatChanges } from './capabilities.mjs';
 
 export const STEPS = ['generated', 'sql', 'analyzer', 'go', 'eslint', 'audit', 'licenses', 'capabilities', 'sbom'];
 
-export const GO_IMAGE = process.env.WEBKIT_GO_IMAGE || 'golang:1.26';
+export const GO_IMAGE = process.env.WEBKIT_GO_IMAGE || 'golang:1.27';
 export const GOVULNCHECK = 'golang.org/x/vuln/cmd/govulncheck@v1.1.4';
 export const GOSEC = 'github.com/securego/gosec/v2/cmd/gosec@v2.22.10';
 

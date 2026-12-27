@@ -39,7 +39,7 @@ function fixtureRepo() {
 }
 
 const run = (root, ...args) => {
-  const r = spawnSync(process.execPath, [CLI, ...args, '--root', root], { encoding: 'utf8', maxBuffer: 64 << 20, env: { ...process.env, CI: '', GITHUB_ACTIONS: '', WEBKIT_GO_IMAGE: process.env.WEBKIT_GO_IMAGE || 'golang:1.26' } });
+  const r = spawnSync(process.execPath, [CLI, ...args, '--root', root], { encoding: 'utf8', maxBuffer: 64 << 20, env: { ...process.env, CI: '', GITHUB_ACTIONS: '', WEBKIT_GO_IMAGE: process.env.WEBKIT_GO_IMAGE || 'golang:1.27' } });
   return { status: r.status, out: r.stdout + r.stderr };
 };
 

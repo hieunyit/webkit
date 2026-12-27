@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  GO_VERSION: "1.26" # as in ci.yml
+  GO_VERSION: "1.27" # as in ci.yml
   # benchstat only renders the comparison table; it is not a dependency of the module (go run pkg@version leaves go.mod
   # alone, and the checksum database verifies the download). Update the pin by hand.
   BENCHSTAT: golang.org/x/perf/cmd/benchstat@v0.0.0-20261209194708-331cfee220ce

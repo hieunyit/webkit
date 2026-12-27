@@ -37,7 +37,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      WK_BENCH_GO_IMAGE: public.ecr.aws/docker/library/golang:1.26
+      WK_BENCH_GO_IMAGE: public.ecr.aws/docker/library/golang:1.27
       WK_BENCH_PSQL_IMAGE: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
       WK_BENCH_WORK: ${{ github.workspace }}/.bench
     steps:

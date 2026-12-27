@@ -2,7 +2,7 @@
 #
 # Base images are pinned to tag@sha256 (multi-arch index digest) so a rebuild is reproducible and a retagged
 # upstream image cannot slip in (SEC-16/SEC-24). To update one, pick the tag and read its current index digest:
-#   docker buildx imagetools inspect node:24-alpine | grep -m1 Digest
+#   docker buildx imagetools inspect node:26-alpine | grep -m1 Digest
 # (or `docker pull <tag> && docker inspect --format '{{index .RepoDigests 0}}' <tag>`), replace the digest below,
 # rebuild (`docker build -f deploy/Dockerfile .`) and let CI's Trivy scan pass. Dependabot (.github/dependabot.yml,
 # ecosystem "docker", directory /deploy) proposes these digest bumps automatically.

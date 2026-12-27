@@ -16,7 +16,7 @@ tools/core-api-bench/run.sh standard -- -only 'stats_|ref\.audit' -n 100   # run
 Needs docker and the compose PostgreSQL 16 on `localhost:5432` (`webkit`/`webkit`, a superuser as in
 `docker-compose.yml`). The script:
 
-1. builds `cmd/server` and the runner (`go/internal/cmd/corebench`) in `golang:1.26` into `$WK_BENCH_WORK`
+1. builds `cmd/server` and the runner (`go/internal/cmd/corebench`) in `golang:1.27` into `$WK_BENCH_WORK`
    (default `${TMPDIR:-/tmp}/core-api-bench`, never inside the repository);
 2. creates `wk_bench_<size>` (refused for any name not starting with `wk_bench_`; the runner checks it again);
 3. `server migrate` (all core and plugin migrations; provisions `webkit_plugin_inventory` as in production);

@@ -47,7 +47,7 @@ cmd/server (main của bạn)
 
 Chạy lần đầu, từng bước kèm kết quả mong đợi: [docs/getting-started.md](docs/getting-started.md).
 
-Yêu cầu: Docker, Node.js ^22.22.2, ^24.15.0 hoặc ≥ 26 (CI dùng 24), Go 1.26 (hoặc dùng image `golang:1.26` qua `make`). Phiên bản chi tiết:
+Yêu cầu: Docker, Node.js ^22.22.2, ^24.15.0 hoặc ≥ 26 (CI dùng 26), Go ≥ 1.26 (CI và image dùng 1.27; hoặc dùng image `golang:1.27` qua `make`). Phiên bản chi tiết:
 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 ### 1. Hạ tầng dev
@@ -63,7 +63,7 @@ make db                       # chỉ Postgres (chạy server cần thêm Redis:
 |---|---|
 | `make build` | `go build ./... && go vet ./...` |
 | `make test` | `go test ./...`, hoặc chỉ `PKG=...` (test cần DB chạy khi có `WEBKIT_TEST_DB`) |
-| `make lint` | gofmt + go vet + `make golangci` (golangci-lint v2.6.2, `.golangci.yml`) |
+| `make lint` | gofmt + go vet + `make golangci` (golangci-lint v2.16.0, `.golangci.yml`) |
 | `make gen-api` / `make check-gen-api` | sinh lại / kiểm tra `go/api/coreapi/models.gen.go` |
 | `make tidy` | `go mod tidy` |
 

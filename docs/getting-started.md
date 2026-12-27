@@ -2,7 +2,7 @@
 
 Đi từ checkout đến đăng nhập được vào server demo (lõi + plugin `plugins/inventory`), rồi tạo plugin đầu tiên và chạy test. Chỉ dùng cho máy phát triển; triển khai thật xem [runbook](runbook.md). Gặp lỗi thì tra [xử lý sự cố](guides/troubleshooting.md).
 
-Cần: Git, Docker (có `docker compose`), Go 1.26, Node.js ^22.22.2, ^24.15.0 hoặc ≥ 26, `openssl`, `curl` (phiên bản: [COMPATIBILITY](COMPATIBILITY.md)). Các target `make` chạy Go trong Docker; các lệnh `go run` và `go test` dưới đây cần Go cài trên máy. Chạy các lệnh từ gốc repo, trong cùng một shell.
+Cần: Git, Docker (có `docker compose`), Go ≥ 1.26 (CI dùng 1.27), Node.js ^22.22.2, ^24.15.0 hoặc ≥ 26, `openssl`, `curl` (phiên bản: [COMPATIBILITY](COMPATIBILITY.md)). Các target `make` chạy Go trong Docker; các lệnh `go run` và `go test` dưới đây cần Go cài trên máy. Chạy các lệnh từ gốc repo, trong cùng một shell.
 
 ```sh
 git clone https://github.com/hieunyit/webkit.git && cd webkit

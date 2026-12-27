@@ -9,7 +9,7 @@ import { buildFiles, parseArgs, releaseGate, releasePublished, scaffoldApp, WEB_
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const wsRoot = path.resolve(__dirname, '../..');
 const tmpRoot = path.join(wsRoot, '.orch', 'tmp', `create-webkit-app-test-${Date.now()}`);
-const goImage = process.env.WEBKIT_GO_IMAGE || 'golang:1.26';
+const goImage = process.env.WEBKIT_GO_IMAGE || 'golang:1.27';
 
 test.after(() => {
   fs.rmSync(tmpRoot, { recursive: true, force: true });
