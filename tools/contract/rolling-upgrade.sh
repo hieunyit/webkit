@@ -5,9 +5,8 @@
 # job claim and lease takeover, an idempotent retry of a route that must not replay its secret, and image rollback.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-# Baseline policy (docs/runbook.md): the latest release tag. Until v1.0.0 is tagged, a pinned master merge commit; here
-# master after PR #174, before migrations 202612290930..202612291000. ROLLING_BASELINE overrides it.
-baseline=${ROLLING_BASELINE:-b65bf43c056747157c88ab7a93157c72b4bec359}
+# Baseline policy (docs/runbook.md): the latest release tag. ROLLING_BASELINE overrides it.
+baseline=${ROLLING_BASELINE:-v1.0.0}
 tmp=$(mktemp -d)
 cleanup() {
   status=$?
@@ -31,6 +30,12 @@ mkdir -p "$tmp/src/$(dirname "$server")"
 rm -rf "${tmp:?}/src/$server"
 cp -R "$server" "$tmp/src/$server"
 (cd "$tmp/src" && go build -o "$tmp/old" "./$server")
+# newest_migration TREE: the version of the newest core migration file of a source tree.
+newest_migration() { find "$1/go/internal/migrations/core" -name '[0-9]*.sql' -printf '%f\n' | cut -d_ -f1 | sort | tail -n1; }
+old_schema=$(newest_migration "$tmp/src")
+new_schema=$(newest_migration .)
+[[ -n $old_schema && -n $new_schema ]] || fail "no core migrations found"
+[[ $new_schema -ge $old_schema ]] || fail "the working tree has fewer core migrations than the baseline"
 go build -o "$tmp/new" "./$server"
 
 # TLS of the listener, the machine CA and one runner certificate (machine_tx requires direct mTLS).
@@ -125,6 +130,8 @@ session=$(openssl rand -hex 32)
 old=18081
 new=18082
 migrate old
+schema_version="SELECT max(version_id) FROM core.goose_db_version WHERE is_applied"
+[[ $(sql -c "$schema_version") == "$old_schema" ]] || fail "baseline migrate did not reach $old_schema"
 sql -v tok="$token" <tools/contract/seed-admin.sql
 # The first start records the plugins. Then the capability approval a super admin gives in the UI, and `migrate` again
 # to grant the core_api functions.
@@ -183,11 +190,11 @@ kill -9 "$old_pid"
 wait "$old_pid" || true
 
 echo "== upgrade: new pod takes over the old pod's lease"
-ticket_column="SELECT is_nullable FROM information_schema.columns
-  WHERE table_schema='core' AND table_name='machine_tx_proofs' AND column_name='transaction_id'"
-[[ $(sql -c "$ticket_column") == NO ]] || fail "baseline already has the newest schema change; move the check"
+if [[ $new_schema == "$old_schema" ]]; then
+  echo "no core schema change since $baseline: old and new pods share its schema"
+fi
 migrate new
-[[ $(sql -c "$ticket_column") == YES ]] || fail "upgrade did not apply 202612291000"
+[[ $(sql -c "$schema_version") == "$new_schema" ]] || fail "upgrade did not reach $new_schema"
 start new "$new"
 new_pid=$pid
 touch "$tmp/release-orphan"
@@ -216,14 +223,13 @@ sleep 17
 touch "$tmp/release-held"
 wait_sql "$(job_state "$held")" "succeeded 1"
 
-# Two claimers on one queue: every job runs exactly once. The baseline pod acknowledges a stream entry it cannot claim
-# (its plugin at the worker cap) without making the job publishable again, so that job waits for the baseline's fixed
-# 1 minute redispatch; the wait covers it. Past the wait, the jobs that did not finish are printed.
+# Two claimers on one queue: every job runs exactly once, and none waits for a redispatch (1 minute): each pod releases
+# a stream entry it cannot claim. Past the wait, the jobs that did not finish are printed.
 touch "$tmp/release-now"
 sql -c "INSERT INTO core.jobs(id,name,module,payload) SELECT gen_random_uuid(),'rollfix.hold','rollfix',
   jsonb_build_object('log','$tmp/runs','release','$tmp/release-now','batch',true) FROM generate_series(1,40)"
 batch_done="SELECT count(*) FROM core.jobs WHERE payload ? 'batch' AND status='succeeded' AND attempt=1"
-if ! (wait_sql "$batch_done" 40 120); then
+if ! (wait_sql "$batch_done" 40); then
   sql -c "SELECT id, status, attempt, worker_id, redis_published_at, lease_until FROM core.jobs
     WHERE payload ? 'batch' AND NOT (status='succeeded' AND attempt=1)" >&2
   fail "the 40 batch jobs did not all succeed on their first attempt"
@@ -253,8 +259,8 @@ create_token "$old" "$k1" first-new
 [[ $(cat "$tmp/token.json") != *'"token"'* ]] || fail "retry on the old pod returned the token"
 create_token "$new" "$k1" first-new
 [[ $status == 422 && $(token_count first-new) == 1 ]] || fail "retry on the new pod: $status"
-# A key first used on the old pod: a baseline without NoReplayStore drops the key of a secret response, so the retry
-# runs the request again (as a retry on that old pod would). What must hold is that the first token is never replayed.
+# A key first used on the old pod: a baseline without NoReplayStore (before v1.0.0) drops the key of a secret
+# response, so the retry runs the request again; one with it answers 422. Either way the first token is never replayed.
 k2=$(sql -c "SELECT gen_random_uuid()")
 create_token "$old" "$k2" first-old
 [[ $status == 201 ]] || fail "create token on the old pod: $status"
@@ -273,5 +279,5 @@ check_group "$old" "$after" after
 claim "$old"
 rolled=$(job rolled "$tmp/release-now")
 wait_sql "$(job_state "$rolled")" "succeeded 1"
-[[ $(sql -c "$ticket_column") == YES ]] || fail "rollback changed the schema"
+[[ $(sql -c "$schema_version") == "$new_schema" ]] || fail "rollback changed the schema"
 echo 'Rolling upgrade and image rollback passed'
