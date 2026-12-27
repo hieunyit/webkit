@@ -103,6 +103,8 @@ jobs:
 
       - name: CI tool images are pinned by digest (TST-09)
         run: bash tools/ci/check-pins_test.sh && bash tools/ci/check-pins.sh
+      - name: CI image cache (script tests; its list matches the images in use)
+        run: bash tools/ci/docker-images_test.sh && bash tools/ci/check-images.sh
 
   actionlint:
     name: actionlint (workflow syntax)
@@ -246,6 +248,10 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           check-latest: true
+      # Cached: public.ecr.aws limits anonymous pulls.
+      - uses: ./.github/actions/docker-images
+        with:
+          groups: postgres redis
       - run: tools/contract/rolling-upgrade.sh
 
   test-go:
@@ -334,6 +340,11 @@ jobs:
         working-directory: web
         run: npm ci && npm run build:libs
 
+      # The create-webkit-app tests run `docker run $WEBKIT_GO_IMAGE`.
+      - uses: ./.github/actions/docker-images
+        with:
+          groups: go
+
       - name: Run create-webkit-app & Spectral rule tests
         run: |
           node --test tools/create-webkit-app/test.mjs api/spectral/rules.test.mjs
@@ -369,6 +380,10 @@ jobs:
       WK_BENCH_WORK: ${{ github.workspace }}/.bench
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # core-api-bench runs golang with `docker run`; its psql image is the service's, already on the runner.
+      - uses: ./.github/actions/docker-images
+        with:
+          groups: go
       - name: Seed Small, run the budgeted queries, check the budgets
         run: |
           tools/core-api-bench/run.sh small \
@@ -419,6 +434,11 @@ jobs:
       - name: Install web workspace (ESLint, openapi-typescript, yaml)
         working-directory: web
         run: npm ci
+
+      # The CLI tests run `docker run $WEBKIT_GO_IMAGE`.
+      - uses: ./.github/actions/docker-images
+        with:
+          groups: go
 
       - name: webkit-plugin CLI tests (node --test) and analyzer tests (go/analysis)
         run: |

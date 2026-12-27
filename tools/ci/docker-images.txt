@@ -1,0 +1,6 @@
+# Images that CI jobs run with `docker run`, cached by .github/actions/docker-images. Format: <group> <ref>.
+# <ref> is spelled exactly as the workflow or script that runs it; tools/ci/check-images.sh fails on drift.
+# A ref without @sha256 is a moving tag: it is pulled again once a week (see tools/ci/docker-images.sh).
+go       public.ecr.aws/docker/library/golang:1.27
+postgres public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
+redis    public.ecr.aws/docker/library/redis:7.2-alpine@sha256:2f66de68111e64c3927859f158f8e666066dae2b97d9f82770a6f37a5aa1c335
