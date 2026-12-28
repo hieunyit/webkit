@@ -8,7 +8,7 @@ Tham chiếu: spec mục 3.11, 9.4, 9.5. Mọi lệnh dưới đây dùng binary
 | 8080 (`http`) | `/api/v1`, SPA, `/healthz`, `/api/docs` | Ingress |
 | 9090 (`ops`) | `/metrics`, `/readyz`, `/healthz` | Chỉ Prometheus + kubelet (NetworkPolicy); Ingress không route tới |
 
-Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-admin EMAIL [TÊN]` (hoặc `--name TÊN`), `reset-mfa EMAIL`, `anonymize-copy --confirm-database=TÊN_DB [--allow-quarantine-left]`, `maintenance on|off|status`, `audit-verify [--json] [--anchor SEQ:HASH]` ([kiểm chuỗi hash audit](guides/audit-hash-chain.md#kiểm-chuỗi), chỉ đọc), `routes`.
+Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-admin EMAIL [TÊN]` (hoặc `--name TÊN`), `reset-mfa EMAIL`, `anonymize-copy --confirm-database=TÊN_DB [--allow-quarantine-left]`, `maintenance on|off|status`, `audit-verify [--json] [--anchor SEQ:HASH] [--legacy-before SEQ]` ([kiểm chuỗi hash audit](guides/audit-hash-chain.md#kiểm-chuỗi), chỉ đọc), `routes`.
 Đổi cổng ops bằng `WEBKIT_SERVER_OPS_ADDR` (`-` = gộp vào cổng chính, chỉ dùng khi dev).
 
 **Chế độ bảo trì (`core.maintenance`):** khi bật, mọi request ghi trả 503 `is_maintenance: true`, trừ super admin đã đăng nhập. Request đọc (GET, HEAD, dataset query) **không** bị chặn, kể cả của user thường đang có phiên. Chỉ super admin đăng nhập được trong lúc bảo trì. Các bước đăng nhập và đăng xuất được middleware cho qua để super admin chưa có phiên đăng nhập được: `POST /auth/sessions`, `POST /auth/sessions/current:verifyMfa|enrollMfa|confirmMfa|webauthnChallenge`, `DELETE /auth/sessions/current`, `POST /auth/sso/{id}/backchannel-logout`. Danh sách so khớp đúng method và path đã escape, phân biệt hoa thường. Cách viết khác (mã hoá `%xx`, chữ hoa, `//`) không được miễn. Sau khi mật khẩu đúng, user không phải super admin nhận 503 `is_maintenance`. Sai mật khẩu vẫn trả 401 như thường, nên câu trả lời không lộ ai là super admin. User bị từ chối không được tạo phiên, không ghi `login_events`, `last_login_at` hay MFA factor. Các bước MFA kiểm cùng quy tắc. SSO callback (`GET /auth/sso/{id}/callback`) cũng chỉ cho super admin: user khác về `/login?error=unavailable`, không tạo tài khoản JIT, không tạo phiên hay liên kết danh tính. Mọi đường `/auth` khác vẫn bị chặn: đặt lại mật khẩu, lời mời, đổi email, reauthenticate, xác nhận liên kết SSO, machine enrollment/renewal.
@@ -384,10 +384,10 @@ Trạng thái plugin xem ở trang Quản trị › Hệ thống › Plugin, ho�
 - **pending_approval:** năng lực trong manifest đổi so với lần duyệt trước. Super admin xem phần khác biệt trên trang Plugin rồi duyệt (`:approveCapabilities`).
 
 ### Kiểm chuỗi hash audit thất bại
-`WebkitAuditVerifyFailed` (critical, chỉ khi `auditVerify.enabled`, cần kube-state-metrics): một Job của CronJob kiểm chuỗi thất bại.
-1. `kubectl logs job/<tên job>`: dòng JSON có `result`. `invalid` (mã thoát 3) là chuỗi sai; `error` hoặc `anchor_retired` (mã thoát 1) là chưa kiểm được. Pod đã mất thì chạy `kubectl exec deploy/<release> -- /webkit audit-verify`.
-2. Xử lý theo [khi kiểm thất bại](guides/audit-hash-chain.md#khi-kiểm-thất-bại). Với chuỗi sai, giữ bằng chứng trước, rồi mục 5.
-3. Cảnh báo còn cho tới khi Job thất bại bị xoá (`kubectl delete job <tên job>`) hoặc bị CronJob dọn khi có thêm Job thất bại (giữ 3); các lần chạy thành công sau đó không tắt nó.
+Ba cảnh báo, chỉ khi `auditVerify.enabled`, đều cần kube-state-metrics: `WebkitAuditChainInvalid` (critical: một Job của CronJob kiểm chuỗi thoát với mã 3), `WebkitAuditVerifyFailed` (warning: Job thất bại vì lý do khác) và `WebkitAuditVerifyStale` (warning: không lần chạy nào thành công trong `auditVerify.staleAfterSeconds`).
+1. `kubectl logs job/<tên job>`: dòng JSON có `result`. `invalid` (mã thoát 3) là có dấu hiệu bị sửa; `empty`, `prefix_missing`, `unexplained_gap`, `legacy_unconfirmed`, `anchor_retired` và `error` (mã thoát 1) là chưa kiểm được hoặc chưa chứng minh được. Pod đã mất thì chạy `kubectl exec deploy/<release> -- /webkit audit-verify`. Với `WebkitAuditVerifyStale`, xem thêm CronJob có bị treo không và có tạo Job không.
+2. Xử lý theo bảng [kết quả](guides/audit-hash-chain.md#kết-quả), và [khi kiểm thất bại](guides/audit-hash-chain.md#khi-kiểm-thất-bại) với chuỗi sai: giữ bằng chứng trước, rồi mục 5.
+3. Cảnh báo của Job thất bại còn cho tới khi Job đó bị xoá (`kubectl delete job <tên job>`) hoặc bị CronJob dọn khi có thêm Job thất bại (giữ 3); các lần chạy thành công sau đó không tắt chúng. Cảnh báo stale tắt ở lần chạy thành công kế tiếp.
 
 ### 10.2 Cảnh báo bảo mật
 Nhóm `webkit.security` dựa trên counter `webkit_security_events_total{action}`. Counter này tăng cùng lúc ghi audit, nên mỗi cảnh báo luôn có bản ghi audit tương ứng (trang Audit, lọc theo action và thời điểm).

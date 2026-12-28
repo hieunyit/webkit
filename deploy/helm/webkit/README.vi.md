@@ -28,10 +28,11 @@ helm upgrade --install webkit deploy/helm/webkit -n <ns> -f my-values.yaml
 |---|---|---|
 | `auditVerify.enabled` | `false` | CronJob chạy `audit-verify` (chỉ đọc) bằng Secret và ConfigMap của app. Bật cùng `config.audit.tamper_evidence: hash_chain`. |
 | `auditVerify.schedule` | `47 3 * * *` | Đặt lệch `partitions.schedule`: trong lúc kiểm, DDL trên partition phải chờ. |
-| `auditVerify.args` | `["audit-verify","--json"]` | Thêm `--anchor`, `<seq>:<hash>` để đối chiếu với neo giữ ngoài database. |
+| `auditVerify.args` | `["audit-verify","--json"]` | Thêm `--anchor`, `<seq>:<hash>` để đối chiếu với neo giữ ngoài database (neo cố định hết tác dụng khi retention xoá sự kiện của nó), và `--legacy-before`, `<seq>` nếu chuỗi có sự kiện từ trước khi dùng hash có khoá. |
+| `auditVerify.staleAfterSeconds` | `176400` | `WebkitAuditVerifyStale` phát khi không lần chạy nào thành công trong khoảng này. Đặt lớn hơn hai chu kỳ của schedule. |
 | `auditVerify.activeDeadlineSeconds` | `3600` | Chuỗi lớn kiểm không kịp thì Job thất bại. |
 
-Job thất bại nghĩa là chuỗi sai hoặc không kiểm được ([cách xử lý](../../../docs/vi/guides/audit-hash-chain.md#khi-kiểm-thất-bại)). Cảnh báo `WebkitAuditVerifyFailed` cần `metrics.prometheusRule.enabled` và **kube-state-metrics** trong cluster.
+Chỉ kết quả `valid` là thành công. Mã thoát 3 (chuỗi sai) làm Job thất bại ngay, lỗi khác được chạy lại hai lần ([kết quả và cách xử lý](../../../docs/vi/guides/audit-hash-chain.md#kết-quả)). Khi có `metrics.prometheusRule.enabled` và **kube-state-metrics** trong cluster: `WebkitAuditChainInvalid`, `WebkitAuditVerifyFailed` và `WebkitAuditVerifyStale` ([khi nào phát và cách tắt](../../../docs/vi/guides/audit-hash-chain.md#lập-lịch)).
 
 ## Tham chiếu
 

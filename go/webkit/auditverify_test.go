@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -71,9 +72,16 @@ func avDB(t *testing.T, migrate bool) (*pgxpool.Pool, string) {
 // avWrite writes n events through the audit component, keys and settings from the environment, as the app would.
 func avWrite(t *testing.T, pool *pgxpool.Pool, n int) {
 	t.Helper()
+	avWriteAt(t, pool, time.Now(), n)
+}
+
+// avWriteAt is avWrite with the events stamped at.
+func avWriteAt(t *testing.T, pool *pgxpool.Pool, at time.Time, n int) {
+	t.Helper()
 	ctx := context.Background()
 	mod := audit.New()
-	if err := mod.Init(ctx, module.Deps{DB: pool, Config: cor03App(t).cfg.Section("audit")}); err != nil {
+	clock := module.ClockFunc(func() time.Time { return at })
+	if err := mod.Init(ctx, module.Deps{DB: pool, Config: cor03App(t).cfg.Section("audit"), Clock: clock}); err != nil {
 		t.Fatal(err)
 	}
 	for range n {
@@ -185,21 +193,26 @@ func TestAuditVerifyCommand(t *testing.T) {
 
 	t.Run("empty", func(t *testing.T) {
 		avReset(t, pool)
-		if rep := check(t, "empty", 0); rep.Checked != 0 || rep.NextAnchor != "" {
+		// nothing was verified: a scheduled check must not look successful, chain on or off
+		if rep := check(t, "empty", 1); rep.Checked != 0 || rep.NextAnchor != "" {
 			t.Fatalf("%+v", rep)
 		}
+		if out, err := avStdout(t); err == nil || !strings.Contains(out, "audit chain: NOT VERIFIED (empty)") {
+			t.Fatalf("%v %q", err, out)
+		}
 		t.Setenv("WEBKIT_AUDIT_TAMPER_EVIDENCE", "none")
-		check(t, "empty", 1) // chain off and nothing in it: a scheduled check must not look successful
+		check(t, "empty", 1)
 	})
 	t.Run("altered row", func(t *testing.T) {
 		fresh(t, 4)
 		avTamper(t, pool, `UPDATE core.audit_events SET reason='forged' WHERE seq=2`)
 		rep := check(t, "invalid", auditVerifyInvalidStatus)
-		if avReasons(rep) != "2:event_hash_mismatch" || rep.NextAnchor != "" {
+		if avReasons(rep) != "2:event_hash_mismatch" || rep.NextAnchor != "" || rep.Hint != auditVerifyKeyHint {
 			t.Fatalf("%q %+v", avReasons(rep), rep)
 		}
 		out, err := avStdout(t)
-		if err == nil || !strings.Contains(out, "audit chain: INVALID") || !strings.Contains(out, "seq=2 ") || strings.Contains(out, "--anchor") {
+		if err == nil || !strings.Contains(out, "audit chain: INVALID") || !strings.Contains(out, "seq=2 ") || strings.Contains(out, "--anchor") ||
+			!strings.Contains(out, "head (not an anchor): ") || !strings.Contains(out, auditVerifyKeyHint) {
 			t.Fatalf("%v %q", err, out)
 		}
 	})
@@ -207,7 +220,7 @@ func TestAuditVerifyCommand(t *testing.T) {
 		fresh(t, 4)
 		avTamper(t, pool, `DELETE FROM core.audit_pii WHERE audit_event_id IN (SELECT id FROM core.audit_events WHERE seq=2)`,
 			`DELETE FROM core.audit_events WHERE seq=2`)
-		if rep := check(t, "invalid", auditVerifyInvalidStatus); avReasons(rep) != "3:prev_hash_mismatch" || rep.RetentionGaps != 0 {
+		if rep := check(t, "invalid", auditVerifyInvalidStatus); avReasons(rep) != "3:prev_hash_mismatch" || rep.RetentionGaps != 0 || rep.Hint != "" {
 			t.Fatalf("%q %+v", avReasons(rep), rep)
 		}
 	})
@@ -243,6 +256,92 @@ func TestAuditVerifyCommand(t *testing.T) {
 			t.Fatalf("%q", avReasons(rep))
 		}
 	})
+	// Events of expiredAt have passed a 12 month retention and not a 24 month one.
+	now := time.Now().UTC()
+	b := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -14, 0)
+	remove := func(t *testing.T, seq int) {
+		t.Helper()
+		avTamper(t, pool, fmt.Sprintf(`DELETE FROM core.audit_pii WHERE audit_event_id IN (SELECT id FROM core.audit_events WHERE seq=%d)`, seq),
+			fmt.Sprintf(`DELETE FROM core.audit_events WHERE seq=%d`, seq))
+	}
+	t.Run("prefix missing and anchor retired", func(t *testing.T) {
+		avReset(t, pool)
+		avWriteAt(t, pool, b.AddDate(0, -1, 0), 1)
+		anchor := check(t, "valid", 0).NextAnchor
+		avWriteAt(t, pool, b, 1)
+		avWrite(t, pool, 1)
+		remove(t, 1)
+		// the retention of the config reaches the check
+		rep := check(t, "anchor_retired", 1, "--anchor", anchor)
+		if rep.NextAnchor == "" || rep.FirstSeq != 2 || rep.RetentionMonths != 12 || rep.RetentionSource != "config" {
+			t.Fatalf("%+v", rep)
+		}
+		t.Setenv("WEBKIT_AUDIT_RETENTION_MONTHS", "24")
+		rep = check(t, "prefix_missing", 1)
+		if rep.NextAnchor != "" || rep.FirstSeq != 2 || rep.OldestOccurredAt == nil || !rep.OldestOccurredAt.Equal(b) ||
+			rep.RetentionMonths != 24 || !slices.Equal(rep.NotProven, []string{"prefix_missing"}) {
+			t.Fatalf("%+v", rep)
+		}
+		if out, err := avStdout(t); err == nil || !strings.Contains(out, "head (not an anchor): ") || strings.Contains(out, "--anchor") {
+			t.Fatalf("%v %q", err, out)
+		}
+		check(t, "invalid", auditVerifyInvalidStatus, "--anchor", anchor)
+	})
+	t.Run("unexplained gap", func(t *testing.T) {
+		avReset(t, pool)
+		avWriteAt(t, pool, b.Add(time.Minute), 2)
+		avWriteAt(t, pool, b.Add(3*time.Hour), 1)
+		remove(t, 2)
+		rep := check(t, "unexplained_gap", 1)
+		if rep.NextAnchor != "" || !slices.Equal(rep.UnexplainedGaps, []audit.ChainGap{{PrevSeq: 1, NextSeq: 3, Missing: 1}}) {
+			t.Fatalf("%+v", rep)
+		}
+		if out, _ := avStdout(t); !strings.Contains(out, "unexplained gap: after seq 1, before seq 3, 1 missing") {
+			t.Fatalf("%q", out)
+		}
+	})
+	t.Run("unkeyed legacy epoch", func(t *testing.T) {
+		fresh(t, 3)
+		// The table owner raises the epoch and rebuilds the history with the unkeyed hash: no key needed.
+		rows, err := pool.Query(context.Background(), `SELECT seq, occurred_at, actor_type, actor_id, action, target_type, target_id,
+			result, pii_digest FROM core.audit_events ORDER BY seq`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prev := []byte{}
+		var forged []string
+		var seq int64
+		var at time.Time
+		var actorType, action, targetType, result string
+		var actorID, targetID *uuid.UUID
+		var digest []byte
+		if _, err := pgx.ForEachRow(rows, []any{&seq, &at, &actorType, &actorID, &action, &targetType, &targetID, &result, &digest}, func() error {
+			h := audit.ComputeEventHash(prev, seq, at, actorType, actorID, action, targetType, targetID, result, []byte(`{}`), digest)
+			forged = append(forged, fmt.Sprintf(`UPDATE core.audit_events SET prev_hash='\x%x', event_hash='\x%x' WHERE seq=%d`, prev, h, seq))
+			prev = h
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { avTamper(t, pool, `UPDATE core.audit_hash_epoch SET hmac_from_seq=1`) })
+		avTamper(t, pool, append(forged, `UPDATE core.audit_hash_epoch SET hmac_from_seq=4`,
+			fmt.Sprintf(`UPDATE core.audit_chain_head SET last_hash='\x%x'`, prev))...)
+		rep := check(t, "legacy_unconfirmed", 1)
+		if rep.LegacyUnkeyed != 3 || rep.HMACFromSeq != 4 || rep.NextAnchor != "" {
+			t.Fatalf("%+v", rep)
+		}
+		if out, _ := avStdout(t); !strings.Contains(out, "below seq 4, rows accepted by the unkeyed hash: 3") {
+			t.Fatalf("%q", out)
+		}
+		for _, before := range []string{"4", "1000"} {
+			if rep := check(t, "valid", 0, "--legacy-before", before); rep.LegacyUnkeyed != 3 || rep.NextAnchor == "" {
+				t.Fatalf("%+v", rep)
+			}
+		}
+		if rep := check(t, "invalid", auditVerifyInvalidStatus, "--legacy-before", "3"); avReasons(rep) != "4:epoch_above_confirmed" {
+			t.Fatalf("%q", avReasons(rep))
+		}
+	})
 	t.Run("key rotation", func(t *testing.T) {
 		fresh(t, 2)
 		const old = "p5-audit-hmac-key-0123456789abcdef0123"
@@ -266,7 +365,8 @@ func TestAuditVerifyCommand(t *testing.T) {
 	})
 	t.Run("not checked", func(t *testing.T) {
 		fresh(t, 1)
-		for _, args := range [][]string{{"--anchor", "1:zz"}, {"--anchor", "0:" + strings.Repeat("0", 64)}, {"--nope"}, {"extra"}} {
+		for _, args := range [][]string{{"--anchor", "1:zz"}, {"--anchor", "0:" + strings.Repeat("0", 64)}, {"--nope"}, {"extra"},
+			{"--legacy-before", "0"}, {"--legacy-before", "-1"}} {
 			_, err := avStdout(t, args...)
 			if err == nil || exitStatus(err) != 1 {
 				t.Errorf("%v: %v", args, err)
@@ -284,6 +384,35 @@ func TestAuditVerifyCommand(t *testing.T) {
 			t.Setenv("WEBKIT_DB_URL", "postgres://webkit@127.0.0.1:1/none?sslmode=disable&connect_timeout=2")
 			check(t, "error", 1)
 		})
+	})
+	t.Run("key from the loaded config", func(t *testing.T) {
+		fresh(t, 1)
+		app := cor03App(t)
+		app.cfg.Keys.AuditHMAC = "p5-audit-hmac-key-0123456789abcdef0123"
+		t.Setenv("WEBKIT_KEYS_AUDIT_HMAC", "")
+		if rep, err := app.verifyAuditChain(context.Background(), nil, 0); err != nil || rep.Result != "valid" || rep.Checked != 1 {
+			t.Fatalf("%+v %v", rep, err)
+		}
+	})
+	// The check runs in one REPEATABLE READ, read-only transaction without statement or idle timeouts: the epoch read
+	// inside it is a view that answers 1 only then.
+	t.Run("transaction of the check", func(t *testing.T) {
+		fresh(t, 2)
+		var name string
+		if err := pool.QueryRow(context.Background(), `SELECT current_database()`).Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			avTamper(t, pool, `DROP VIEW core.audit_hash_epoch`, `ALTER TABLE core.audit_hash_epoch_kept RENAME TO audit_hash_epoch`,
+				`ALTER DATABASE `+pgx.Identifier{name}.Sanitize()+` RESET idle_in_transaction_session_timeout`)
+		})
+		avTamper(t, pool, `ALTER DATABASE `+pgx.Identifier{name}.Sanitize()+` SET idle_in_transaction_session_timeout = '10min'`,
+			`ALTER TABLE core.audit_hash_epoch RENAME TO audit_hash_epoch_kept`,
+			`CREATE VIEW core.audit_hash_epoch AS SELECT 1 AS id, (CASE WHEN current_setting('transaction_read_only') = 'on'
+				AND current_setting('transaction_isolation') = 'repeatable read'
+				AND current_setting('idle_in_transaction_session_timeout') = '0'
+				AND current_setting('statement_timeout') = '0' THEN 1 ELSE 1000 END)::bigint AS hmac_from_seq`)
+		check(t, "valid", 0)
 	})
 	t.Run("statement timeout does not cut the check", func(t *testing.T) {
 		fresh(t, 1)

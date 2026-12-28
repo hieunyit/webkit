@@ -20,32 +20,65 @@ Do not replace the key on its own; see [rotating the key](#rotating-the-key). Wi
 ## Checking the chain
 
 ```sh
-webkit audit-verify [--json] [--anchor <seq>:<hash>]...
+webkit audit-verify [--json] [--anchor <seq>:<hash>]... [--legacy-before <seq>]
 ```
 
 Run it with the same configuration and env as the app pods (`WEBKIT_DB_URL`, `WEBKIT_KEYS_AUDIT_HMAC`, `WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS`...), for example `kubectl exec deploy/<release> -- /webkit audit-verify`. The command only reads: it does not migrate, does not run workers and writes nothing. Logs go to stderr, the result to stdout.
 
-The command reads the whole chain in one snapshot (`REPEATABLE READ`), so the app can keep writing during the check without causing false reports. The session of the command turns off `statement_timeout` and `idle_in_transaction_session_timeout`; a `transaction_timeout` set on the server (PostgreSQL 17) can still cut it off, and the command then exits with 1. While the check runs, DDL on `core.audit_events` (the `partitions` command) has to wait and can fail, and audit writes can be held for a few seconds behind the waiting DDL: do not run it at the same time as `partitions`. The run time grows with the number of events; it has not been measured on large data.
-
-| Exit status | Meaning |
+| Flag | Meaning |
 |---|---|
-| 0 | The chain is valid. This also covers `audit.tamper_evidence: hash_chain` with no event in the chain yet (`empty`). |
-| 3 | **The chain is invalid.** Used for this case only. |
-| other (1) | Not checked: a wrong argument, a wrong configuration, no connection to the database, not migrated, a missing HMAC key; the chain is off and there is no event to check; or an anchor was removed by retention (`anchor_retired`). |
+| `--json` | Print exactly one JSON object. |
+| `--anchor <seq>:<hash>` | A head kept [outside the database](#anchors-outside-the-database). Can be repeated. |
+| `--legacy-before <seq>` | You confirm, from outside the database, that events with a lower sequence number may carry the [old unkeyed hash](#events-hashed-without-a-key). |
 
-The output for people has the number of events checked, the result, the chain head `seq:hash` and the first 20 mismatches (all of them are counted). `--json` prints exactly one object: `result` (`valid`, `invalid`, `empty`, `anchor_retired`, `error`), `tamper_evidence`, `checked`, `accepted_anonymized`, `retention_gaps`, `head_seq`, `head_hash`, `next_anchor`, `anchors[]` (`seq`, `status`), `mismatch_count`, `mismatches[]` (`seq`, `event_id`, `reason`), `error`.
+### Results
+
+The command succeeds only for `valid`. Treat every other result as a failed check.
+
+| `result` | Exit status | Meaning | What to do |
+|---|---|---|---|
+| `valid` | 0 | Every chained event checked out. | Store `next_anchor`. |
+| `invalid` | 3 | **Evidence of tampering** (or the wrong key). Used for this case only. | [When a check fails](#when-a-check-fails). |
+| `empty` | 1 | There is no chained event, so nothing was verified. | Expected only right after the chain was turned on. If it has been on with traffic, treat it as a security incident: the events and the head may have been wiped. |
+| `prefix_missing` | 1 | The oldest events are gone (`first_seq` is above 1) and the oldest remaining one (`oldest_occurred_at`) is too young for retention to explain it. | See [retention](#retention) for the two legitimate causes. If neither applies, treat it as tampering. |
+| `unexplained_gap` | 1 | A hole at the start of the oldest month that retention may or may not have left (`unexplained_gaps`). | Compare `occurred_at` of the events on both sides, and look in the database logs for deletes. |
+| `legacy_unconfirmed` | 1 | Events were accepted by the unkeyed hash and you gave no `--legacy-before`. | [Confirm the epoch](#events-hashed-without-a-key). |
+| `anchor_retired` | 1 | An anchored event was removed by retention, so that anchor was not checked. The rest of the chain is valid. | Replace the anchor with a newer one (`next_anchor`). |
+| `error` | 1 | Not checked: a wrong configuration, no connection to the database, not migrated, a missing HMAC key. | Read `error`, fix the cause, run again. |
+
+A wrong argument also exits with 1. When more than one reason applies, `not_proven` lists them all and `result` is the first of them (`invalid` wins over all).
+
+The output for people has the same information. `--json` prints: `result`, `not_proven`, `hint` (set when the wrong key could be the cause), `tamper_evidence`, `checked`, `accepted_anonymized`, `accepted_anonymized_unchained`, `pii_removed_by_retention`, `retention_gaps`, `gaps[]` and `unexplained_gaps[]` (`prev_seq`, `next_seq`, `missing`), `retention_months`, `retention_source`, `first_seq`, `oldest_occurred_at`, `hmac_from_seq`, `legacy_unkeyed`, `legacy_before`, `unchained_after_start`, `unchained_newest`, `head_seq`, `head_hash`, `next_anchor` (only for `valid` and `anchor_retired`), `anchors[]` (`seq`, `status`), `mismatch_count`, `mismatches[]` (`seq`, `event_id`, `reason`; the first 20, all are counted), `error`.
+
+Two counts are information only and never fail the check:
+
+- `unchained_after_start`: events without `event_hash` that happened after the start of the chain, with the newest time in `unchained_newest`. They are **not verified**. They come from periods with the chain off, but anyone with `INSERT` rights (including the app's login) can also add such rows. If the chain was never turned off, investigate them.
+- `accepted_anonymized_unchained`: rows accepted as anonymized whose only `privacy.anonymize` event is not in the chain (the chain was off during the anonymization, or someone inserted the event).
 
 Events that were written before the chain was turned off are still checked with `tamper_evidence: none`.
 
+### Time and resources
+
+The command reads the whole chain with one query in one snapshot (`REPEATABLE READ`), so the app can keep writing during the check without causing false reports. The run time grows linearly with the number of events, and the memory of the command does not grow. Measured on a 4 vCPU machine with PostgreSQL 16 on the same host, default settings, 12 monthly partitions and small events:
+
+| Events | Time | Peak memory of the command |
+|---|---|---|
+| 200,000 | 2.1 s | 38 MB |
+| 1,000,000 | 10.5 s | 40 MB |
+
+PostgreSQL sorts the result in temporary files, about 0.85 GB for 1,000,000 events in that test. Leave that much disk space, and a `temp_file_limit`, if you set one, must allow it.
+
+The session of the command turns off `statement_timeout` and `idle_in_transaction_session_timeout`; a `transaction_timeout` set on the server (PostgreSQL 17) can still cut it off, and the command then exits with 1. While the check runs, DDL on `core.audit_events` (the `partitions` command) has to wait and can fail, and audit writes can be held for a few seconds behind the waiting DDL: do not run it at the same time as `partitions`.
+
 ### Anchors outside the database
 
-Someone with the HMAC key and write access to the database can rewrite both the end of the chain and the chain head table, and the chain stays valid. The way to detect this is to keep an **anchor** where they cannot change it:
+Anyone who can write the tables (table owner, superuser) can delete the newest events and set the chain head back to an earlier one. **This needs no key**, and the remaining chain stays valid. Someone who has the key too can write a different history. The way to detect both is to keep an **anchor** where they cannot change it:
 
-1. After every successful check, take `next_anchor` (in the form `<seq>:<hash>`). The command prints no anchor for an invalid chain.
+1. After every successful check, take `next_anchor` (in the form `<seq>:<hash>`). The command prints none for a chain that is not proven, and labels its head `head (not an anchor)`.
 2. Store it in the SIEM or an object-lock store, outside the reach of the database administrator. The log of the [CronJob](#scheduling) is an anchor only if it is shipped to such a place soon enough.
 3. In the next check, pass `--anchor <seq>:<hash>` (can be repeated). The command checks that row `seq` still has that hash and that the chain head has not gone back below it.
 
-An anchor only protects the chain up to its position: events written after the newest anchor can still be rewritten. The more often you check and store an anchor, the smaller this window is.
+An anchor only protects the chain up to its position: events written after the newest anchor can still be cut or rewritten. The more often you check and store an anchor, the smaller this window is. A fixed `--anchor` in a schedule stops working once retention removes its event: the check then reports `anchor_retired`, and you have to put in a newer one.
 
 | Anchor status | Meaning |
 |---|---|
@@ -53,11 +86,34 @@ An anchor only protects the chain up to its position: events written after the n
 | `mismatch` | The row now has another hash: history was rewritten. |
 | `head_behind` | The chain head is lower than the anchor: the end was cut off, or the database was restored to a point before the anchor. |
 | `row_missing` | The row is gone and retention does not explain it. |
-| `retired` | The row is gone, it is on the old side that retention removes, and the remaining data is already older than the retention period. This anchor cannot prove anything any more: replace it with a newer one. |
+| `retired` | The row is gone on the side that retention removes, and the remaining data is older than the retention period. This anchor cannot prove anything any more. |
+| `unexplained_gap` | The row is inside an unexplained gap. |
+
+### Events hashed without a key
+
+Events that joined the chain before the upgrade to the keyed hash (migration `202612111300`) carry a plain SHA-256. `core.audit_hash_epoch.hmac_from_seq`, set by that migration to the head of the chain plus one, says from which `seq` on the keyed hash is required. An installation that started on the keyed hash has `1` and no such events.
+
+The app login can only read that row, but the table owner can raise it and rebuild the history with the unkeyed hash, which needs no key. So the command reports the epoch (`hmac_from_seq`) and the number of rows it accepted that way (`legacy_unkeyed`), and when that number is above 0 the result is `legacy_unconfirmed` until you pass `--legacy-before <seq>`:
+
+- Take the number from a source the database administrator cannot change: a log or backup from the time of the upgrade, or the `hmac_from_seq` of an earlier check that you stored outside. Reading it from the live database and passing it back confirms nothing.
+- It must be equal to or above the epoch. An epoch above it is the mismatch `epoch_above_confirmed` (exit status 3).
+
+Even when confirmed, those events are weaker: the unkeyed hash does not cover `module`, the scope, `reason`, the session, `batch_id` or `request_id`, and if no keyed event follows them, all of them can be rewritten.
 
 ### Retention
 
-`partitions` removes the whole oldest month, so it is normal for the start of the chain to disappear. Because `seq` follows the order in which events join the chain while `occurred_at` is stamped earlier, around midnight (UTC) on the first day of a month an event of the old month can sit between two events of the new month; removing the old month leaves a hole. The command accepts that hole (`retention_gaps`) when it is at the very start of the oldest remaining month and the events on both sides of it are stamped within the first hour of the month. If no event after the hole is within that first hour, the command reports `prev_hash_mismatch` even though retention may be the cause: compare `occurred_at` of the reported row and of the row before it.
+`partitions` removes the whole oldest month, so it is normal for the start of the chain to disappear. The check uses the **larger** of `audit.retention_months` of its configuration and the `core.audit.retention_months` setting, and prints the value and where it came from (`retention_source`): the app's login can write the setting, and a short one would pass off a deletion as retention. **Keep the configured value equal to the setting.** If you lower retention in the settings only, `partitions` follows the setting, and the check then reports `prefix_missing`, or `invalid` for an anchor or a hole, because the configuration does not explain what was removed.
+
+The check reports `prefix_missing` when events are gone from the start and the oldest remaining month started after the retention cutoff. Two legitimate causes:
+
+- The retention period was **raised** after an earlier drop. The result stays until the oldest remaining data is older than the new period; there is no flag to acknowledge it. An anchor on an event removed earlier reads `row_missing` (`invalid`) until you replace it.
+- No chained event dates from the month of the retention cutoff (the chain was off, or the installation was idle). The result goes away when the cutoff reaches the oldest remaining month.
+
+**Missing PII.** `partitions` deletes the `audit_pii` rows of a month before it detaches the partition. While it runs, or after it was interrupted, rows of a month that is wholly past the cutoff may have no PII: they are counted in `pii_removed_by_retention`, and their hash and links are still checked. A missing `audit_pii` row anywhere else is the mismatch `pii_missing`.
+
+**Gaps.** `seq` follows the order in which events join the chain while `occurred_at` is stamped earlier, so around midnight (UTC) on the first day of a month an event of the old month can sit between two events of the new month; removing the old month leaves a hole. The command accepts such a hole when it is in the oldest remaining month, that month has passed the retention period, and the events on both sides are stamped within the first hour of the month; every accepted hole is listed in `gaps[]`. When only one side is within that hour and both are in that month, the result is `unexplained_gap`. Any other hole is `prev_hash_mismatch`. That includes a hole at a month that has not passed the retention period, so after raising retention a hole that retention left earlier reads as invalid: compare `occurred_at` of the reported row and of the row before it.
+
+**The default partition.** Events whose month had no partition when they were written are in `core.audit_events_default`. `partitions` never removes them, or their PII. An old event there stays the oldest one for good, and once later months are dropped the holes after it are not at the start of the chain: the check then reports `prev_hash_mismatch`. Keep partitions created ahead (alert `WebkitAuditPartitionMissing`).
 
 ## Scheduling
 
@@ -70,39 +126,56 @@ config:
 auditVerify:
   enabled: true
   schedule: "47 3 * * *"   # away from partitions.schedule
-  args: ["audit-verify", "--json"]   # add "--anchor", "<seq>:<hash>"
+  args: ["audit-verify", "--json"]   # add "--anchor", "<seq>:<hash>" or "--legacy-before", "<seq>"
+  staleAfterSeconds: 176400   # above two periods of schedule
 metrics:
   prometheusRule:
     enabled: true
 ```
 
-The CronJob runs with the app's Secret and ConfigMap (no DDL rights) and does not retry on failure. The alert `WebkitAuditVerifyFailed` reads the metric `kube_job_failed` of **kube-state-metrics**: a cluster without it gets no alert, and you have to watch the Job yourself. The alert also does not fire when the CronJob is suspended (`suspend`) or no longer runs. Without Helm, run the command from your own cron or scheduler and raise an alarm when the exit status is not 0.
+The CronJob runs with the app's Secret and ConfigMap (no DDL rights). Exit status 3 fails the Job at once (`podFailurePolicy`); any other failure is retried twice, so that one transient failure does not fail it. `activeDeadlineSeconds` covers all attempts together.
+
+The alerts read metrics of **kube-state-metrics**: a cluster without it gets no alert, and you have to watch the Job yourself.
+
+| Alert | Severity | When |
+|---|---|---|
+| `WebkitAuditChainInvalid` | critical | A Job failed with exit status 3. It tells this apart by the `reason` label of `kube_job_status_failed`: kube-state-metrics gives no reason (or `PodFailurePolicy`) for it. |
+| `WebkitAuditVerifyFailed` | warning | A Job failed for another reason (`BackoffLimitExceeded`, `DeadlineExceeded`): not verified or not proven. |
+| `WebkitAuditVerifyStale` | warning | No run has succeeded for `staleAfterSeconds` (`kube_cronjob_status_last_successful_time`): the check keeps failing, is suspended or does not run. |
+
+If your Prometheus drops `kube_job_status_failed`, an invalid chain raises only `WebkitAuditVerifyFailed`: read the log of the Job. The first two alerts stay until the failed Job is deleted (`kubectl delete job <name>`) or the CronJob removes it when more Jobs fail (it keeps 3); a later successful run does not clear them. `WebkitAuditVerifyStale` clears with the next successful run. Without Helm, run the command from your own cron or scheduler and raise an alarm when the exit status is not 0.
 
 ## When a check fails
 
-Exit status 1: read the error message, fix the cause and run it again. The chain has not been checked, so there is no conclusion yet.
+Exit status 1: the chain was not checked or not proven. Follow the table of [results](#results).
 
 Exit status 3:
 
 1. Preserve the evidence: save the output, back up or snapshot the database, keep the database logs. Do not edit the audit tables and do not change the key. If the mismatch is near the oldest part, suspend the CronJob `partitions` so that retention does not remove it.
-2. Rule out operational causes: a wrong key, or a key missing from `WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS` (usually many `event_hash_mismatch` and `pii_digest_mismatch`); the database was just restored (`head_behind`); the database is a copy on which `anonymize-copy` was run (`pii_digest_mismatch`, the chain of the copy cannot be checked).
+2. Rule out operational causes: a wrong key, or a key missing from `WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS` (usually many `event_hash_mismatch` and `pii_digest_mismatch`); the database was just restored (`head_behind`); the database is a copy on which `anonymize-copy` was run (`pii_digest_mismatch`, the chain of the copy cannot be checked); a wrong `--legacy-before`; retention lowered in the settings but not in the configuration.
 3. If you cannot explain it, treat it as a [security incident](../runbook.md#5-security-incidents): who has write access to the database (superuser, table owner), and could they read the key.
 
 | `reason` | Meaning |
 |---|---|
 | `event_hash_mismatch` | The content of the event differs from what was signed (or the key is wrong). |
-| `pii_digest_mismatch` | The IP, user agent, name or email was changed, and not by anonymization. |
+| `pii_digest_mismatch` | The IP, user agent, name or email was changed, and not by anonymization. Anonymization leaves the user agent, name and email empty and the IP cut to /24 (IPv4) or /48 (IPv6), and records `privacy.anonymize`; any other rewrite is reported. |
+| `pii_missing` | The `audit_pii` row of the event is gone. |
 | `prev_hash_mismatch` | An event was deleted or inserted right before this row. |
+| `seq_invalid` | A chained event with a sequence number below 1: it was not written by the app. |
 | `chain_head_mismatch` | The chain head does not match the last row: the end was deleted or extended. This also happens when every event in the chain has passed the retention period (the chain has been off for longer than that period). |
+| `epoch_above_confirmed` | `hmac_from_seq` is above your `--legacy-before`. |
 | `anchor_mismatch`, `anchor_head_behind`, `anchor_row_missing` | See the table of anchor statuses. |
 
 ## What checking the chain does not prove
 
-- Events written while the chain was off. Anyone with `INSERT` rights (including the app's login) can also add rows without `event_hash`: they show up in audit queries but are not checked.
+- Events without `event_hash`: written while the chain was off, or inserted by anyone with `INSERT` rights (including the app's login). They show up in audit queries but are only counted.
 - The `id` of an event: the HMAC does not cover this column.
-- Deletion of the **oldest** events: the remaining chain is still valid. An anchor in the deleted part reports `row_missing`, unless the remaining data is already older than the retention period: then it is `retired` (exit status 1), which cannot be told apart from retention.
-- Events between two events that are stamped within the first hour of the oldest remaining month ([retention](#retention)).
-- Someone who has the key, when there is no external anchor: they can rewrite history, or delete every event and reset the chain head (result `empty`, exit status 0).
+- Deletion of the **newest** events together with a reset of the chain head, without an [anchor](#anchors-outside-the-database) newer than them. No key is needed for this. With every event deleted the result is `empty` (exit status 1).
+- Deletion of the **oldest** events once the rest is older than the retention period: it cannot be told apart from retention.
+- Events between two events that are stamped within the first hour of the oldest remaining month, and the PII of events in a month past retention.
+- PII cut to the anonymized form for a user who has a `privacy.anonymize` event (this takes `UPDATE` on `audit_pii`: the privacy role or the table owner).
+- [Events hashed without a key](#events-hashed-without-a-key).
+- Someone who has the key, when there is no external anchor: they can rewrite history.
 
 ## Rotating the key
 

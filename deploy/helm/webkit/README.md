@@ -28,10 +28,11 @@ Set at least `config.app.base_url`, `image.tag` or `image.digest`, `ingress`, an
 |---|---|---|
 | `auditVerify.enabled` | `false` | CronJob that runs `audit-verify` (read-only) with the app's Secret and ConfigMap. Turn it on together with `config.audit.tamper_evidence: hash_chain`. |
 | `auditVerify.schedule` | `47 3 * * *` | Keep it away from `partitions.schedule`: DDL on the partitions has to wait while the check runs. |
-| `auditVerify.args` | `["audit-verify","--json"]` | Add `--anchor`, `<seq>:<hash>` to compare with an anchor kept outside the database. |
+| `auditVerify.args` | `["audit-verify","--json"]` | Add `--anchor`, `<seq>:<hash>` to compare with an anchor kept outside the database (a fixed one stops working once retention removes its event), and `--legacy-before`, `<seq>` if the chain has events from before the keyed hash. |
+| `auditVerify.staleAfterSeconds` | `176400` | `WebkitAuditVerifyStale` fires when no run has succeeded for this long. Keep it above two periods of the schedule. |
 | `auditVerify.activeDeadlineSeconds` | `3600` | If a long chain cannot be checked in time, the Job fails. |
 
-A failed Job means the chain is invalid or could not be checked ([what to do](../../../docs/en/guides/audit-hash-chain.md#when-a-check-fails)). The alert `WebkitAuditVerifyFailed` needs `metrics.prometheusRule.enabled` and **kube-state-metrics** in the cluster.
+Only a `valid` result succeeds. Exit status 3 (invalid chain) fails the Job at once, every other failure is retried twice ([results and what to do](../../../docs/en/guides/audit-hash-chain.md#results)). With `metrics.prometheusRule.enabled` and **kube-state-metrics** in the cluster: `WebkitAuditChainInvalid`, `WebkitAuditVerifyFailed` and `WebkitAuditVerifyStale` ([when each fires and how to clear it](../../../docs/en/guides/audit-hash-chain.md#scheduling)).
 
 ## Reference
 

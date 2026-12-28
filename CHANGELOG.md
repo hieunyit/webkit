@@ -11,8 +11,9 @@ How to upgrade and roll back for each breaking change: [upgrading](docs/en/guide
 
 ### Added
 
-- CLI command `audit-verify [--json] [--anchor SEQ:HASH]...`: verifies the audit hash chain, which until now only tests did. It reads only (no migration, no workers). Exit status 0: valid; 3: the chain is invalid; 1: not checked. `--anchor` compares the chain with a head recorded outside the database. It accepts the hole that partition retention can leave at the start of the oldest remaining month. No API change. See `docs/en/guides/audit-hash-chain.md`.
-- Helm chart: optional CronJob `auditVerify.enabled` (default off) that runs `audit-verify` with the app Secret and ConfigMap, and the alert `WebkitAuditVerifyFailed` (critical) for its failed Jobs. The alert needs `metrics.prometheusRule.enabled` and kube-state-metrics.
+- CLI command `audit-verify [--json] [--anchor SEQ:HASH]... [--legacy-before SEQ]`: verifies the audit hash chain, which until now only tests did. It reads only (no migration, no workers). Exit status 0: the result is `valid`; 3: `invalid`, evidence of tampering; 1: not verified or not proven (`empty`, `prefix_missing`, `unexplained_gap`, `legacy_unconfirmed`, `anchor_retired`, `error`). Every chained row is read in one streamed query (1,000,000 events in about 10 s). `--anchor` compares the chain with a head recorded outside the database. Chains with events from before the keyed hash need `--legacy-before`. It allows for partition retention. No API change. See `docs/en/guides/audit-hash-chain.md`.
+- Helm chart: optional CronJob `auditVerify.enabled` (default off) that runs `audit-verify` with the app Secret and ConfigMap, never retries an invalid chain and retries other failures twice, and the alerts `WebkitAuditChainInvalid` (critical), `WebkitAuditVerifyFailed` and `WebkitAuditVerifyStale` (warning). The alerts need `metrics.prometheusRule.enabled` and kube-state-metrics.
+- Audit chain verification is stricter than the check the tests used before: chained events without an `audit_pii` row or with a sequence number below 1 are mismatches, and PII that differs from its digest is accepted only in the form the anonymization writes.
 
 ### Changed
 

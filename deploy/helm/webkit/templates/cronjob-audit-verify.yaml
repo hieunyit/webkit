@@ -1,6 +1,6 @@
 {{- if .Values.auditVerify.enabled }}
 {{- /* Checks the audit hash chain (`audit-verify`, read-only). It runs as the app: the app Secret and ConfigMap, never
-the migrate Secret. A broken chain, or a check that could not run, fails the Job. */}}
+the migrate Secret. A broken chain, or a chain that could not be checked or proven, fails the Job. */}}
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -16,8 +16,17 @@ spec:
   jobTemplate:
     spec:
       activeDeadlineSeconds: {{ .Values.auditVerify.activeDeadlineSeconds }}
-      {{- /* no retry: a later attempt must not turn a failed check into a successful Job */}}
-      backoffLimit: 0
+      {{- /* Exit status 3 (the chain is invalid) fails the Job at once and is never retried. Any other failure (exit 1,
+      a killed or evicted pod) is retried twice, so that one transient failure does not fail the Job. podFailurePolicy
+      needs restartPolicy Never; on by default since Kubernetes 1.26, the chart's minimum (stable in 1.31). */}}
+      backoffLimit: 2
+      podFailurePolicy:
+        rules:
+          - action: FailJob
+            onExitCodes:
+              containerName: audit-verify
+              operator: In
+              values: [3]
       template:
         metadata:
           labels:

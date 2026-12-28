@@ -53,7 +53,7 @@ Gọi trước `Run`/`Build`. Các hàm trả `*App` để nối chuỗi.
 
 ## Lệnh CLI
 
-`serve` (mặc định), `migrate` (`--plugin-sql <file|->`), `partitions`, `create-admin EMAIL [NAME]`, `reset-mfa EMAIL`, `anonymize-copy`, `rotate-keys`, `maintenance`, `audit-verify` (`--json`, `--anchor SEQ:HASH`; mã thoát 3 khi [chuỗi hash audit](../../guides/audit-hash-chain.md#kiểm-chuỗi) sai), `routes`. Lệnh `routes` in method, path, module, quyền của mọi route `/api/v1`.
+`serve` (mặc định), `migrate` (`--plugin-sql <file|->`), `partitions`, `create-admin EMAIL [NAME]`, `reset-mfa EMAIL`, `anonymize-copy`, `rotate-keys`, `maintenance`, `audit-verify` (`--json`, `--anchor SEQ:HASH`, `--legacy-before SEQ`; mã thoát 3 khi [chuỗi hash audit](../../guides/audit-hash-chain.md#kiểm-chuỗi) sai, 1 khi chưa kiểm được hoặc chưa chứng minh được), `routes`. Lệnh `routes` in method, path, module, quyền của mọi route `/api/v1`.
 
 ## Test trong process
 

@@ -245,7 +245,7 @@ func TestAUD01_AUD05_AUD07_TxAppendOnlyAndHashChain(t *testing.T) {
 	}
 
 	// Legitimate anonymization (anonymized_at set + privacy.anonymize event in chain) is accepted
-	if _, err := pool.Exec(ctx, `UPDATE core.audit_pii SET anonymized_at = now(), user_agent = '', actor_name = '', actor_email = ''`); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE core.audit_pii SET anonymized_at = now(), ip = '1.1.1.0/24', user_agent = '', actor_name = '', actor_email = ''`); err != nil {
 		t.Fatalf("mark anonymized: %v", err)
 	}
 	err = db.WithTx(ctx, pool, func(tx pgx.Tx) error {
