@@ -2,7 +2,7 @@
 
 Chart triển khai một ứng dụng webkit: Deployment, Job migrate (hook `pre-install,pre-upgrade`), CronJob tạo/tách partition audit, NetworkPolicy, PodDisruptionBudget, và tuỳ chọn Ingress, ServiceMonitor, PrometheusRule, dashboard Grafana.
 
-> **Chưa publish** lên OCI registry. Cài từ checkout của repo. Image cũng chỉ có khi đã build (xem [phát hành](../../../docs/RELEASING.md)).
+> **Chưa publish** lên OCI registry. Cài từ checkout của repo. Image `ghcr.io/hieunyit/webkit:1.0.0` đã có trên GHCR (xem [phát hành](../../../docs/RELEASING.md)).
 
 ## Cần có trước
 

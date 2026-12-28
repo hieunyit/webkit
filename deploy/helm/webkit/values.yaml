@@ -375,7 +375,10 @@ config:
     forward_ca_file: ""              # extra PEM CA bundle (mount it via extraVolumes)
     forward_auth_header: Authorization
     forward_auth_env: WEBKIT_AUDIT_FORWARD_AUTH   # env var (secret, see secrets.appKeys) holding the header value
-    tamper_evidence: none
+    # Audit hash chain (docs/guides/audit-hash-chain.md). "" = not chosen: the key is left out of webkit.yaml, the chain is
+    # off and production logs a startup warning. "hash_chain" turns it on (key WEBKIT_KEYS_AUDIT_HMAC, see
+    # secrets.auditHmacKey); "none" keeps it off on purpose and silences the warning.
+    tamper_evidence: ""
   api:
     # PLT-01: kiểm request theo OpenAPI lúc chạy (off | log | enforce). Bản đầu dùng log ở production: vi phạm chỉ ghi log
     # và metric webkit_request_validation_failures_total; chuyển sang enforce (422) khi metric về 0. Xem docs/DECISIONS.md.

@@ -115,7 +115,7 @@ func InitialFromConfig(c *config.Config) map[string]json.RawMessage {
 		}),
 		"core.audit": enc(map[string]any{
 			"retention_months": c.Audit.RetentionMonths,
-			"tamper_evidence":  c.Audit.TamperEvidence != "" && c.Audit.TamperEvidence != "none",
+			"tamper_evidence":  c.Audit.TamperEvidence == "hash_chain",
 			"forward":          c.Audit.Forward != "",
 		}),
 		"core.privacy":                enc(map[string]any{"notice_enabled": c.Privacy.Notice}),

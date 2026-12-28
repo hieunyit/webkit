@@ -1,6 +1,6 @@
 # "Version Packages" (changesets) - DISABLED.
 #
-# Publishing is on hold (docs/RELEASING.md, "TRẠNG THÁI: CHƯA KÍCH HOẠT"). This workflow therefore has NO push/tag
+# npm publishing is on hold (docs/RELEASING.md, "TRẠNG THÁI"). This workflow therefore has NO push/tag
 # trigger: it only runs when started by hand (Actions -> Version Packages -> Run workflow), and even then it only
 # opens/updates a "Version Packages" pull request that applies the pending web/.changeset/*.md files
 # (`changeset version`: bumps web/packages/*/package.json and writes their CHANGELOG.md). It never publishes:

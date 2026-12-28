@@ -54,6 +54,9 @@ jobs:
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
           golangci-lint run
 
+      - uses: ./.github/actions/docker-images
+        with:
+          groups: go
       - name: Go API models are up to date (make check-gen-api)
         run: make check-gen-api
 
@@ -103,6 +106,8 @@ jobs:
 
       - name: CI tool images are pinned by digest (TST-09)
         run: bash tools/ci/check-pins_test.sh && bash tools/ci/check-pins.sh
+      - name: CI image cache (script tests; its list matches the images in use)
+        run: bash tools/ci/docker-images_test.sh && bash tools/ci/check-images.sh
 
   actionlint:
     name: actionlint (workflow syntax)
@@ -192,6 +197,10 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: ./.github/actions/docker-images
+        with:
+          groups: go
+
       - name: Catalog against the merge base
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -246,6 +255,10 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           check-latest: true
+      # Cached: public.ecr.aws limits anonymous pulls.
+      - uses: ./.github/actions/docker-images
+        with:
+          groups: postgres redis
       - run: tools/contract/rolling-upgrade.sh
 
   test-go:
@@ -253,31 +266,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
-        env:
-          POSTGRES_USER: webkit
-          POSTGRES_PASSWORD: webkit
-          POSTGRES_DB: webkit
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      redis:
-        image: public.ecr.aws/docker/library/redis:7.2-alpine@sha256:2f66de68111e64c3927859f158f8e666066dae2b97d9f82770a6f37a5aa1c335
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Before any other docker step: this action may restart the Docker daemon.
+      - uses: ./.github/actions/docker-images
+        with:
+          groups: postgres redis
+      - run: tools/ci/services.sh postgres redis
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
@@ -288,7 +283,7 @@ jobs:
         env:
           WEBKIT_TEST_REDIS: redis://localhost:6379/0
           WEBKIT_TEST_DB: postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable
-          # TST-02: the service-container database is called "webkit" but is disposable; without this flag the
+          # TST-02: the database of services.sh is called "webkit" but is disposable; without this flag the
           # testdb guard refuses DROP SCHEMA on any database whose name does not match (^|_)test($|_).
           WEBKIT_TEST_ALLOW_DROP: "1"
           WEBKIT_TEST_REQUIRE_DB: "1" # TST-03: in this job a missing database URL fails instead of skipping
@@ -334,6 +329,11 @@ jobs:
         working-directory: web
         run: npm ci && npm run build:libs
 
+      # The create-webkit-app tests run `docker run $WEBKIT_GO_IMAGE`.
+      - uses: ./.github/actions/docker-images
+        with:
+          groups: go
+
       - name: Run create-webkit-app & Spectral rule tests
         run: |
           node --test tools/create-webkit-app/test.mjs api/spectral/rules.test.mjs
@@ -349,26 +349,21 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
-        env:
-          POSTGRES_USER: webkit
-          POSTGRES_PASSWORD: webkit
-          POSTGRES_DB: webkit
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     env:
       WK_BENCH_GO_IMAGE: public.ecr.aws/docker/library/golang:1.27
       WK_BENCH_PSQL_IMAGE: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
       WK_BENCH_WORK: ${{ github.workspace }}/.bench
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Before any other docker step: this action may restart the Docker daemon.
+      - uses: ./.github/actions/docker-images
+        with:
+          groups: postgres redis
+      - run: tools/ci/services.sh postgres
+      # core-api-bench runs golang with `docker run`; its psql image is loaded above.
+      - uses: ./.github/actions/docker-images
+        with:
+          groups: go
       - name: Seed Small, run the budgeted queries, check the budgets
         run: |
           tools/core-api-bench/run.sh small \
@@ -420,6 +415,11 @@ jobs:
         working-directory: web
         run: npm ci
 
+      # The CLI tests run `docker run $WEBKIT_GO_IMAGE`.
+      - uses: ./.github/actions/docker-images
+        with:
+          groups: go
+
       - name: webkit-plugin CLI tests (node --test) and analyzer tests (go/analysis)
         run: |
           npm ci --prefix tools/webkit-plugin --ignore-scripts
@@ -457,22 +457,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
-        env:
-          POSTGRES_USER: webkit
-          POSTGRES_PASSWORD: webkit
-          POSTGRES_DB: webkit
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Before any other docker step: this action may restart the Docker daemon.
+      - uses: ./.github/actions/docker-images
+        with:
+          groups: postgres redis
+      - run: tools/ci/services.sh postgres
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
@@ -492,7 +483,7 @@ jobs:
       - name: Generate a CRUD plugin and run the gates on it
         env:
           WEBKIT_TEST_DB: postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable
-          WEBKIT_TEST_ALLOW_DROP: "1" # disposable service container; testkit resets module schemas
+          WEBKIT_TEST_ALLOW_DROP: "1" # disposable database; testkit resets module schemas
         run: tools/webkit-plugin/test/generated-e2e.sh
 
   test-web:
@@ -570,31 +561,15 @@ jobs:
     permissions:
       contents: read
     needs: [lint, test-go, test-web]
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
-        env:
-          POSTGRES_USER: webkit
-          POSTGRES_PASSWORD: webkit
-          POSTGRES_DB: webkit_e2e
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      redis:
-        image: public.ecr.aws/docker/library/redis:7.2-alpine@sha256:2f66de68111e64c3927859f158f8e666066dae2b97d9f82770a6f37a5aa1c335
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Before any other docker step: this action may restart the Docker daemon.
+      - uses: ./.github/actions/docker-images
+        with:
+          groups: postgres redis
+      - run: tools/ci/services.sh postgres redis
+        env:
+          POSTGRES_DB: webkit_e2e
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -800,31 +775,13 @@ jobs:
       contents: read
     needs: [build-image]
     # No event filter: ci-gate needs this job on every event (pull requests, master, tags, manual runs).
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
-        env:
-          POSTGRES_USER: webkit
-          POSTGRES_PASSWORD: webkit
-          POSTGRES_DB: webkit
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      redis:
-        image: public.ecr.aws/docker/library/redis:7.2-alpine@sha256:2f66de68111e64c3927859f158f8e666066dae2b97d9f82770a6f37a5aa1c335
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Before any other docker step: this action may restart the Docker daemon.
+      - uses: ./.github/actions/docker-images
+        with:
+          groups: postgres redis
+      - run: tools/ci/services.sh postgres redis
       - name: Build image and start the app against the test database
         run: |
           docker build -f deploy/Dockerfile -t webkit:dast .
@@ -862,31 +819,13 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
-        env:
-          POSTGRES_USER: webkit
-          POSTGRES_PASSWORD: webkit
-          POSTGRES_DB: webkit
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      redis:
-        image: public.ecr.aws/docker/library/redis:7.2-alpine@sha256:2f66de68111e64c3927859f158f8e666066dae2b97d9f82770a6f37a5aa1c335
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Before any other docker step: this action may restart the Docker daemon.
+      - uses: ./.github/actions/docker-images
+        with:
+          groups: postgres redis
+      - run: tools/ci/services.sh postgres redis
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: ${{ env.GO_VERSION }}
