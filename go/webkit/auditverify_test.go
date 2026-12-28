@@ -1,0 +1,379 @@
+package webkit
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/hieunyit/webkit/go/internal/core/audit"
+	"github.com/hieunyit/webkit/go/internal/testdb"
+	"github.com/hieunyit/webkit/go/module"
+	"github.com/hieunyit/webkit/go/platform/db"
+)
+
+// avDB creates a database of its own (<WEBKIT_TEST_DB name>_auditverify), points WEBKIT_DB_URL at it and returns a pool
+// on it: these tests break the audit chain, which other tests of WEBKIT_TEST_DB share.
+func avDB(t *testing.T, migrate bool) (*pgxpool.Pool, string) {
+	t.Helper()
+	dsn := testdb.URL(t)
+	ctx := context.Background()
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := strings.TrimPrefix(u.Path, "/") + "_auditverify"
+	drop := `DROP DATABASE IF EXISTS ` + pgx.Identifier{name}.Sanitize() + ` WITH (FORCE)`
+	admin, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{drop, `CREATE DATABASE ` + pgx.Identifier{name}.Sanitize()} {
+		if _, err := admin.Exec(ctx, s); err != nil {
+			t.Fatalf("%s: %v", s, err)
+		}
+	}
+	_ = admin.Close(ctx)
+	t.Cleanup(func() { // registered first: runs after the pools closed
+		if c, err := pgx.Connect(context.Background(), dsn); err == nil {
+			_, _ = c.Exec(context.Background(), drop)
+			_ = c.Close(context.Background())
+		}
+	})
+	u.Path = "/" + name
+	p5Keys(t)
+	t.Setenv("WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS", "")
+	t.Setenv("WEBKIT_DB_URL", u.String())
+	if migrate {
+		if err := cor03App(t).RunCommand(ctx, "migrate", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pool, err := db.Connect(ctx, u.String(), 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool, u.String()
+}
+
+// avWrite writes n events through the audit component, keys and settings from the environment, as the app would.
+func avWrite(t *testing.T, pool *pgxpool.Pool, n int) {
+	t.Helper()
+	ctx := context.Background()
+	mod := audit.New()
+	if err := mod.Init(ctx, module.Deps{DB: pool, Config: cor03App(t).cfg.Section("audit")}); err != nil {
+		t.Fatal(err)
+	}
+	for range n {
+		if err := db.WithTx(ctx, pool, func(tx pgx.Tx) error {
+			return mod.Service().InTx(ctx, tx, module.AuditEntry{Action: "user.update", TargetType: "user", TargetID: uuid.New()})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// avTamper runs sql as someone who gets past the append-only trigger (table owner or superuser).
+func avTamper(t *testing.T, pool *pgxpool.Pool, sql ...string) {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SET LOCAL session_replication_role = replica`); err != nil {
+		t.Skipf("cannot bypass the append-only trigger here: %v", err)
+	}
+	for _, s := range sql {
+		if _, err := tx.Exec(ctx, s); err != nil {
+			t.Fatalf("%s: %v", s, err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func avReset(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	avTamper(t, pool, `TRUNCATE core.audit_pii, core.audit_events CASCADE`,
+		`UPDATE core.audit_chain_head SET last_seq=0, last_hash='\x'::bytea WHERE id=1`)
+}
+
+// avRun runs `audit-verify --json args...` and returns the decoded object (stdout must hold exactly one) and the exit
+// status Run would use.
+func avRun(t *testing.T, args ...string) (auditVerifyReport, int) {
+	t.Helper()
+	out, err := avStdout(t, append([]string{"--json"}, args...)...)
+	var rep auditVerifyReport
+	dec := json.NewDecoder(strings.NewReader(out))
+	dec.DisallowUnknownFields()
+	if derr := dec.Decode(&rep); derr != nil {
+		t.Fatalf("stdout is not the JSON report: %v: %q (err %v)", derr, out, err)
+	}
+	if _, derr := dec.Token(); !errors.Is(derr, io.EOF) {
+		t.Fatalf("more than one JSON object on stdout: %q", out)
+	}
+	if err == nil {
+		return rep, 0
+	}
+	return rep, exitStatus(err)
+}
+
+func avStdout(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := make(chan []byte)
+	go func() { b, _ := io.ReadAll(r); read <- b }()
+	orig := os.Stdout
+	os.Stdout = w
+	defer func() { os.Stdout = orig }()
+	app := cor03App(t)
+	cmdErr := app.RunCommand(context.Background(), "audit-verify", args)
+	_ = w.Close()
+	os.Stdout = orig
+	out := string(<-read)
+	_ = r.Close()
+	return out, cmdErr
+}
+
+func avReasons(rep auditVerifyReport) string {
+	var s []string
+	for _, m := range rep.Mismatches {
+		s = append(s, fmt.Sprintf("%d:%s", m.Seq, m.Reason))
+	}
+	return strings.Join(s, " ")
+}
+
+func TestAuditVerifyCommand(t *testing.T) {
+	pool, _ := avDB(t, true)
+	check := func(t *testing.T, result string, status int, args ...string) auditVerifyReport {
+		t.Helper()
+		rep, got := avRun(t, args...)
+		if rep.Result != result || got != status {
+			t.Fatalf("result=%q status=%d, want %q %d: %+v", rep.Result, got, result, status, rep)
+		}
+		return rep
+	}
+	fresh := func(t *testing.T, n int) string {
+		t.Helper()
+		avReset(t, pool)
+		avWrite(t, pool, n)
+		rep := check(t, "valid", 0)
+		if rep.Checked != n || rep.HeadSeq != int64(n) || rep.TamperEvidence != "hash_chain" || rep.MismatchCount != 0 ||
+			rep.NextAnchor != fmt.Sprintf("%d:%s", n, rep.HeadHash) || len(rep.HeadHash) != 64 {
+			t.Fatalf("%+v", rep)
+		}
+		return rep.NextAnchor
+	}
+
+	t.Run("empty", func(t *testing.T) {
+		avReset(t, pool)
+		if rep := check(t, "empty", 0); rep.Checked != 0 || rep.NextAnchor != "" {
+			t.Fatalf("%+v", rep)
+		}
+		t.Setenv("WEBKIT_AUDIT_TAMPER_EVIDENCE", "none")
+		check(t, "empty", 1) // chain off and nothing in it: a scheduled check must not look successful
+	})
+	t.Run("altered row", func(t *testing.T) {
+		fresh(t, 4)
+		avTamper(t, pool, `UPDATE core.audit_events SET reason='forged' WHERE seq=2`)
+		rep := check(t, "invalid", auditVerifyInvalidStatus)
+		if avReasons(rep) != "2:event_hash_mismatch" || rep.NextAnchor != "" {
+			t.Fatalf("%q %+v", avReasons(rep), rep)
+		}
+		out, err := avStdout(t)
+		if err == nil || !strings.Contains(out, "audit chain: INVALID") || !strings.Contains(out, "seq=2 ") || strings.Contains(out, "--anchor") {
+			t.Fatalf("%v %q", err, out)
+		}
+	})
+	t.Run("deleted middle row", func(t *testing.T) {
+		fresh(t, 4)
+		avTamper(t, pool, `DELETE FROM core.audit_pii WHERE audit_event_id IN (SELECT id FROM core.audit_events WHERE seq=2)`,
+			`DELETE FROM core.audit_events WHERE seq=2`)
+		if rep := check(t, "invalid", auditVerifyInvalidStatus); avReasons(rep) != "3:prev_hash_mismatch" || rep.RetentionGaps != 0 {
+			t.Fatalf("%q %+v", avReasons(rep), rep)
+		}
+	})
+	t.Run("deleted tail", func(t *testing.T) {
+		anchor := fresh(t, 4)
+		avTamper(t, pool, `DELETE FROM core.audit_pii WHERE audit_event_id IN (SELECT id FROM core.audit_events WHERE seq=4)`,
+			`DELETE FROM core.audit_events WHERE seq=4`)
+		if rep := check(t, "invalid", auditVerifyInvalidStatus); avReasons(rep) != "4:chain_head_mismatch" {
+			t.Fatalf("%q", avReasons(rep))
+		}
+		// The head table rewritten too: only the anchor kept outside notices.
+		avTamper(t, pool, `UPDATE core.audit_chain_head h SET last_seq=e.seq, last_hash=e.event_hash FROM core.audit_events e WHERE e.seq=3`)
+		check(t, "valid", 0)
+		rep := check(t, "invalid", auditVerifyInvalidStatus, "--anchor", anchor)
+		if avReasons(rep) != "4:anchor_head_behind" || len(rep.Anchors) != 1 || rep.Anchors[0].Status != audit.AnchorHeadBehind {
+			t.Fatalf("%q %+v", avReasons(rep), rep)
+		}
+	})
+	t.Run("anchor and full rewrite", func(t *testing.T) {
+		anchor := fresh(t, 3)
+		avWrite(t, pool, 2) // the chain grows past the anchor
+		rep := check(t, "valid", 0, "--anchor", anchor)
+		if len(rep.Anchors) != 1 || rep.Anchors[0].Status != audit.AnchorOK {
+			t.Fatalf("%+v", rep)
+		}
+		later := rep.NextAnchor
+		// Someone holding the key replaces the history with another, correctly signed.
+		avReset(t, pool)
+		avWrite(t, pool, 6)
+		check(t, "valid", 0)
+		rep = check(t, "invalid", auditVerifyInvalidStatus, "--anchor", anchor, "--anchor="+later)
+		if avReasons(rep) != "3:anchor_mismatch 5:anchor_mismatch" {
+			t.Fatalf("%q", avReasons(rep))
+		}
+	})
+	t.Run("key rotation", func(t *testing.T) {
+		fresh(t, 2)
+		const old = "p5-audit-hmac-key-0123456789abcdef0123"
+		t.Setenv("WEBKIT_KEYS_AUDIT_HMAC", "av-new-audit-hmac-key-0123456789abcdef")
+		if rep := check(t, "invalid", auditVerifyInvalidStatus); rep.MismatchCount == 0 {
+			t.Fatalf("%+v", rep)
+		}
+		t.Setenv("WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS", "av-unrelated-key-0123456789abcdef, "+old)
+		avWrite(t, pool, 1)
+		if rep := check(t, "valid", 0); rep.Checked != 3 {
+			t.Fatalf("%+v", rep)
+		}
+	})
+	t.Run("mismatches are bounded and counted", func(t *testing.T) {
+		fresh(t, auditVerifyMaxMismatches+5)
+		avTamper(t, pool, `UPDATE core.audit_events SET reason='forged'`)
+		rep := check(t, "invalid", auditVerifyInvalidStatus)
+		if len(rep.Mismatches) != auditVerifyMaxMismatches || rep.MismatchCount != auditVerifyMaxMismatches+5 {
+			t.Fatalf("kept %d, counted %d", len(rep.Mismatches), rep.MismatchCount)
+		}
+	})
+	t.Run("not checked", func(t *testing.T) {
+		fresh(t, 1)
+		for _, args := range [][]string{{"--anchor", "1:zz"}, {"--anchor", "0:" + strings.Repeat("0", 64)}, {"--nope"}, {"extra"}} {
+			_, err := avStdout(t, args...)
+			if err == nil || exitStatus(err) != 1 {
+				t.Errorf("%v: %v", args, err)
+			}
+		}
+		t.Run("no key", func(t *testing.T) {
+			// deploy_env=dev: the component would make up a random key and report every event as forged.
+			t.Setenv("WEBKIT_KEYS_AUDIT_HMAC", "")
+			t.Setenv("WEBKIT_AUDIT_TAMPER_EVIDENCE", "none")
+			if rep := check(t, "error", 1); !strings.Contains(rep.Error, "HMAC key missing") {
+				t.Fatalf("%+v", rep)
+			}
+		})
+		t.Run("database down", func(t *testing.T) {
+			t.Setenv("WEBKIT_DB_URL", "postgres://webkit@127.0.0.1:1/none?sslmode=disable&connect_timeout=2")
+			check(t, "error", 1)
+		})
+	})
+	t.Run("statement timeout does not cut the check", func(t *testing.T) {
+		fresh(t, 1)
+		ctx := context.Background()
+		tx, err := pool.Begin(ctx) // holds the check's first read of the events for longer than db.statement_timeout
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, `LOCK TABLE core.audit_events IN ACCESS EXCLUSIVE MODE`); err != nil {
+			t.Fatal(err)
+		}
+		release := time.AfterFunc(1500*time.Millisecond, func() { _ = tx.Rollback(ctx) })
+		defer release.Stop()
+		t.Setenv("WEBKIT_DB_STATEMENT_TIMEOUT", "500ms")
+		check(t, "valid", 0)
+	})
+}
+
+// The command reads only: it works on a database that refuses every write outside an explicit READ WRITE transaction,
+// leaves the rows as they are, and does not migrate an empty database.
+func TestAuditVerifyWritesNothing(t *testing.T) {
+	t.Run("migrated", func(t *testing.T) {
+		pool, _ := avDB(t, true)
+		ctx := context.Background()
+		avWrite(t, pool, 3)
+		fingerprint := func() (s string) {
+			if err := pool.QueryRow(ctx, `SELECT concat_ws(' ',
+				(SELECT md5(string_agg(e::text || e.xmin::text, ',' ORDER BY seq)) FROM core.audit_events e),
+				(SELECT xmin::text FROM core.audit_chain_head), (SELECT count(*) FROM core.plugins),
+				(SELECT count(*) FROM core.outbox_events), (SELECT count(*) FROM core.jobs),
+				(SELECT count(*) FROM core.goose_db_version))`).Scan(&s); err != nil {
+				t.Fatal(err)
+			}
+			return s
+		}
+		before := fingerprint()
+		var name string
+		if err := pool.QueryRow(ctx, `SELECT current_database()`).Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `ALTER DATABASE `+pgx.Identifier{name}.Sanitize()+` SET default_transaction_read_only = on`); err != nil {
+			t.Fatal(err)
+		}
+		if rep, status := avRun(t); status != 0 || rep.Checked != 3 {
+			t.Fatalf("%d %+v", status, rep)
+		}
+		if after := fingerprint(); after != before {
+			t.Fatalf("the database changed: %q -> %q", before, after)
+		}
+	})
+	t.Run("not migrated", func(t *testing.T) {
+		pool, _ := avDB(t, false)
+		if rep, status := avRun(t); status != 1 || rep.Result != "error" {
+			t.Fatalf("%d %+v", status, rep)
+		}
+		var core bool
+		if err := pool.QueryRow(context.Background(), `SELECT to_regnamespace('core') IS NOT NULL`).Scan(&core); err != nil || core {
+			t.Fatalf("schema core created: %v %v", core, err)
+		}
+	})
+}
+
+// The process exit status, through App.Run: 0 valid, 3 invalid, 1 not checked.
+func TestAuditVerifyExitStatus(t *testing.T) {
+	if os.Getenv("AUDIT_VERIFY_CHILD") == "1" {
+		os.Args = []string{"webkit", "audit-verify"}
+		cor03App(t).Run()
+		os.Exit(0)
+	}
+	pool, _ := avDB(t, true)
+	avWrite(t, pool, 2)
+	run := func(want int, env ...string) {
+		t.Helper()
+		cmd := exec.Command(os.Args[0], "-test.run=^TestAuditVerifyExitStatus$") // #nosec G204 -- the test binary itself
+		cmd.Env = append(append(os.Environ(), "AUDIT_VERIFY_CHILD=1"), env...)
+		out, err := cmd.CombinedOutput()
+		got := 0
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			got = ee.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Fatalf("exit status %d, want %d: %s", got, want, out)
+		}
+	}
+	run(0)
+	run(1, "WEBKIT_DB_URL=postgres://webkit@127.0.0.1:1/none?sslmode=disable&connect_timeout=2")
+	avTamper(t, pool, `UPDATE core.audit_events SET reason='forged' WHERE seq=1`)
+	run(3)
+}

@@ -330,6 +330,62 @@ type VerifyResult struct {
 	// object lock) so a later rewrite of both the tail and the head table is still detectable (AUD-07, SECREV M5).
 	HeadSeq  int64  `json:"head_seq"`
 	HeadHash string `json:"head_hash,omitempty"`
+	// MismatchCount counts every mismatch, including those VerifyOptions.MaxMismatches left out of Mismatches.
+	MismatchCount int `json:"mismatch_count,omitempty"`
+	// RetentionGaps counts the holes in the chain accepted as left by partition retention (VerifyOptions).
+	RetentionGaps int            `json:"retention_gaps,omitempty"`
+	Anchors       []AnchorResult `json:"anchors,omitempty"`
+
+	limit int // VerifyOptions.MaxMismatches
+}
+
+func (r *VerifyResult) fail(m VerifyMismatch) {
+	r.Valid = false
+	r.MismatchCount++
+	if r.limit <= 0 || len(r.Mismatches) < r.limit {
+		r.Mismatches = append(r.Mismatches, m)
+	}
+}
+
+// Anchor is a chain position recorded outside the database (seq and event_hash of an earlier head).
+type Anchor struct {
+	Seq  int64
+	Hash []byte
+}
+
+// Anchor statuses. AnchorRetired is not a mismatch, but that anchor proves nothing any more.
+const (
+	AnchorOK         = "ok"
+	AnchorMismatch   = "mismatch"    // the row with that seq has another hash
+	AnchorHeadBehind = "head_behind" // the chain head is below the anchor
+	AnchorRowMissing = "row_missing" // the row is gone and retention does not explain it
+	AnchorRetired    = "retired"     // the row is gone where partition retention removes rows
+)
+
+type AnchorResult struct {
+	Seq    int64  `json:"seq"`
+	Status string `json:"status"`
+}
+
+// VerifyOptions tunes VerifyChainWith; the zero value is VerifyChain.
+type VerifyOptions struct {
+	MaxMismatches int // mismatches kept in the result; 0 = all
+	Anchors       []Anchor
+	// RetentionMonths > 0 makes the check aware of partition retention; the core.audit.retention_months setting wins
+	// over it, as in `partitions`. With 0, every hole is a mismatch and no anchor is retired.
+	RetentionMonths int
+}
+
+// retentionSlack bounds the one hole retention leaves inside the chain. seq follows the chain head lock, occurred_at is
+// stamped before it (long before for a queued plugin entry), so around midnight UTC of a month boundary an event of
+// the old month can be chained after one of the new month. Dropping the old month then removes a row from the middle.
+// Both rows around such a hole must be stamped within this slack of the boundary, which bounds what a deletion can
+// hide behind it.
+const retentionSlack = time.Hour
+
+func monthStart(t time.Time) time.Time {
+	t = t.UTC()
+	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
 }
 
 // scopeKeyRef names a scope kind: two modules may use the same kind, so it is always {module, kind}.
@@ -746,6 +802,12 @@ func (s *Service) publishRecorded(ctx context.Context, tx pgx.Tx, items []prepar
 // Runs in a REPEATABLE READ read-only transaction so live writes during pagination
 // cannot cause false-positive chain_head_mismatch errors.
 func (s *Service) VerifyChain(ctx context.Context) (*VerifyResult, error) {
+	return s.VerifyChainWith(ctx, VerifyOptions{})
+}
+
+// VerifyChainWith is VerifyChain with external anchors, a bound on the reported mismatches and retention awareness
+// (the `audit-verify` command). It only reads.
+func (s *Service) VerifyChainWith(ctx context.Context, opts VerifyOptions) (*VerifyResult, error) {
 	tx, err := s.DB.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, err
@@ -755,7 +817,18 @@ func (s *Service) VerifyChain(ctx context.Context) (*VerifyResult, error) {
 		_ = tx.Rollback(rctx)
 		cancel()
 	}()
+	// The check reads the whole chain: db.statement_timeout (10s, for requests) and a server-wide idle-in-transaction
+	// timeout must not cut it short. SET LOCAL also holds behind a transaction pooler.
+	if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = 0; SET LOCAL idle_in_transaction_session_timeout = 0`); err != nil {
+		return nil, err
+	}
 	q := store.New(tx)
+	retentionMonths := opts.RetentionMonths
+	if retentionMonths > 0 {
+		if m, ok := RetentionMonthsSetting(ctx, tx); ok {
+			retentionMonths = m
+		}
+	}
 	anon, err := q.AnonymizedUsers(ctx)
 	if err != nil {
 		return nil, err
@@ -775,11 +848,21 @@ func (s *Service) VerifyChain(ctx context.Context) (*VerifyResult, error) {
 		return nil, err
 	}
 
-	res := &VerifyResult{Valid: true, HeadSeq: head.LastSeq, HeadHash: hex.EncodeToString(head.LastHash)}
+	res := &VerifyResult{Valid: true, HeadSeq: head.LastSeq, HeadHash: hex.EncodeToString(head.LastHash), limit: opts.MaxMismatches}
+	now := s.now()
 	var expectedPrev []byte
 	var lastID uuid.UUID
-	var lastSeq int64
+	var firstSeq, lastSeq int64
 	var lastHash []byte
+	var lastAt, oldest time.Time
+	// Holes that may be retention's, by month boundary; decided once the oldest remaining row is known.
+	type hole struct {
+		n     int
+		first []VerifyMismatch
+	}
+	holes := map[time.Time]*hole{}
+	anchorStatus := make([]string, len(opts.Anchors))
+	anchorHole := map[int]time.Time{}
 	// S1: keyset pages of verifyPageSize rows (by seq), O(page) memory instead of loading the whole history.
 	var after int64
 	for {
@@ -789,29 +872,93 @@ func (s *Service) VerifyChain(ctx context.Context) (*VerifyResult, error) {
 		}
 		for _, r := range page {
 			if res.Checked > 0 && !bytes.Equal(r.PrevHash, expectedPrev) {
-				res.Valid = false
-				res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: r.Seq, EventID: r.ID, Reason: "prev_hash_mismatch"})
+				m := VerifyMismatch{Seq: r.Seq, EventID: r.ID, Reason: "prev_hash_mismatch"}
+				b := monthStart(lastAt)
+				if retentionMonths > 0 && r.Seq > lastSeq+1 && lastAt.Sub(b) < retentionSlack && r.OccurredAt.Sub(b) < retentionSlack && !b.After(now.AddDate(0, -1, 0)) {
+					h := holes[b]
+					if h == nil {
+						h = &hole{}
+						holes[b] = h
+					}
+					h.n++
+					if opts.MaxMismatches <= 0 || len(h.first) < opts.MaxMismatches {
+						h.first = append(h.first, m)
+					}
+					for i, a := range opts.Anchors {
+						if a.Seq > lastSeq && a.Seq < r.Seq {
+							anchorHole[i] = b
+						}
+					}
+				} else {
+					res.fail(m)
+				}
+			}
+			if res.Checked == 0 {
+				firstSeq, oldest = r.Seq, r.OccurredAt
+			} else if r.OccurredAt.Before(oldest) {
+				oldest = r.OccurredAt
+			}
+			for i, a := range opts.Anchors {
+				if a.Seq != r.Seq {
+					continue
+				}
+				if bytes.Equal(a.Hash, r.EventHash) && anchorStatus[i] != AnchorMismatch {
+					anchorStatus[i] = AnchorOK
+				} else {
+					anchorStatus[i] = AnchorMismatch
+				}
 			}
 			res.Checked++
 			s.verifyRow(r, epoch, anonymizedUsers, res)
 			expectedPrev = r.EventHash
-			lastID, lastSeq, lastHash = r.ID, r.Seq, r.EventHash
+			lastID, lastSeq, lastHash, lastAt = r.ID, r.Seq, r.EventHash, r.OccurredAt
 		}
 		if len(page) < verifyPageSize {
 			break
 		}
 		after = page[len(page)-1].Seq
 	}
+	// Retention removes whole months from the oldest end: only a hole at the boundary where the remaining rows start
+	// can be its doing.
+	boundary := monthStart(oldest)
+	for b, h := range holes {
+		if b.Equal(boundary) {
+			res.RetentionGaps += h.n
+			continue
+		}
+		for _, m := range h.first {
+			res.fail(m)
+		}
+		res.MismatchCount += h.n - len(h.first)
+	}
 	// Chain head: the last row must be exactly what the head says. A deleted tail leaves head ahead of the rows; a
 	// forged tail leaves the head behind or different.
 	if res.Checked > 0 {
 		if lastSeq != head.LastSeq || !bytes.Equal(lastHash, head.LastHash) {
-			res.Valid = false
-			res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: head.LastSeq, EventID: lastID, Reason: "chain_head_mismatch"})
+			res.fail(VerifyMismatch{Seq: head.LastSeq, EventID: lastID, Reason: "chain_head_mismatch"})
 		}
 	} else if head.LastSeq != 0 {
-		res.Valid = false
-		res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: head.LastSeq, Reason: "chain_head_mismatch"})
+		res.fail(VerifyMismatch{Seq: head.LastSeq, Reason: "chain_head_mismatch"})
+	}
+	// An anchored row that is gone counts as retired only when it lies before the remaining rows (or in an accepted
+	// hole) and those reach back past the retention period: deleting up to a recent anchor does not pass as that.
+	expired := retentionMonths > 0 && res.Checked > 0 && !boundary.After(now.AddDate(0, -retentionMonths, 0))
+	for i, a := range opts.Anchors {
+		status := anchorStatus[i]
+		b, inHole := anchorHole[i]
+		switch {
+		case head.LastSeq < a.Seq:
+			status = AnchorHeadBehind
+		case status != "":
+		case expired && (a.Seq < firstSeq || inHole && b.Equal(boundary)):
+			status = AnchorRetired
+		default:
+			status = AnchorRowMissing
+		}
+		res.Anchors = append(res.Anchors, AnchorResult{Seq: a.Seq, Status: status})
+		if status != AnchorOK && status != AnchorRetired {
+			res.fail(VerifyMismatch{Seq: a.Seq, Reason: "anchor_" + status})
+		}
 	}
 	return res, nil
 }
@@ -863,8 +1010,7 @@ func (s *Service) verifyRow(r store.ChainForVerifyPageRow, epoch int64, anonymiz
 		}
 	}
 	if !hashMatched || !readable {
-		res.Valid = false
-		res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: r.Seq, EventID: r.ID, Reason: "event_hash_mismatch"})
+		res.fail(VerifyMismatch{Seq: r.Seq, EventID: r.ID, Reason: "event_hash_mismatch"})
 	}
 	piiMatched := false
 	for _, k := range keys {
@@ -877,8 +1023,7 @@ func (s *Service) verifyRow(r store.ChainForVerifyPageRow, epoch int64, anonymiz
 		if r.AnonymizedAt != nil && r.ActorID != nil && anonymizedUsers[*r.ActorID] {
 			res.AcceptedAnonymized++
 		} else {
-			res.Valid = false
-			res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: r.Seq, EventID: r.ID, Reason: "pii_digest_mismatch"})
+			res.fail(VerifyMismatch{Seq: r.Seq, EventID: r.ID, Reason: "pii_digest_mismatch"})
 		}
 	}
 }

@@ -114,6 +114,30 @@ for extra in "" 'extraEnv[0].value='; do
   hasnt "$empty" 'Audit hash chain: enabled.' "NOTES calls an empty extraEnv value enabled"
 done
 
+# audit-verify: off by default; runs as the app (never the DDL Secret), under the app's NetworkPolicy.
+hasnt "$out" 'audit-verify' "audit-verify is on by default"
+ver="$(t --set auditVerify.enabled=true --set 'extraEnv[0].name=WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS' --set 'extraEnv[0].value=x')"
+job="$(doc "$ver" CronJob w-webkit-audit-verify)"
+has "$job" '- audit-verify' "the CronJob does not run audit-verify"
+has "$job" 'schedule: "47 3 * * *"' "schedule"
+has "$job" 'backoffLimit: 0' "a retry could turn a failed check into a successful Job"
+has "$job" 'name: w-webkit-app-config' "audit-verify mounts another ConfigMap"
+has "$job" 'name: webkit-secrets' "audit-verify does not read the app Secret"
+for k in WEBKIT_KEYS_AUDIT_HMAC WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS WEBKIT_DB_URL; do has "$job" "name: $k" "audit-verify lacks $k"; done
+hasnt "$job" 'webkit-migrate-secrets' "audit-verify reads the migrate Secret"
+hasnt "$job" 'MIGRATE' "audit-verify gets a migrate setting"
+# the NetworkPolicy of the release selects these labels, so the pod has the egress of the app
+has "$job" 'app.kubernetes.io/name: webkit' "audit-verify is outside the NetworkPolicy"
+has "$job" 'app.kubernetes.io/instance: w' "audit-verify is outside the NetworkPolicy"
+hasnt "$job" 'component: web' "audit-verify pods would be Service endpoints"
+long="$(t --set auditVerify.enabled=true --set fullnameOverride=a-very-long-release-name-that-goes-on-and-on-and-on)"
+has "$long" 'name: a-very-long-release-name-that-goes-on-a-audit-verify' "CronJob name over 52 characters"
+refused 'auditVerify' --set pluginDB.existingSecret=p --set auditVerify.enabld=true
+rules="$(t --set metrics.prometheusRule.enabled=true)"; hasnt "$rules" 'WebkitAuditVerifyFailed' "alert without the CronJob"
+has "$(notes --set config.audit.tamper_evidence=hash_chain)" 'nothing verifies the chain' "NOTES silent about the check"
+has "$(notes --set auditVerify.enabled=true --set config.audit.tamper_evidence=hash_chain)" 'runs audit-verify' "NOTES with auditVerify"
+has "$(notes --set auditVerify.enabled=true)" 'the check fails on every run' "NOTES with auditVerify and no chain"
+
 # /tmp follows the config.
 tmp() { doc "$(t "$@")" Deployment w-webkit | sed -n 's/.*sizeLimit: //p'; }
 eq() { [ "$1" = "$2" ] || die "/tmp is $1, want $2"; }

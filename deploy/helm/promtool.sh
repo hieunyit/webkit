@@ -17,7 +17,8 @@ pins+=,metrics.prometheusRule.slo.availability=0.995
 pins+=,monitoring.certManagerAlerts.warnDays=21,monitoring.certManagerAlerts.criticalDays=7
 # shellcheck disable=SC2086 # HELM may be a docker run prefix
 $helm template w "$here/webkit" -n webkit-test --set "$pins" --set secrets.existingSecret=s --set pluginDB.existingSecret=p --set metrics.prometheusRule.enabled=true \
-  --set monitoring.certManagerAlerts.enabled=true -s templates/prometheusrule.yaml |
+  --set monitoring.certManagerAlerts.enabled=true \
+  --set auditVerify.enabled=true -s templates/prometheusrule.yaml |
   sed -n '/^spec:/,$p' | sed '1d; s/^  //' >"$work/rules.rendered.yaml"
 grep -q '^groups:' "$work/rules.rendered.yaml" || { echo "promtool.sh: no rule groups rendered" >&2; exit 1; }
 cp "$here/webkit/tests/prometheusrule.test.yaml" "$work/"

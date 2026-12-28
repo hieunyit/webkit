@@ -9,6 +9,11 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ## [Unreleased]
 
+### Added
+
+- CLI command `audit-verify [--json] [--anchor SEQ:HASH]...`: verifies the audit hash chain, which until now only tests did. It reads only (no migration, no workers). Exit status 0: valid; 3: the chain is invalid; 1: not checked. `--anchor` compares the chain with a head recorded outside the database. It accepts the hole that partition retention can leave at the start of the oldest remaining month. No API change. See `docs/guides/audit-hash-chain.md`.
+- Helm chart: optional CronJob `auditVerify.enabled` (default off) that runs `audit-verify` with the app Secret and ConfigMap, and the alert `WebkitAuditVerifyFailed` (critical) for its failed Jobs. The alert needs `metrics.prometheusRule.enabled` and kube-state-metrics.
+
 ### Changed
 
 - Audit: an `audit.tamper_evidence` that is set but empty (`""` or null in `webkit.yaml`, or `WEBKIT_AUDIT_TAMPER_EVIDENCE=""`) now refuses the start; before, an empty string turned the hash chain on (or the start failed for the missing HMAC key). Use `none` or `hash_chain`, or remove the key and the variable. An absent key still means `none`.

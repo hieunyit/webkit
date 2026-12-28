@@ -36,5 +36,14 @@ Audit hash chain: NOT enabled (tamper_evidence is none): audit events are not pr
 {{- else }}
 Audit hash chain: enabled.
 {{- end }}
+{{- $chainOn := eq $tamper "hash_chain" }}
+{{- if .Values.auditVerify.enabled }}
+Audit chain check: CronJob {{ include "webkit.auditVerifyName" . }} runs audit-verify ({{ .Values.auditVerify.schedule }}). Keep the anchor it prints outside the database. A failed Job raises an alert only with metrics.prometheusRule.enabled and kube-state-metrics.
+{{- if and (not $chainOn) (not $fromRef) }}
+  WARNING: the chain is not enabled: the check fails on every run as long as there is no chained event.
+{{- end }}
+{{- else if or $chainOn $fromRef }}
+Audit chain check: nothing verifies the chain on a schedule. Turn it on with --set auditVerify.enabled=true, or run `/webkit audit-verify` yourself.
+{{- end }}
 Audit hash chain key: never replace WEBKIT_KEYS_AUDIT_HMAC on its own. To rotate it, put the old key in env WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS (comma-separated; map it with extraEnv or secrets.appKeys) and keep it, as secret as the current key, as long as events signed with it are kept: without it they fail verification. See docs/guides/audit-hash-chain.md.
 Response compression: the app does not gzip API responses (BREACH). The ingress/CDN must compress static assets (html/js/css/svg) and must not compress application/json globally; API compression needs a per-path allow-list and never on /api/v1/auth/* or other routes returning one-time secrets. See docs/runbook.md "Nén response và ingress" and docs/adr/ADR-response-compression.md.

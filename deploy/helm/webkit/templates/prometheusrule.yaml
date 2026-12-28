@@ -68,6 +68,19 @@ spec:
             severity: warning
           annotations:
             summary: "Partition audit của tháng tới chưa được tạo trên {{ include "webkit.fullname" . }} (CronJob partitions)"
+{{- if .Values.auditVerify.enabled }}
+        # AUD-07: a Job of the audit-verify CronJob failed: the chain is broken, or it was not checked. Needs
+        # kube-state-metrics (the Job reports nothing to the app). Fires until the failed Job is deleted or rotated out.
+        - alert: WebkitAuditVerifyFailed
+          expr: max by (namespace, job_name) (kube_job_failed{namespace="{{ .Release.Namespace }}", job_name=~"{{ include "webkit.auditVerifyName" . }}-.+", condition="true"}) > 0
+          for: 0m
+          labels:
+            severity: critical
+            category: security
+          annotations:
+            summary: "Kiểm chuỗi hash audit thất bại (chuỗi sai hoặc không kiểm được): job {{ "{{ $labels.job_name }}" }} của {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#kiểm-chuỗi-hash-audit-thất-bại"
+{{- end }}
         # Redis outage: requests still work (PostgreSQL answers), but slower, and a revoked session or permission may
         # be honoured by reads for up to 5s. Runbook: docs/guides/redis.md.
         - alert: WebkitRedisFailing

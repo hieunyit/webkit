@@ -616,3 +616,26 @@ tests:
         exp_alerts:
           - exp_labels: {namespace: webkit-test, name: broken, condition: "False", severity: warning}
             exp_annotations: {summary: "Chứng chỉ TLS broken không ở trạng thái Ready"}
+  # audit chain check: a failed audit-verify Job of this release fires at once; successful Jobs, other releases and
+  # other namespaces do not
+  - interval: 1m
+    input_series:
+      - series: 'kube_job_failed{namespace="webkit-test",job_name="w-webkit-audit-verify-29000000",condition="true"}'
+        values: '0 0 1x10'
+      - series: 'kube_job_failed{namespace="webkit-test",job_name="w-webkit-audit-verify-28999999",condition="true"}'
+        values: '0x12'
+      - series: 'kube_job_failed{namespace="webkit-test",job_name="w-webkit-partitions-29000000",condition="true"}'
+        values: '1x12'
+      - series: 'kube_job_failed{namespace="other",job_name="w-webkit-audit-verify-29000000",condition="true"}'
+        values: '1x12'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: WebkitAuditVerifyFailed
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: WebkitAuditVerifyFailed
+        exp_alerts:
+          - exp_labels: {namespace: webkit-test, job_name: w-webkit-audit-verify-29000000, severity: critical, category: security}
+            exp_annotations:
+              summary: "Kiểm chuỗi hash audit thất bại (chuỗi sai hoặc không kiểm được): job w-webkit-audit-verify-29000000 của w-webkit"
+              runbook: "docs/runbook.md#kiểm-chuỗi-hash-audit-thất-bại"

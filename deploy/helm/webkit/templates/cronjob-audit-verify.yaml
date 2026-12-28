@@ -1,0 +1,84 @@
+{{- if .Values.auditVerify.enabled }}
+{{- /* Checks the audit hash chain (`audit-verify`, read-only). It runs as the app: the app Secret and ConfigMap, never
+the migrate Secret. A broken chain, or a check that could not run, fails the Job. */}}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "webkit.auditVerifyName" . }}
+  labels:
+    {{- include "webkit.labels" . | nindent 4 }}
+    app.kubernetes.io/component: audit-verify
+spec:
+  schedule: {{ .Values.auditVerify.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: {{ .Values.auditVerify.activeDeadlineSeconds }}
+      {{- /* no retry: a later attempt must not turn a failed check into a successful Job */}}
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            {{- include "webkit.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: audit-verify
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ include "webkit.serviceAccountName" . }}
+          automountServiceAccountToken: false
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml .Values.podSecurityContext | nindent 12 }}
+          containers:
+            - name: audit-verify
+              image: {{ include "webkit.image" . }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              args:
+                {{- toYaml .Values.auditVerify.args | nindent 16 }}
+              securityContext:
+                {{- toYaml .Values.securityContext | nindent 16 }}
+              env:
+                - name: WEBKIT_CONFIG
+                  value: /etc/webkit/webkit.yaml
+                - name: WEBKIT_KEYS_AUDIT_HMAC
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.secrets.existingSecret }}
+                      key: {{ .Values.secrets.auditHmacKey }}
+                {{- range .Values.secrets.appKeys }}
+                - name: {{ . }}
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $.Values.secrets.existingSecret }}
+                      key: {{ . }}
+                      optional: true
+                {{- end }}
+                {{- with .Values.extraEnv }}
+                {{- toYaml . | nindent 16 }}
+                {{- end }}
+              resources:
+                {{- toYaml .Values.auditVerify.resources | nindent 16 }}
+              volumeMounts:
+                - name: config
+                  mountPath: /etc/webkit
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+                {{- with .Values.extraVolumeMounts }}
+                {{- toYaml . | nindent 16 }}
+                {{- end }}
+          volumes:
+            - name: config
+              configMap:
+                name: {{ include "webkit.fullname" . }}-app-config
+            - name: tmp
+              emptyDir:
+                sizeLimit: 16Mi
+            {{- with .Values.extraVolumes }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+{{- end }}

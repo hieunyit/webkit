@@ -159,8 +159,9 @@ func (a *App) SetDeps(f func(d *module.Deps)) *App { f(&a.deps); return a }
 
 // Run is the project's single entry point (spec 4.1): it installs the default core components and the
 // standard middleware, then executes the CLI command in os.Args: serve (default) | migrate | create-admin |
-// reset-mfa | anonymize-copy | routes. serve validates config, migrates (or waits for the Job), serves HTTP and
-// workers and shuts down gracefully on SIGINT/SIGTERM. It exits the process with status 1 on error.
+// reset-mfa | anonymize-copy | audit-verify | routes. serve validates config, migrates (or waits for the Job), serves
+// HTTP and workers and shuts down gracefully on SIGINT/SIGTERM. It exits the process with status 1 on error;
+// audit-verify exits with status 3 when the audit chain is invalid.
 func (a *App) Run() {
 	args := os.Args[1:]
 	cmd := "serve"
@@ -172,8 +173,17 @@ func (a *App) Run() {
 	if err := a.RunCommand(ctx, cmd, args); err != nil {
 		reportStop(os.Stderr, a.log, err)
 		stop()
-		os.Exit(1)
+		os.Exit(exitStatus(err))
 	}
+}
+
+// exitStatus is 1, unless the command chose its own status (unexported method: no other error type sets it by chance).
+func exitStatus(err error) int {
+	var e interface{ exitStatus() int }
+	if errors.As(err, &e) {
+		return e.exitStatus()
+	}
+	return 1
 }
 
 // reportStop tells why the process stops. A configuration error is printed once, one problem per line, for the person

@@ -148,6 +148,26 @@ partitions:
       cpu: 250m
       memory: 128Mi
 
+# AUD-07: CronJob running `audit-verify`, which checks the audit hash chain (read-only, as the app: app Secret and
+# ConfigMap). Off by default; turn it on with config.audit.tamper_evidence: hash_chain (with the chain off and nothing in
+# it, every run fails). A failed Job = broken chain (exit status 3) or not checked (1); with
+# metrics.prometheusRule.enabled it raises WebkitAuditVerifyFailed, which needs kube-state-metrics.
+# The check reads the whole chain and blocks the partition DDL while it runs: keep it away from partitions.schedule.
+# See docs/guides/audit-hash-chain.md.
+auditVerify:
+  enabled: false
+  schedule: "47 3 * * *"
+  # Add "--anchor", "<seq>:<hash>" (kept outside the database) to detect a rewrite by a holder of the key.
+  args: ["audit-verify", "--json"]
+  activeDeadlineSeconds: 3600
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
 # P2 (PLATFORM-EXT-PLAN 1.9.2, docs/guides/plugin-isolation.md): every compiled plugin logs in to Postgres as its own
 # role webkit_plugin_<id> (no privilege on core.*, its own pool). The migrate Job creates/updates the roles and grants,
 # so the migrate role (secrets.migrateSecret) needs CREATEROLE (or superuser); app pods never get DDL.
@@ -194,7 +214,7 @@ secrets:
 
 extraEnv: []
 
-# Extra volumes of every pod that opens a database connection (app, migrate Job, partitions CronJob). Production requires
+# Extra volumes of every pod that opens a database connection (app, migrate Job, partitions and audit-verify CronJobs). Production requires
 # sslmode=verify-full: when Postgres has a certificate of a private CA (CloudNativePG, RDS...), mount the CA here and
 # add &sslrootcert=/etc/webkit-db-ca/ca.crt to WEBKIT_DB_URL and WEBKIT_DB_MIGRATE_URL. The Secret must exist before
 # `helm install` (the migrate Job is a hook):
