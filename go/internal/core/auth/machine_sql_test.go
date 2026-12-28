@@ -44,7 +44,7 @@ func TestMachineAuthSQLMatchesBinding(t *testing.T) {
 	}
 
 	const plugin = "msqlp"
-	user, sa, role, scope := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	user, scope := uuid.New(), uuid.New()
 	token, cert := sha256.Sum256([]byte("token")), sha256.Sum256([]byte("cert"))
 	for _, q := range []struct {
 		sql  string
@@ -53,13 +53,9 @@ func TestMachineAuthSQLMatchesBinding(t *testing.T) {
 		{`INSERT INTO core.plugins(id,enabled,state,version_installed,approved_capabilities_hash,approved_capabilities) VALUES($1,true,'active','1','h','{"machine_tx":true}')`, []any{plugin}},
 		{`INSERT INTO core.plugin_grants(plugin_id,role_name,machine_tx) VALUES($1,'msqlp_role',true)`, []any{plugin}},
 		{`INSERT INTO core.users(id,email,status) VALUES($1,'msql@x.test','active')`, []any{user}},
-		{`INSERT INTO core.service_accounts(id,name,owner_user_id) VALUES($1,'msql',$2)`, []any{sa, user}},
 		{`INSERT INTO core.permissions(code,module) VALUES($1,$2)`, []any{plugin + ":runner", plugin}},
-		{`INSERT INTO core.roles(id,name) VALUES($1,'msql')`, []any{role}},
-		{`INSERT INTO core.role_permissions(role_id,permission_code) VALUES($1,$2)`, []any{role, plugin + ":runner"}},
-		{`INSERT INTO core.role_bindings(subject_type,subject_id,role_id,scope_module,scope_kind,scope_id) VALUES('service_account',$1,$2,$3,'group',$4)`, []any{sa, role, plugin, scope}},
-		{`INSERT INTO core.machine_credentials(plugin_id,runner_id,service_account_id,owner_user_id,scope_kind,scope_id,env,protocol,generation,token_hash,certificate_hash,expires_at)
- VALUES($1,$2,$3,$4,'group',$5,'prod','1',nextval('core.machine_generation'),$6,$7,now()+interval '1 day')`, []any{plugin, uuid.New(), sa, user, scope, token[:], cert[:]}},
+		{`INSERT INTO core.machine_credentials(plugin_id,runner_id,enrolled_by,scope_kind,scope_id,env,protocol,generation,token_hash,certificate_hash,expires_at)
+ VALUES($1,$2,$3,'group',$4,'prod','1',nextval('core.machine_generation'),$5,$6,now()+interval '1 day')`, []any{plugin, uuid.New(), user, scope, token[:], cert[:]}},
 	} {
 		if _, err := pool.Exec(ctx, q.sql, q.args...); err != nil {
 			t.Fatalf("seed: %v\n%s", err, q.sql)
@@ -92,15 +88,8 @@ func TestMachineAuthSQLMatchesBinding(t *testing.T) {
 		{name: "plugin not active", sql: `UPDATE core.plugins SET state='tripped'`, tok: token[:], crt: cert[:]},
 		{name: "approval dropped", sql: `UPDATE core.plugins SET approved_capabilities='{}'`, tok: token[:], crt: cert[:]},
 		{name: "grant removed", sql: `UPDATE core.plugin_grants SET machine_tx=false`, tok: token[:], crt: cert[:]},
-		{name: "service account disabled", sql: `UPDATE core.service_accounts SET status='disabled'`, tok: token[:], crt: cert[:]},
-		{name: "owner differs from the account's", sql: `WITH u AS (INSERT INTO core.users(email,status) VALUES('o@x.test','active') RETURNING id)
- UPDATE core.service_accounts SET owner_user_id=(SELECT id FROM u)`, tok: token[:], crt: cert[:]},
-		{name: "owner disabled", sql: `UPDATE core.users SET status='disabled'`, tok: token[:], crt: cert[:]},
-		{name: "binding deleted", sql: `DELETE FROM core.role_bindings`, tok: token[:], crt: cert[:]},
-		{name: "binding expired", sql: `UPDATE core.role_bindings SET expires_at=now()-interval '1 second'`, tok: token[:], crt: cert[:]},
-		{name: "binding in another scope", sql: `UPDATE core.role_bindings SET scope_id=gen_random_uuid()`, tok: token[:], crt: cert[:]},
-		{name: "binding in another kind", sql: `UPDATE core.role_bindings SET scope_kind='other'`, tok: token[:], crt: cert[:]},
-		{name: "role lost the permission", sql: `DELETE FROM core.role_permissions`, tok: token[:], crt: cert[:]},
+		{name: "enrolling user disabled", sql: `UPDATE core.users SET status='disabled'`, tok: token[:], crt: cert[:]},
+		{name: "permission no longer declared", sql: `DELETE FROM core.permissions WHERE code='msqlp:runner'`, tok: token[:], crt: cert[:]},
 		{name: "permission global only", sql: `UPDATE core.permissions SET is_global_only=true`, tok: token[:], crt: cert[:]},
 		{name: "permission of another module", sql: `UPDATE core.permissions SET module='other'`, tok: token[:], crt: cert[:]},
 	}
@@ -125,7 +114,7 @@ func TestMachineAuthSQLMatchesBinding(t *testing.T) {
 			if binding != auth {
 				t.Fatalf("machineBindingSQL accepts=%v, machineAuthSQL accepts=%v", binding, auth)
 			}
-			if want := c.name == "baseline accepted"; auth != want {
+			if want := c.name == "baseline accepted" || c.name == "enrolling user disabled"; auth != want {
 				t.Fatalf("accepts=%v, want %v", auth, want)
 			}
 		})

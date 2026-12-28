@@ -25,17 +25,16 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/auth"
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
-	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/module"
 )
 
-// Security review findings H-A, M-A, M-B, M-C and the duplicate service account mapping, on a real PostgreSQL.
+// Machine enrollment and the core-managed runner identity (M-A, M-B, M-C), on a real PostgreSQL.
 
 func replay(ctx context.Context) context.Context { return actorctx.WithTransactionalReplay(ctx) }
 
-// otherUser creates a user with an elevated cookie session, the manage grant and (optionally) a runner service
-// account in the gate's scope. It returns the user, the service account and the session.
-func (g *gateEnv) otherUser(t *testing.T) (uuid.UUID, uuid.UUID, string, *auth.Session) {
+// otherUser creates a user with an elevated cookie session and <plugin>:manage on scope. It returns the user and the
+// session.
+func (g *gateEnv) otherUser(t *testing.T, scope uuid.UUID) (uuid.UUID, string, *auth.Session) {
 	t.Helper()
 	uid := newUser(t, g.core)
 	cookie, sess, err := g.svc.CreateSession(t.Context(), g.core, auth.NewSession{UserID: uid, State: auth.StateActive}, auth.ReqMeta{})
@@ -43,63 +42,97 @@ func (g *gateEnv) otherUser(t *testing.T) (uuid.UUID, uuid.UUID, string, *auth.S
 		t.Fatal(err)
 	}
 	g.exec(t, `UPDATE core.sessions SET elevated_until=now()+interval '15 min' WHERE id_hash=$1`, sess.IDHash)
-	sa := uuid.New()
-	g.exec(t, `INSERT INTO core.service_accounts(id,name,owner_user_id) VALUES($1,$2,$3)`, sa, sa.String(), uid)
 	g.exec(t, `INSERT INTO core.role_bindings(subject_type,subject_id,role_id,scope_module,scope_kind,scope_id) VALUES
- ('user',$1,$3,'p2iso','group',$4),('service_account',$2,$3,'p2iso','group',$4)`, uid, sa, g.role, g.intent.Human.Scope.ID)
-	return uid, sa, cookie, sess
+ ('user',$1,$2,'p2iso','group',$3)`, uid, g.role, scope)
+	return uid, cookie, sess
 }
 
-func (g *gateEnv) credentialCount(t *testing.T, sa uuid.UUID) int {
+// credentialScope returns the scope a runner's credential row names, or uuid.Nil without one.
+func (g *gateEnv) credentialScope(t *testing.T, runner uuid.UUID) uuid.UUID {
 	t.Helper()
-	var n int
-	if err := g.core.QueryRow(t.Context(), `SELECT count(*) FROM core.machine_credentials WHERE service_account_id=$1`, sa).Scan(&n); err != nil {
+	var scope uuid.UUID
+	err := g.core.QueryRow(t.Context(), `SELECT scope_id FROM core.machine_credentials WHERE plugin_id=$1 AND runner_id=$2`, pid, runner).Scan(&scope)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
-	return n
+	return scope
 }
 
-// H-A through the real adapter: a user cannot bind a runner to a service account owned by someone else, and the
-// refusal does not occupy the machine_sa slot of the owner.
-func TestMachineEnrollmentRequiresOwnServiceAccount(t *testing.T) {
+// The runner identity is managed by the core: a manager of the scope enrolls a runner without a service account or a
+// runner binding; a runner id stays bound to its first scope, so a manager of another scope cannot take it over, not
+// even after a revocation; a user without <plugin>:manage on the scope cannot enroll.
+func TestManagedRunnerIdentity(t *testing.T) {
 	g := newGate(t)
 	_ = clientCA(t, g)
-	_, bobSA, bobCookie, bobSession := g.otherUser(t)
+	scope := g.intent.Human.Scope.ID
+	_, bobCookie, bobSession := g.otherUser(t, scope)
+	other := uuid.New()
+	_, carolCookie, carolSession := g.otherUser(t, other)
 
-	foreign := g.intent
-	foreign.ServiceAccountID = bobSA
-	err := g.human(t, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := g.deps.Machines.CreateEnrollmentInTx(replay(ctx), tx, foreign)
-		return err
-	})
-	if !errors.Is(err, module.ErrPermissionDenied) {
-		t.Fatalf("enrolling another user's service account: %v, want permission denied", err)
-	}
-	if n := g.credentialCount(t, bobSA); n != 0 {
-		t.Fatalf("the refused enrollment left %d credential rows on the service account of another user", n)
-	}
-	// The owner still gets the slot: no 409 caused by the refused attempt.
-	bob := foreign
-	bob.RunnerID = uuid.New()
+	runner := g.intent
+	runner.RunnerID = uuid.New()
 	if err := g.humanAs(t, bobCookie, bobSession, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := g.deps.Machines.CreateEnrollmentInTx(replay(ctx), tx, bob)
+		_, err := g.deps.Machines.CreateEnrollmentInTx(replay(ctx), tx, runner)
 		return err
 	}); err != nil {
-		t.Fatalf("owner enrollment: %v", err)
+		t.Fatalf("a manager of the scope enrolls a runner: %v", err)
 	}
-	// The own service account works.
-	if err := g.human(t, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := g.deps.Machines.CreateEnrollmentInTx(replay(ctx), tx, g.intent)
-		return err
+	if got := g.credentialScope(t, runner.RunnerID); got != scope {
+		t.Fatalf("credential scope %s, want %s", got, scope)
+	}
+	var enrolledBy uuid.UUID
+	if err := g.core.QueryRow(t.Context(), `SELECT enrolled_by FROM core.machine_credentials WHERE runner_id=$1`, runner.RunnerID).Scan(&enrolledBy); err != nil || enrolledBy != bobSession.UserID {
+		t.Fatalf("enrolled_by %s (%v), want %s", enrolledBy, err, bobSession.UserID)
+	}
+	if err := g.humanAs(t, bobCookie, bobSession, func(ctx context.Context, tx pgx.Tx) error {
+		return g.deps.Machines.RevokeInTx(replay(ctx), tx, runner)
 	}); err != nil {
-		t.Fatalf("own service account: %v", err)
+		t.Fatalf("revoke: %v", err)
+	}
+
+	moved := runner
+	moved.Human.Scope = &module.ScopeRef{Module: pid, Kind: "group", ID: other}
+	for name, fn := range map[string]func(context.Context, pgx.Tx) error{
+		"enroll": func(ctx context.Context, tx pgx.Tx) error {
+			_, err := g.deps.Machines.CreateEnrollmentInTx(replay(ctx), tx, moved)
+			return err
+		},
+		"revoke": func(ctx context.Context, tx pgx.Tx) error { return g.deps.Machines.RevokeInTx(replay(ctx), tx, moved) },
+	} {
+		if err := g.humanAs(t, carolCookie, carolSession, fn); !errors.Is(err, module.ErrPermissionDenied) {
+			t.Fatalf("%s the runner of another scope: %v, want permission denied", name, err)
+		}
+	}
+	if got := g.credentialScope(t, runner.RunnerID); got != scope {
+		t.Fatalf("after the refused takeover the credential names scope %s, want %s", got, scope)
+	}
+
+	dave := g.intent
+	dave.RunnerID = uuid.New()
+	daveID := newUser(t, g.core)
+	daveCookie, daveSession, err := g.svc.CreateSession(t.Context(), g.core, auth.NewSession{UserID: daveID, State: auth.StateActive}, auth.ReqMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.exec(t, `UPDATE core.sessions SET elevated_until=now()+interval '15 min' WHERE id_hash=$1`, daveSession.IDHash)
+	if err := g.humanAs(t, daveCookie, daveSession, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := g.deps.Machines.CreateEnrollmentInTx(replay(ctx), tx, dave)
+		return err
+	}); !errors.Is(err, module.ErrPermissionDenied) {
+		t.Fatalf("a user without %s:manage on the scope enrolls: %v, want permission denied", pid, err)
+	}
+	if got := g.credentialScope(t, dave.RunnerID); got != uuid.Nil {
+		t.Fatal("the refused enrollment wrote a credential")
 	}
 }
 
 // rawProofs writes a human proof and an enrollment machine proof for the open plugin transaction on a separate
 // core connection (as the host does) and calls core_api.machine_require, bypassing the host pre-checks so the SQL
 // gate is the only defence under test.
-func (g *gateEnv) rawEnroll(t *testing.T, action string, user uuid.UUID, session *auth.Session, humanPerm string, humanScope uuid.UUID, elevated bool, runner, sa, scope uuid.UUID) error {
+func (g *gateEnv) rawEnroll(t *testing.T, action string, user uuid.UUID, session *auth.Session, humanPerm string, humanScope uuid.UUID, elevated bool, runner, scope uuid.UUID) error {
 	t.Helper()
 	return g.deps.Tx.WithTx(t.Context(), func(tx pgx.Tx) error {
 		ctx := t.Context()
@@ -111,9 +144,9 @@ func (g *gateEnv) rawEnroll(t *testing.T, action string, user uuid.UUID, session
 		g.exec(t, `INSERT INTO core.human_tx_proofs (id,plugin_id,transaction_id,user_id,session_id_hash,permission,scope_module,scope_kind,scope_id,require_elevated,expires_at)
  VALUES ($1,$2,$3,$4,$5,$6,$2,'group',$7,$8,clock_timestamp()+interval '15 seconds')`, hp, pid, txid, user, session.IDHash, humanPerm, humanScope, elevated)
 		hash := sha256.Sum256(mp[:])
-		g.exec(t, `INSERT INTO core.machine_tx_proofs (id,plugin_id,transaction_id,action,runner_id,service_account_id,scope_kind,scope_id,env,protocol,generation,human_proof,token_hash,credential_expiry,expires_at)
- VALUES ($1,$2,$3,$4,$5,$6,'group',$7,'prod','1',nextval('core.machine_generation'),$8,$9,now()+interval '1 hour',clock_timestamp()+interval '15 seconds')`,
-			mp, pid, txid, action, runner, sa, scope, hp, hash[:])
+		g.exec(t, `INSERT INTO core.machine_tx_proofs (id,plugin_id,transaction_id,action,runner_id,scope_kind,scope_id,env,protocol,generation,human_proof,token_hash,credential_expiry,expires_at)
+ VALUES ($1,$2,$3,$4,$5,'group',$6,'prod','1',nextval('core.machine_generation'),$7,$8,now()+interval '1 hour',clock_timestamp()+interval '15 seconds')`,
+			mp, pid, txid, action, runner, scope, hp, hash[:])
 		var out uuid.UUID
 		return tx.QueryRow(ctx, `SELECT core_api.machine_require($1)`, mp).Scan(&out)
 	})
@@ -124,49 +157,48 @@ func isDenied(err error) bool {
 	return errors.As(err, &pe) && pe.Code == "42501"
 }
 
-// H-A and M-A at the SQL gate: the human proof is checked against the machine operation, before any write.
+// M-A at the SQL gate: the human proof is checked against the machine operation, before any write. A proof without
+// require_elevated is accepted: the host writes it only when policies.step_up is off, and core_api.human_require
+// enforces the elevation of a proof that asks for it.
 func TestMachineRequireChecksHumanProof(t *testing.T) {
 	g := newGate(t)
 	scope := g.intent.Human.Scope.ID
-	_, bobSA, _, _ := g.otherUser(t)
 	alice := g.session.UserID
 	type tc struct {
 		name     string
 		perm     string
 		scope    uuid.UUID
 		elevated bool
-		sa       uuid.UUID
 		denied   bool
 	}
 	for _, c := range []tc{
-		{"foreign service account", pid + ":manage", scope, true, bobSA, true},
-		{"permission mismatch", pid + ":runner", scope, true, g.intent.ServiceAccountID, true},
-		{"scope mismatch", pid + ":manage", uuid.New(), true, g.intent.ServiceAccountID, true},
-		{"not elevated", pid + ":manage", scope, false, g.intent.ServiceAccountID, true},
-		{"matching proof", pid + ":manage", scope, true, g.intent.ServiceAccountID, false},
+		{"permission mismatch", pid + ":runner", scope, true, true},
+		{"scope mismatch", pid + ":manage", uuid.New(), true, true},
+		{"proof without elevation (step-up off)", pid + ":manage", scope, false, false},
+		{"matching proof", pid + ":manage", scope, true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			g.exec(t, `DELETE FROM core.machine_credentials WHERE plugin_id=$1`, pid)
-			err := g.rawEnroll(t, "enroll", alice, g.session, c.perm, c.scope, c.elevated, uuid.New(), c.sa, scope)
+			runner := uuid.New()
+			err := g.rawEnroll(t, "enroll", alice, g.session, c.perm, c.scope, c.elevated, runner, scope)
 			if c.denied != isDenied(err) || (!c.denied && err != nil) {
 				t.Fatalf("got %v, want denied=%v", err, c.denied)
 			}
-			if c.denied {
-				if n := g.credentialCount(t, c.sa); n != 0 {
-					t.Fatalf("denied enrollment wrote %d credential rows", n)
-				}
+			if c.denied && g.credentialScope(t, runner) != uuid.Nil {
+				t.Fatal("denied enrollment wrote a credential row")
 			}
 		})
 	}
-	// Human authorization happens before any write: a taken service account slot is not revealed (no 23505)
-	// to a caller whose proof is rejected.
+	// Human authorization happens before any write: a runner id that is taken is not revealed (no conflict) to a
+	// caller whose proof is rejected.
 	g.exec(t, `DELETE FROM core.machine_credentials WHERE plugin_id=$1`, pid)
-	if err := g.rawEnroll(t, "enroll", alice, g.session, pid+":manage", scope, true, uuid.New(), g.intent.ServiceAccountID, scope); err != nil {
+	taken := uuid.New()
+	if err := g.rawEnroll(t, "enroll", alice, g.session, pid+":manage", scope, true, taken, scope); err != nil {
 		t.Fatal(err)
 	}
-	err := g.rawEnroll(t, "enroll", alice, g.session, pid+":runner", scope, true, uuid.New(), g.intent.ServiceAccountID, scope)
+	err := g.rawEnroll(t, "enroll", alice, g.session, pid+":runner", scope, true, taken, scope)
 	if !isDenied(err) {
-		t.Fatalf("rejected human proof must be refused before the unique slot is touched: %v", err)
+		t.Fatalf("a rejected human proof must be refused before the credential row is touched: %v", err)
 	}
 }
 
@@ -567,8 +599,9 @@ func (g *gateEnv) humanGoroutine(fn func(context.Context, pgx.Tx) error) error {
 	return result
 }
 
-// A second runner on a service account that already has a live credential is a 409, not a 500, through the adapter.
-func TestMachineEnrollmentDuplicateServiceAccountIs409(t *testing.T) {
+// Many runners may be enrolled in one scope (there is no per-account slot any more); enrolling a runner id that still
+// has a live credential is refused until it is revoked.
+func TestMachineEnrollmentManyRunnersOneLiveCredentialEach(t *testing.T) {
 	g := newGate(t)
 	_ = clientCA(t, g)
 	enroll := func(runner uuid.UUID) error {
@@ -579,15 +612,15 @@ func TestMachineEnrollmentDuplicateServiceAccountIs409(t *testing.T) {
 			return err
 		})
 	}
-	if err := enroll(uuid.New()); err != nil {
+	first := uuid.New()
+	if err := enroll(first); err != nil {
 		t.Fatal(err)
 	}
-	err := enroll(uuid.New())
-	if err == nil {
-		t.Fatal("the second runner on the same service account must be refused")
+	if err := enroll(uuid.New()); err != nil {
+		t.Fatalf("a second runner in the same scope: %v", err)
 	}
-	if e := apierr.From(err); e.Status != 409 {
-		t.Fatalf("status %d (%v), want 409", e.Status, err)
+	if err := enroll(first); !errors.Is(err, module.ErrPermissionDenied) {
+		t.Fatalf("re-enrolling a live runner id: %v, want permission denied", err)
 	}
 }
 
@@ -604,51 +637,30 @@ type machineCondition struct {
 }
 
 func machineConditions() []machineCondition {
-	sa := func(g *gateEnv) []any { return []any{g.intent.ServiceAccountID} }
+	runner := func(g *gateEnv) []any { return []any{g.intent.RunnerID} }
 	plugin := func(*gateEnv) []any { return []any{pid} }
+	perm := func(*gateEnv) []any { return []any{pid + ":runner"} }
 	return []machineCondition{
-		{name: "binding deleted", breakSQL: `DELETE FROM core.role_bindings WHERE subject_type='service_account' AND subject_id=$1`,
-			fixSQL: `INSERT INTO core.role_bindings(subject_type,subject_id,role_id,scope_module,scope_kind,scope_id) VALUES('service_account',$1,$2,'p2iso','group',$3)`,
-			args:   sa, fixArgs: func(g *gateEnv) []any { return []any{g.intent.ServiceAccountID, g.role, g.intent.Human.Scope.ID} }},
-		{name: "binding expired", breakSQL: `UPDATE core.role_bindings SET expires_at=now()-interval '1 second' WHERE subject_type='service_account' AND subject_id=$1`,
-			fixSQL: `UPDATE core.role_bindings SET expires_at=NULL WHERE subject_type='service_account' AND subject_id=$1`, args: sa},
-		{name: "role lost the runner permission", breakSQL: `DELETE FROM core.role_permissions WHERE role_id=$1 AND permission_code=$2`,
-			fixSQL: `INSERT INTO core.role_permissions(role_id,permission_code) VALUES($1,$2)`,
-			args:   func(g *gateEnv) []any { return []any{g.role, pid + ":runner"} }},
+		{name: "runner permission no longer declared", breakSQL: `DELETE FROM core.permissions WHERE code=$1`,
+			fixSQL: `INSERT INTO core.permissions(code,module) VALUES($1,$2)`, args: perm,
+			fixArgs: func(*gateEnv) []any { return []any{pid + ":runner", pid} }},
 		{name: "permission became global only", breakSQL: `UPDATE core.permissions SET is_global_only=true WHERE code=$1`,
-			fixSQL: `UPDATE core.permissions SET is_global_only=false WHERE code=$1`, args: func(*gateEnv) []any { return []any{pid + ":runner"} }},
-		// A fresh role, not viewer (it holds p2iso:runner already); the restore names that role exactly.
-		{name: "binding moved to another scope", breakSQL: `UPDATE core.role_bindings SET scope_id=gen_random_uuid() WHERE subject_type='service_account' AND subject_id=$1`,
-			fixSQL: `UPDATE core.role_bindings SET scope_id=$2 WHERE subject_type='service_account' AND subject_id=$1`, args: sa,
-			fixArgs: func(g *gateEnv) []any { return []any{g.intent.ServiceAccountID, g.intent.Human.Scope.ID} }},
-		{name: "binding role changed", breakSQL: `WITH r AS (INSERT INTO core.roles(name) VALUES ('zz-'||gen_random_uuid()) RETURNING id)
- UPDATE core.role_bindings SET role_id=(SELECT id FROM r) WHERE subject_type='service_account' AND subject_id=$1`,
-			fixSQL: `UPDATE core.role_bindings SET role_id=$2 WHERE subject_type='service_account' AND subject_id=$1`, args: sa,
-			fixArgs: func(g *gateEnv) []any { return []any{g.intent.ServiceAccountID, g.role} }},
-		{name: "runner permission moved to another role", breakSQL: `WITH r AS (INSERT INTO core.roles(name) VALUES ('zz-moved-'||$1::uuid::text) RETURNING id)
- UPDATE core.role_permissions SET role_id=(SELECT id FROM r) WHERE role_id=$1 AND permission_code=$2`,
-			fixSQL: `UPDATE core.role_permissions SET role_id=$1
- WHERE role_id=(SELECT id FROM core.roles WHERE name='zz-moved-'||$1::uuid::text) AND permission_code=$2`,
-			args: func(g *gateEnv) []any { return []any{g.role, pid + ":runner"} }},
+			fixSQL: `UPDATE core.permissions SET is_global_only=false WHERE code=$1`, args: perm},
 		{name: "permission module changed", breakSQL: `UPDATE core.permissions SET module='zz_other' WHERE code=$1`,
-			fixSQL: `UPDATE core.permissions SET module=$2 WHERE code=$1`, args: func(*gateEnv) []any { return []any{pid + ":runner"} },
+			fixSQL: `UPDATE core.permissions SET module=$2 WHERE code=$1`, args: perm,
 			fixArgs: func(*gateEnv) []any { return []any{pid + ":runner", pid} }},
 		{name: "grant role renamed", breakSQL: `UPDATE core.plugin_grants SET role_name=role_name||'_moved' WHERE plugin_id=$1`,
 			fixSQL: `UPDATE core.plugin_grants SET role_name=left(role_name, -6) WHERE plugin_id=$1 AND role_name LIKE '%\_moved'`, args: plugin},
-		{name: "service account disabled", breakSQL: `UPDATE core.service_accounts SET status='disabled' WHERE id=$1`,
-			fixSQL: `UPDATE core.service_accounts SET status='active' WHERE id=$1`, args: sa},
-		{name: "owner disabled", breakSQL: `UPDATE core.users SET status='disabled' WHERE id=(SELECT owner_user_id FROM core.service_accounts WHERE id=$1)`,
-			fixSQL: `UPDATE core.users SET status='active' WHERE id=(SELECT owner_user_id FROM core.service_accounts WHERE id=$1)`, args: sa},
 		{name: "machine_tx grant removed", breakSQL: `UPDATE core.plugin_grants SET machine_tx=false WHERE plugin_id=$1`,
 			fixSQL: `UPDATE core.plugin_grants SET machine_tx=true WHERE plugin_id=$1`, args: plugin},
 		{name: "plugin disabled", breakSQL: `UPDATE core.plugins SET enabled=false WHERE id=$1`, fixSQL: `UPDATE core.plugins SET enabled=true WHERE id=$1`, args: plugin},
 		{name: "plugin tripped", breakSQL: `UPDATE core.plugins SET state='tripped' WHERE id=$1`, fixSQL: `UPDATE core.plugins SET state='active' WHERE id=$1`, args: plugin},
 		{name: "machine_tx approval dropped", breakSQL: `UPDATE core.plugins SET approved_capabilities=approved_capabilities-'machine_tx' WHERE id=$1`,
 			fixSQL: `UPDATE core.plugins SET approved_capabilities=approved_capabilities||'{"machine_tx":true}'::jsonb WHERE id=$1`, args: plugin},
-		{name: "certificate hash differs", breakSQL: `UPDATE core.machine_credentials SET certificate_hash=sha256('other'::bytea) WHERE service_account_id=$1`,
-			fixSQL: "", args: sa},
-		{name: "credential revoked", breakSQL: `UPDATE core.machine_credentials SET revoked_at=now() WHERE service_account_id=$1`, args: sa, keepRevoked: true},
-		{name: "credential expired", breakSQL: `UPDATE core.machine_credentials SET expires_at=now()-interval '1 second' WHERE service_account_id=$1`, args: sa, keepRevoked: true},
+		{name: "certificate hash differs", breakSQL: `UPDATE core.machine_credentials SET certificate_hash=sha256('other'::bytea) WHERE runner_id=$1`,
+			fixSQL: "", args: runner},
+		{name: "credential revoked", breakSQL: `UPDATE core.machine_credentials SET revoked_at=now() WHERE runner_id=$1`, args: runner, keepRevoked: true},
+		{name: "credential expired", breakSQL: `UPDATE core.machine_credentials SET expires_at=now()-interval '1 second' WHERE runner_id=$1`, args: runner, keepRevoked: true},
 	}
 }
 
@@ -663,7 +675,7 @@ func (c machineCondition) restore(t *testing.T, g *gateEnv) {
 
 func (g *gateEnv) unrevoke(t *testing.T) {
 	t.Helper()
-	g.exec(t, `UPDATE core.machine_credentials SET revoked_at=NULL WHERE service_account_id=$1`, g.intent.ServiceAccountID)
+	g.exec(t, `UPDATE core.machine_credentials SET revoked_at=NULL WHERE runner_id=$1`, g.intent.RunnerID)
 }
 
 // Every condition of the per-request credential check (authenticateMachine) applies on the very next request, and the
@@ -690,7 +702,7 @@ func TestMachineAuthorizationConditionsAreRevalidatedPerRequest(t *testing.T) {
 			case c.fixSQL != "":
 				c.restore(t, m.g)
 			case c.name == "certificate hash differs":
-				m.g.exec(t, `UPDATE core.machine_credentials SET certificate_hash=$2 WHERE service_account_id=$1`, m.g.intent.ServiceAccountID, certHash[:])
+				m.g.exec(t, `UPDATE core.machine_credentials SET certificate_hash=$2 WHERE runner_id=$1`, m.g.intent.RunnerID, certHash[:])
 			default:
 				return
 			}

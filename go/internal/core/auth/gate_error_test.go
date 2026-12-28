@@ -17,7 +17,7 @@ func TestGateErrorMapsDatabaseRefusals(t *testing.T) {
 	if err := gateError(&pgconn.PgError{Code: "WK401"}); !errors.Is(err, module.ErrReauthenticationRequired) {
 		t.Fatalf("WK401: %v", err)
 	}
-	dup := &pgconn.PgError{Code: "23505", ConstraintName: "machine_sa"}
+	dup := &pgconn.PgError{Code: "23505", ConstraintName: "machine_credentials_generation_key"}
 	err := gateError(dup)
 	if e := apierr.From(err); e.Status != 409 {
 		t.Fatalf("23505: want 409, got %d (%v)", e.Status, err)

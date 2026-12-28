@@ -89,9 +89,9 @@ func TestMachineTicketPluginRoleCannotMintReadOrReuse(t *testing.T) {
 	pool := g.b.Pool(pid)
 	ctx := t.Context()
 	minted := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO core.machine_tx_proofs (id,plugin_id,action,runner_id,service_account_id,scope_kind,
-		scope_id,env,protocol,generation,expires_at) VALUES ($1,$2,'require',$3,$4,'group',$5,'prod','1',$6,now()+interval '15 seconds')`,
-		minted, pid, g.intent.RunnerID, g.intent.ServiceAccountID, g.intent.Human.Scope.ID, cred.gen); !isInsufficientPrivilege(err) {
+	if _, err := pool.Exec(ctx, `INSERT INTO core.machine_tx_proofs (id,plugin_id,action,runner_id,scope_kind,
+		scope_id,env,protocol,generation,expires_at) VALUES ($1,$2,'require',$3,'group',$4,'prod','1',$5,now()+interval '15 seconds')`,
+		minted, pid, g.intent.RunnerID, g.intent.Human.Scope.ID, cred.gen); !isInsufficientPrivilege(err) {
 		t.Fatalf("plugin role wrote a ticket: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `SELECT id FROM core.machine_tx_proofs`); !isInsufficientPrivilege(err) {
@@ -102,9 +102,9 @@ func TestMachineTicketPluginRoleCannotMintReadOrReuse(t *testing.T) {
 	}
 	// A transaction-bound proof cannot be turned into a ticket either: only rows without a transaction id are tickets,
 	// and the table refuses a ticket for enrollment or revocation.
-	if _, err := g.core.Exec(ctx, `INSERT INTO core.machine_tx_proofs (id,plugin_id,action,runner_id,service_account_id,scope_kind,
-		scope_id,env,protocol,generation,human_proof,expires_at) VALUES ($1,$2,'revoke',$3,$4,'group',$5,'prod','1',$6,$1,now()+interval '15 seconds')`,
-		uuid.New(), pid, g.intent.RunnerID, g.intent.ServiceAccountID, g.intent.Human.Scope.ID, cred.gen); err == nil {
+	if _, err := g.core.Exec(ctx, `INSERT INTO core.machine_tx_proofs (id,plugin_id,action,runner_id,scope_kind,
+		scope_id,env,protocol,generation,human_proof,expires_at) VALUES ($1,$2,'revoke',$3,'group',$4,'prod','1',$5,$1,now()+interval '15 seconds')`,
+		uuid.New(), pid, g.intent.RunnerID, g.intent.Human.Scope.ID, cred.gen); err == nil {
 		t.Fatal("a revoke ticket was accepted")
 	}
 }
@@ -144,8 +144,7 @@ func TestMachineTicketDroppedWhenTransactionDoesNotCommit(t *testing.T) {
 		capture := m.between
 		m.between = func() {
 			capture()
-			g.exec(t, `UPDATE core.service_accounts SET status='disabled' WHERE id=$1`, g.intent.ServiceAccountID)
-			g.unrevoke(t)
+			g.exec(t, `UPDATE core.permissions SET is_global_only=true WHERE code=$1`, pid+":runner")
 		}
 		if code := m.status(t, runRoute, cred.token, &cred.cert, nil); code != 403 {
 			t.Fatalf("request: %d", code)
@@ -153,8 +152,7 @@ func TestMachineTicketDroppedWhenTransactionDoesNotCommit(t *testing.T) {
 		if err := *m.requireErr.Load(); !errors.Is(err, module.ErrPermissionDenied) {
 			t.Fatalf("RequireInTx: %v", err)
 		}
-		g.exec(t, `UPDATE core.service_accounts SET status='active' WHERE id=$1`, g.intent.ServiceAccountID)
-		g.unrevoke(t)
+		g.exec(t, `UPDATE core.permissions SET is_global_only=false WHERE code=$1`, pid+":runner")
 		gone(t, ticket)
 	})
 	t.Run("repeatable read", func(t *testing.T) {

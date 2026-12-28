@@ -654,7 +654,7 @@ export const LoginEventSchema = /* @__PURE__ */ (() =>
 
 export const AuditActorSchema = /* @__PURE__ */ (() =>
   z.strictObject({
-    type: z.enum(['user', 'service_account', 'system']),
+    type: z.enum(['user', 'service_account', 'system', 'machine']),
     id: IdSchema.optional(),
     name: z.string(),
     email: z.string().optional(),

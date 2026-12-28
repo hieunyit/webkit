@@ -244,8 +244,8 @@ func gateError(err error) error {
 		}
 	}
 	if db.IsUniqueViolation(err) {
-		// machine_sa: the service account is already bound to another live runner. A 409, not a 500; the cause
-		// stays reachable for callers that inspect the SQLSTATE.
+		// A unique constraint of the plugin's own tables or the credential tables. A 409, not a 500; the cause stays
+		// reachable for callers that inspect the SQLSTATE.
 		return apierr.AlreadyExists("").WithCause(err)
 	}
 	return err

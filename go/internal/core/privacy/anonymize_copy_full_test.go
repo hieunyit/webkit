@@ -134,16 +134,14 @@ func cor01Seed(t *testing.T, pool *pgxpool.Pool) cor01Fixture {
 	exec(`INSERT INTO core.identities (user_id,provider_id,issuer,subject,email_at_link) VALUES ($1,'oidc','https://idp.example',$2,$2)`, uid, email)
 	// machine_tx (PR #89) and human_tx proofs
 	exec(`INSERT INTO core.plugins (id,enabled,version_installed,approved_capabilities_hash,approved_capabilities) VALUES ($1,true,'1','h','{}')`, pluginID)
-	said := uuid.New()
-	exec(`INSERT INTO core.service_accounts (id,name,owner_user_id) VALUES ($1,'cor01-sa',$2)`, said, uid)
 	var gen int64
 	if err := pool.QueryRow(ctx, `SELECT nextval('core.machine_generation')`).Scan(&gen); err != nil {
 		t.Fatal(err)
 	}
-	exec(`INSERT INTO core.machine_credentials (plugin_id,runner_id,service_account_id,owner_user_id,scope_kind,scope_id,env,protocol,generation,token_hash,certificate_hash,expires_at)
-		VALUES ($1,$2,$3,$4,'site',$2,'prod','https',$5,$6,$7,$8)`, pluginID, uuid.New(), said, uid, gen, h32(), h32(), future)
-	exec(`INSERT INTO core.machine_tx_proofs (id,plugin_id,transaction_id,action,runner_id,service_account_id,scope_kind,scope_id,env,protocol,generation,token_hash,expires_at)
-		VALUES ($1,$2,1,'require',$1,$3,'site',$1,'prod','https',$4,$5,$6)`, uuid.New(), pluginID, said, gen, h32(), future)
+	exec(`INSERT INTO core.machine_credentials (plugin_id,runner_id,enrolled_by,scope_kind,scope_id,env,protocol,generation,token_hash,certificate_hash,expires_at)
+		VALUES ($1,$2,$3,'site',$2,'prod','https',$4,$5,$6,$7)`, pluginID, uuid.New(), uid, gen, h32(), h32(), future)
+	exec(`INSERT INTO core.machine_tx_proofs (id,plugin_id,transaction_id,action,runner_id,scope_kind,scope_id,env,protocol,generation,token_hash,expires_at)
+		VALUES ($1,$2,1,'require',$1,'site',$1,'prod','https',$3,$4,$5)`, uuid.New(), pluginID, gen, h32(), future)
 	exec(`INSERT INTO core.human_tx_proofs (id,plugin_id,transaction_id,user_id,session_id_hash,permission,require_elevated,expires_at)
 		VALUES ($1,$2,1,$3,$4,'x:write',false,$5)`, uuid.New(), pluginID, uid, h32(), future)
 	// dataio

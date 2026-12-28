@@ -118,25 +118,18 @@ func TestMachinePerfConcurrent(t *testing.T) {
 	ctx := t.Context()
 	g.exec(t, `DELETE FROM core.machine_credentials WHERE plugin_id=$1`, pid)
 	const runners = 200
-	type runner struct{ id, sa uuid.UUID }
+	type runner struct{ id uuid.UUID }
 	rs := make([]runner, runners)
-	owner := uuid.Nil
-	if err := g.core.QueryRow(ctx, `SELECT owner_user_id FROM core.service_accounts WHERE id=$1`, g.intent.ServiceAccountID).Scan(&owner); err != nil {
-		t.Fatal(err)
-	}
 	scope := g.intent.Human.Scope.ID
 	for i := range rs {
-		rs[i] = runner{id: uuid.New(), sa: uuid.New()}
+		rs[i] = runner{id: uuid.New()}
 		tok, cert := make([]byte, 32), make([]byte, 32)
 		_, _ = rand.Read(tok)
 		_, _ = rand.Read(cert)
-		g.exec(t, `INSERT INTO core.service_accounts(id,name,owner_user_id) VALUES($1,$2,$3)`, rs[i].sa, rs[i].sa.String(), owner)
-		g.exec(t, `INSERT INTO core.role_bindings(subject_type,subject_id,role_id,scope_module,scope_kind,scope_id)
-			VALUES('service_account',$1,$2,'p2iso','group',$3)`, rs[i].sa, g.role, scope)
-		g.exec(t, `INSERT INTO core.machine_credentials(plugin_id,runner_id,service_account_id,owner_user_id,scope_kind,scope_id,
+		g.exec(t, `INSERT INTO core.machine_credentials(plugin_id,runner_id,enrolled_by,scope_kind,scope_id,
 			env,protocol,generation,token_hash,certificate_hash,expires_at)
-			VALUES($1,$2,$3,$4,'group',$5,'prod','1',nextval('core.machine_generation'),$6,$7,now()+interval '1 day')`,
-			pid, rs[i].id, rs[i].sa, owner, scope, tok, cert)
+			VALUES($1,$2,$3,'group',$4,'prod','1',nextval('core.machine_generation'),$5,$6,now()+interval '1 day')`,
+			pid, rs[i].id, g.session.UserID, scope, tok, cert)
 	}
 	call := func(r runner, xid *int64) error {
 		return g.deps.Tx.WithTx(ctx, func(tx pgx.Tx) error {
@@ -145,8 +138,8 @@ func TestMachinePerfConcurrent(t *testing.T) {
 			}
 			proof := uuid.New()
 			if _, err := g.svc.DB.Exec(ctx, `INSERT INTO core.machine_tx_proofs
- (id,plugin_id,transaction_id,action,runner_id,service_account_id,scope_kind,scope_id,env,protocol,generation,expires_at)
- SELECT $1,$2,$3,'require',c.runner_id,c.service_account_id,c.scope_kind,c.scope_id,c.env,c.protocol,c.generation,
+ (id,plugin_id,transaction_id,action,runner_id,scope_kind,scope_id,env,protocol,generation,expires_at)
+ SELECT $1,$2,$3,'require',c.runner_id,c.scope_kind,c.scope_id,c.env,c.protocol,c.generation,
         clock_timestamp()+interval '15 seconds' FROM core.machine_credentials c WHERE c.plugin_id=$2 AND c.runner_id=$4`,
 				proof, pid, *xid, r.id); err != nil {
 				return err
@@ -218,10 +211,6 @@ func TestMachinePerfClients(t *testing.T) {
 	const maxClients = 64
 	b := newBudgetWith(t, "limits: {rate_limit: 5000, burst: 5000, concurrency: 256}\n")
 	m, g := b.m, b.m.g
-	var owner uuid.UUID
-	if err := g.core.QueryRow(t.Context(), `SELECT owner_user_id FROM core.service_accounts WHERE id=$1`, g.intent.ServiceAccountID).Scan(&owner); err != nil {
-		t.Fatal(err)
-	}
 	type runner struct {
 		id   uuid.UUID
 		cred credential
@@ -229,11 +218,8 @@ func TestMachinePerfClients(t *testing.T) {
 	}
 	runners := make([]runner, maxClients)
 	for i := range runners {
-		if i > 0 { // the gate's runner first; then one service account (bound on the scope) per runner
-			g.intent.RunnerID, g.intent.ServiceAccountID = uuid.New(), uuid.New()
-			g.exec(t, `INSERT INTO core.service_accounts(id,name,owner_user_id) VALUES($1,$2,$3)`, g.intent.ServiceAccountID, g.intent.ServiceAccountID.String(), owner)
-			g.exec(t, `INSERT INTO core.role_bindings(subject_type,subject_id,role_id,scope_module,scope_kind,scope_id)
-				VALUES('service_account',$1,$2,'p2iso','group',$3)`, g.intent.ServiceAccountID, g.role, g.intent.Human.Scope.ID)
+		if i > 0 { // the gate's runner first; then a new runner id per client
+			g.intent.RunnerID = uuid.New()
 		}
 		cred := m.exchange(t, false)
 		tr := m.srv.Client().Transport.(*http.Transport).Clone()

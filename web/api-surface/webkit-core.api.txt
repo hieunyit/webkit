@@ -54,7 +54,7 @@ const ApiTokenSchema: z.ZodObject<…>
 type AppMeta = S['Meta']
 const ApproveIntegrationPolicyBodySchema: z.ZodObject<{ policy_hash: z.ZodString; }, z.core.$strict>
 const ApprovePluginCapabilitiesBodySchema: z.ZodObject<{ capabilities_hash: z.ZodString; }, z.core.$strict>
-const AuditActorSchema: z.ZodObject<{ type: z.ZodEnum<{ user: "user"; system: "system"; service_account: "service_account"; }>; id: z.ZodOptional<z.ZodUUID>; name: z.ZodString; email: z.ZodOptional<z.ZodString>; }, z.core.$strict>
+const AuditActorSchema: z.ZodObject<{ type: z.ZodEnum<{ user: "user"; system: "system"; service_account: "service_account"; machine: "machine"; }>; id: z.ZodOptional<z.ZodUUID>; name: z.ZodString; email: z.ZodOptional<z.ZodString>; }, z.core.$strict>
 const AuditChangeSchema: z.ZodObject<{ field: z.ZodString; before: z.ZodOptional<z.ZodUnknown>; after: z.ZodOptional<z.ZodUnknown>; }, z.core.$strip>
 type AuditEvent = S['AuditEvent']
 const AuditEventPageSchema: z.ZodObject<…>

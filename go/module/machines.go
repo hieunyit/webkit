@@ -23,20 +23,23 @@ type MachineIntent struct {
 //
 // Experimental: may change or be removed in a MINOR release (docs/en/guides/public-api.md, section Experimental).
 type MachineRef struct {
-	RunnerID, ServiceAccountID uuid.UUID
-	Scope                      ScopeRef
-	Env                        string
-	Generation                 int64
+	RunnerID   uuid.UUID
+	Scope      ScopeRef
+	Env        string
+	Generation int64
 }
 
-// EnrollmentIntent requires an elevated cookie session with <plugin>:manage
-// on the exact scope. The account must already exist in IAM.
+// EnrollmentIntent enrolls or revokes a runner on Human.Scope. Human must ask for <plugin>:manage on exactly that
+// scope with RequireElevated (elevation is asked only when the deployment turns policies.step_up on). The core then
+// manages the runner's identity: it holds exactly <plugin>:runner on that scope, without a service account or a role
+// binding, until the plugin revokes it, it expires, or the operator disables the plugin. A runner id stays bound to
+// its first scope, env and protocol.
 //
 // Experimental: may change or be removed in a MINOR release (docs/en/guides/public-api.md, section Experimental).
 type EnrollmentIntent struct {
-	Human                      HumanIntent
-	RunnerID, ServiceAccountID uuid.UUID
-	Env, Protocol              string
+	Human         HumanIntent
+	RunnerID      uuid.UUID
+	Env, Protocol string
 }
 
 // EnrollmentRef is the one-time enrollment result of Machines.CreateEnrollmentInTx.

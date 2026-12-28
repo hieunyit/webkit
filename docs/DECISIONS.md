@@ -827,3 +827,18 @@ Chi tiết: plugin-contract.md mục R.
 - **Nâng cấp cuốn chiếu:** pod bản cũ vẫn ghi theo dạng cũ. Hash và MAC float của chúng được dạng cũ chấp nhận. Entry do drain bản cũ chain đã được hash trên chuỗi PostgreSQL, tức dạng chuẩn. Chiều ngược lại thì không: verifier của bản cũ không biết dạng chuẩn. Chạy kiểm chuỗi (`GET /audit/verify`) trên pod bản cũ có thể báo `event_hash_mismatch` sai cho hàng mới có float từ 1e21 trở lên hoặc dưới 1e-6. Chỉ chạy kiểm chuỗi khi mọi pod đã lên bản mới ([upgrading.md](vi/guides/upgrading.md#thay-đổi-hành-vi-cần-kiểm)).
 - **Phương án bỏ:** epoch theo `seq` (cột hoặc bảng `audit_hash_epoch` mới) cũng tách được hàng cũ khỏi hàng mới. Nhưng epoch cần migration, còn hàng do pod cũ ghi sau epoch trong lúc nâng cấp sẽ báo sai. Hash trên `INSERT … RETURNING changes::text` thì thêm một round trip và không hợp với đường batch.
 - **Kiểm:** `TestNumbersInChangesVerifyAfterJSONB` (so với chính PostgreSQL), `TestLegacyHashedNumberEventStillVerifies` (kể cả sửa số trên hàng hash dạng cũ), `TestPluginEntryNumbersSurviveJSONB`, `TestQueuedEntryMACAcrossNumberForms`, `TestLegacyHashInputOnlyWhenExact`, `TestCanonicalNumberExpansionIsBounded`.
+
+## 2026-12-28 (owner): danh tính runner `machine_tx` do core quản lý
+- **Vấn đề:** để đăng ký runner, plugin phải nhờ người dùng tạo service account, tạo role chứa `<plugin>:runner` và gán role đó tại scope. Runner còn dừng khi người đăng ký bị vô hiệu hoá. Cách này rườm rà và dễ sai.
+- **Quyết định (owner):**
+  - Bỏ hẳn đường service account.
+  - Credential máy chính là danh tính. Nó mang đúng `<plugin>:runner` tại scope của nó, không cần binding.
+  - Ai giữ `<plugin>:manage` đúng scope đó thì được đăng ký và thu hồi runner.
+  - Runner vẫn chạy khi người đăng ký bị vô hiệu hoá. Cột `enrolled_by` chỉ để ghi nhận ai đã đăng ký.
+  - Runner dừng khi bị thu hồi, khi hết hạn, khi plugin thôi khai báo `<plugin>:runner`, hoặc khi operator tắt plugin hay rút quyền `machine_tx`.
+  - Runner id gắn với scope, env và protocol đầu tiên của nó.
+- **Đổi API (nhãn `api-break-approved`, owner duyệt):**
+  - Go (experimental): `module.EnrollmentIntent` và `module.MachineRef` bỏ `ServiceAccountID`.
+  - OpenAPI: `AuditActor.type` thêm giá trị `machine`, kèm schema zod `AuditActorSchema` sinh từ đó. Client nào kiểm enum chặt sẽ gặp giá trị mới này.
+- **Migration:** `202612291600` và `202612291601`, chỉ mở rộng (expand). Các cột service account cũ vẫn còn, cho phép NULL và không còn được ghi. Chúng được xoá ở bản sau, khi không còn pod bản cũ nào ghi vào.
+- **Kiểm:** `TestManagedRunnerIdentity`, `TestARC09_MachineRequireIgnoresBindings`, `TestARC09_EnrollRevokeMatchesHost`, `TestARC09_MachineAuthSQLMatchesMachineRequire`.

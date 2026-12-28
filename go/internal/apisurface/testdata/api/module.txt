@@ -216,7 +216,6 @@ field EnqueueRequest.RunAt time.Time
 [exp] field EnrollmentIntent.Human HumanIntent
 [exp] field EnrollmentIntent.Protocol string
 [exp] field EnrollmentIntent.RunnerID github.com/google/uuid.UUID
-[exp] field EnrollmentIntent.ServiceAccountID github.com/google/uuid.UUID
 [exp] field EnrollmentRef.ExpiresAt time.Time
 [exp] field EnrollmentRef.Generation int64
 [exp] field EnrollmentRef.Token string
@@ -278,7 +277,6 @@ field MCPTool.Validate func(encoding/json.RawMessage) error
 [exp] field MachineRef.Generation int64
 [exp] field MachineRef.RunnerID github.com/google/uuid.UUID
 [exp] field MachineRef.Scope ScopeRef
-[exp] field MachineRef.ServiceAccountID github.com/google/uuid.UUID
 field NamedExtensions.Extensions Extensions embedded
 field NamedExtensions.Module string
 field Notification.Body I18n

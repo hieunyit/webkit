@@ -9580,7 +9580,8 @@ components:
       properties:
         type:
           type: string
-          enum: [user, service_account, system]
+          description: '`machine`: a runner of a plugin (machine_tx); `id` is the runner id.'
+          enum: [user, service_account, system, machine]
         id:
           $ref: '#/components/schemas/Id'
         name:

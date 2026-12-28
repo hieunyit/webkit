@@ -65,7 +65,7 @@ func TestARC09_MachineAuthSQLMatchesMachineRequire(t *testing.T) {
 	})
 
 	const plugin = "mreqp"
-	user, sa, roleID, scope, runner := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	user, scope, runner := uuid.New(), uuid.New(), uuid.New()
 	token, cert := sha256.Sum256([]byte("token")), sha256.Sum256([]byte("cert"))
 	for _, q := range []struct {
 		sql  string
@@ -76,13 +76,9 @@ func TestARC09_MachineAuthSQLMatchesMachineRequire(t *testing.T) {
 		{`GRANT USAGE ON SCHEMA core_api TO ` + role, nil},
 		{`GRANT EXECUTE ON FUNCTION core_api.machine_require(uuid) TO ` + role, nil},
 		{`INSERT INTO core.users(id,email,status) VALUES($1,'mreq@x.test','active')`, []any{user}},
-		{`INSERT INTO core.service_accounts(id,name,owner_user_id) VALUES($1,'mreq',$2)`, []any{sa, user}},
 		{`INSERT INTO core.permissions(code,module) VALUES($1,$2)`, []any{plugin + ":runner", plugin}},
-		{`INSERT INTO core.roles(id,name) VALUES($1,'mreq')`, []any{roleID}},
-		{`INSERT INTO core.role_permissions(role_id,permission_code) VALUES($1,$2)`, []any{roleID, plugin + ":runner"}},
-		{`INSERT INTO core.role_bindings(subject_type,subject_id,role_id,scope_module,scope_kind,scope_id) VALUES('service_account',$1,$2,$3,'group',$4)`, []any{sa, roleID, plugin, scope}},
-		{`INSERT INTO core.machine_credentials(plugin_id,runner_id,service_account_id,owner_user_id,scope_kind,scope_id,env,protocol,generation,token_hash,certificate_hash,expires_at)
- VALUES($1,$2,$3,$4,'group',$5,'prod','1',nextval('core.machine_generation'),$6,$7,now()+interval '1 day')`, []any{plugin, runner, sa, user, scope, token[:], cert[:]}},
+		{`INSERT INTO core.machine_credentials(plugin_id,runner_id,enrolled_by,scope_kind,scope_id,env,protocol,generation,token_hash,certificate_hash,expires_at)
+ VALUES($1,$2,$3,'group',$4,'prod','1',nextval('core.machine_generation'),$5,$6,now()+interval '1 day')`, []any{plugin, runner, user, scope, token[:], cert[:]}},
 	} {
 		if _, err := pool.Exec(ctx, q.sql, q.args...); err != nil {
 			t.Fatalf("seed: %v\n%s", err, q.sql)
@@ -102,8 +98,8 @@ func TestARC09_MachineAuthSQLMatchesMachineRequire(t *testing.T) {
 			t.Fatal(err)
 		}
 		proof := uuid.New()
-		if _, err := tx.Exec(ctx, `INSERT INTO core.machine_tx_proofs (id,plugin_id,transaction_id,action,runner_id,service_account_id,scope_kind,scope_id,env,protocol,generation,expires_at)
- VALUES ($1,$2,$3,'require',$4,$5,'group',$6,'prod','1',$7,clock_timestamp()+interval '15 seconds')`, proof, plugin, txid, runner, sa, scope, generation); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO core.machine_tx_proofs (id,plugin_id,transaction_id,action,runner_id,scope_kind,scope_id,env,protocol,generation,expires_at)
+ VALUES ($1,$2,$3,'require',$4,'group',$5,'prod','1',$6,clock_timestamp()+interval '15 seconds')`, proof, plugin, txid, runner, scope, generation); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := tx.Exec(ctx, `SET LOCAL SESSION AUTHORIZATION `+role); err != nil {
@@ -151,17 +147,9 @@ func TestARC09_MachineAuthSQLMatchesMachineRequire(t *testing.T) {
 		{name: "plugin not active", sql: `UPDATE core.plugins SET state='tripped'`},
 		{name: "approval dropped", sql: `UPDATE core.plugins SET approved_capabilities='{}'`},
 		{name: "grant removed", sql: `UPDATE core.plugin_grants SET machine_tx=false`},
-		{name: "service account disabled", sql: `UPDATE core.service_accounts SET status='disabled'`},
-		{name: "owner differs from the account's", sql: `WITH u AS (INSERT INTO core.users(email,status) VALUES('o@x.test','active') RETURNING id)
- UPDATE core.service_accounts SET owner_user_id=(SELECT id FROM u)`},
-		{name: "owner disabled", sql: `UPDATE core.users SET status='disabled'`},
-		{name: "binding deleted", sql: `DELETE FROM core.role_bindings`},
-		{name: "binding expired", sql: `UPDATE core.role_bindings SET expires_at=now()-interval '1 second'`},
-		{name: "binding global", sql: `UPDATE core.role_bindings SET scope_module=NULL, scope_kind=NULL, scope_id=NULL`},
-		{name: "binding in another scope", sql: `UPDATE core.role_bindings SET scope_id=gen_random_uuid()`},
-		{name: "binding in another kind", sql: `UPDATE core.role_bindings SET scope_kind='other'`},
-		{name: "binding in another module", sql: `UPDATE core.role_bindings SET scope_module='other'`},
-		{name: "role lost the permission", sql: `DELETE FROM core.role_permissions`},
+		// The runner belongs to its scope, not to the user who enrolled it (202612291601).
+		{name: "enrolling user disabled", sql: `UPDATE core.users SET status='disabled'`, auth: true, require: true},
+		{name: "permission no longer declared", sql: `DELETE FROM core.permissions WHERE code='mreqp:runner'`},
 		{name: "permission global only", sql: `UPDATE core.permissions SET is_global_only=true`},
 		{name: "permission of another module", sql: `UPDATE core.permissions SET module='other'`},
 	}

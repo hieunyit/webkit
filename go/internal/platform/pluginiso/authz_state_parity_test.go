@@ -92,16 +92,16 @@ func (p *parityEnv) humanOutcome(t *testing.T, s humanCookie, perm string, scope
 
 // manageSQL writes an elevated <plugin>:manage human proof and an enroll or revoke machine proof on scope and runs
 // core_api.machine_require, as machineAdapter.manage does after its pre-checks.
-func (p *parityEnv) manageSQL(t *testing.T, action string, s humanCookie, sa, runner uuid.UUID, scope module.ScopeRef) string {
+func (p *parityEnv) manageSQL(t *testing.T, action string, s humanCookie, runner uuid.UUID, scope module.ScopeRef) string {
 	t.Helper()
 	return p.sqlOutcome(t, func(ctx context.Context, tx pgx.Tx, txid int64) error {
 		hp := p.writeHumanProof(t, txid, s.user, s.session, pid+":manage", &scope, humanProofOpts{elevated: true})
 		mp := uuid.New()
 		t.Cleanup(func() { p.restore(t, `DELETE FROM core.machine_tx_proofs WHERE id=$1`, mp) })
 		hash := sha256.Sum256(mp[:])
-		p.g.exec(t, `INSERT INTO core.machine_tx_proofs (id,plugin_id,transaction_id,action,runner_id,service_account_id,scope_kind,scope_id,env,protocol,generation,human_proof,token_hash,credential_expiry,expires_at)
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'prod','1',nextval('core.machine_generation'),$9,$10,now()+interval '1 hour',clock_timestamp()+interval '15 seconds')`,
-			mp, pid, txid, action, runner, sa, scope.Kind, scope.ID, hp, hash[:])
+		p.g.exec(t, `INSERT INTO core.machine_tx_proofs (id,plugin_id,transaction_id,action,runner_id,scope_kind,scope_id,env,protocol,generation,human_proof,token_hash,credential_expiry,expires_at)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,'prod','1',nextval('core.machine_generation'),$8,$9,now()+interval '1 hour',clock_timestamp()+interval '15 seconds')`,
+			mp, pid, txid, action, runner, scope.Kind, scope.ID, hp, hash[:])
 		var out uuid.UUID
 		return tx.QueryRow(ctx, `SELECT core_api.machine_require($1)`, mp).Scan(&out)
 	})
@@ -152,17 +152,6 @@ func (p *parityEnv) goHuman(t *testing.T, sess *auth.Session, perm string, scope
 		return reauth
 	}
 	return allow
-}
-
-// ownsServiceAccount mirrors machineAdapter.ownsServiceAccount, the host H-A check before an enrollment proof.
-func (p *parityEnv) ownsServiceAccount(t *testing.T, user, sa uuid.UUID) bool {
-	t.Helper()
-	var owned bool
-	if err := p.g.core.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM core.service_accounts
- WHERE id = $1 AND owner_user_id = $2 AND status = 'active')`, sa, user).Scan(&owned); err != nil {
-		t.Fatal(err)
-	}
-	return owned
 }
 
 // outcomeCell is one cell of the part 2 tables. why records an intended difference (SQL narrower); hostOnly records a
@@ -236,7 +225,6 @@ func TestARC09_ManagerStateMatchesDatabase(t *testing.T) {
 			h := p.newHuman(t)
 			p.bind(t, "user", h.user, p.manage, &scope, false)
 			mc := p.newMachine(t)
-			p.bind(t, "service_account", mc.sa, p.runner, &scope, false)
 			m := plugins.New(plugins.Config{}, nil)
 			if _, err := m.Register(gatePlugin{}); err != nil {
 				t.Fatal(err)
@@ -275,49 +263,6 @@ func TestARC09_ManagerStateMatchesDatabase(t *testing.T) {
 			goMachine := decide(m.Active(pid) && m.Capabilities(pid).MachineTx)
 			checkOutcome(t, c.outcomeCell, goHuman, decide(p.humanSQL(t, h.user, h.session, pid+":manage", &scope)))
 			checkOutcome(t, c.outcomeCell, goMachine, decide(p.machineSQL(t, mc)))
-		})
-	}
-}
-
-// super_admin and a service account without the shared database's role_permissions: each cell fixes whether the
-// seeded super_admin role holds <plugin>:runner and restores the row afterwards.
-func TestARC09_MachineSuperAdminFixedFixture(t *testing.T) {
-	p := newParity(t)
-	scope := p.scope
-	runner := pid + ":runner"
-	var had bool
-	if err := p.g.core.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM core.role_permissions WHERE role_id=$1 AND permission_code=$2)`,
-		p.superAdmin(), runner).Scan(&had); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if had {
-			p.restore(t, `INSERT INTO core.role_permissions(role_id,permission_code) VALUES ($1,$2) ON CONFLICT DO NOTHING`, p.superAdmin(), runner)
-		} else {
-			p.restore(t, `DELETE FROM core.role_permissions WHERE role_id=$1 AND permission_code=$2`, p.superAdmin(), runner)
-		}
-	})
-	for _, c := range []struct {
-		name  string
-		grant bool
-		want  bool
-	}{
-		// No super_admin shortcut for a service account on either side.
-		{"super_admin without the runner permission", false, false},
-		{"super_admin holding the runner permission", true, true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			if c.grant {
-				p.g.exec(t, `INSERT INTO core.role_permissions(role_id,permission_code) VALUES ($1,$2) ON CONFLICT DO NOTHING`, p.superAdmin(), runner)
-			} else {
-				p.g.exec(t, `DELETE FROM core.role_permissions WHERE role_id=$1 AND permission_code=$2`, p.superAdmin(), runner)
-			}
-			m := p.newMachine(t)
-			p.bind(t, "service_account", m.sa, p.superAdmin(), &scope, false)
-			goAllow, sqlAllow := p.goAllows(t, "service_account", m.sa, runner, &scope), p.machineSQL(t, m)
-			if goAllow != c.want || sqlAllow != c.want {
-				t.Fatalf("go=%v sql=%v, want both %v", goAllow, sqlAllow, c.want)
-			}
 		})
 	}
 }
@@ -365,27 +310,12 @@ func TestARC09_ScopeInheritanceIsGoOnly(t *testing.T) {
 			})
 		}
 	})
-	t.Run("machine require, binding on the parent of the credential scope", func(t *testing.T) {
-		m := p.newMachine(t)
-		p.bind(t, "service_account", m.sa, p.runner, at(parent), false)
-		goGot := allow
-		if !p.goAllows(t, "service_account", m.sa, pid+":runner", at(child)) {
-			goGot = deny
-		}
-		sqlGot := deny
-		if p.machineSQL(t, m) {
-			sqlGot = allow
-		}
-		checkOutcome(t, outcomeCell{name: "machine", goWant: allow, sqlWant: deny, why: why}, goGot, sqlGot)
-	})
 	t.Run("enrollment, user bound on the parent", func(t *testing.T) {
 		s := p.newHumanCookie(t, true)
-		sa := uuid.New()
-		p.g.exec(t, `INSERT INTO core.service_accounts(id,name,owner_user_id) VALUES($1,$2,$3)`, sa, sa.String(), s.user)
 		p.bind(t, "user", s.user, p.manage, at(parent), false)
 		goGot := p.goHuman(t, p.goSession(t, s), pid+":manage", at(child), true)
 		checkOutcome(t, outcomeCell{name: "enroll", goWant: allow, sqlWant: deny, why: why}, goGot,
-			p.manageSQL(t, "enroll", s, sa, uuid.New(), *at(child)))
+			p.manageSQL(t, "enroll", s, uuid.New(), *at(child)))
 	})
 }
 
@@ -456,90 +386,67 @@ func TestARC09_ElevationAndIdleTimeout(t *testing.T) {
 }
 
 // The enroll and revoke branches of core_api.machine_require against the host pre-checks of machineAdapter.manage
-// (RBAC on the human intent, elevation, H-A ownership for an enrollment).
+// (RBAC on the human intent and elevation). No service account is involved: the runner identity is core-managed.
 func TestARC09_EnrollRevokeMatchesHost(t *testing.T) {
 	p := newParity(t)
 	scope := p.scope
 	type cell struct {
 		outcomeCell
 		action string
-		setup  func(t *testing.T, s humanCookie) (sa, runner uuid.UUID)
-	}
-	ownSA := func(t *testing.T, owner uuid.UUID) uuid.UUID {
-		sa := uuid.New()
-		p.g.exec(t, `INSERT INTO core.service_accounts(id,name,owner_user_id) VALUES($1,$2,$3)`, sa, sa.String(), owner)
-		return sa
+		setup  func(t *testing.T, s humanCookie) (runner uuid.UUID)
 	}
 	bound := func(t *testing.T, s humanCookie) { p.bind(t, "user", s.user, p.manage, &scope, false) }
 	cells := []cell{
-		{outcomeCell: outcomeCell{name: "enroll: manager owning the service account", goWant: allow, sqlWant: allow}, action: "enroll",
-			setup: func(t *testing.T, s humanCookie) (uuid.UUID, uuid.UUID) {
-				bound(t, s)
-				return ownSA(t, s.user), uuid.New()
-			}},
+		{outcomeCell: outcomeCell{name: "enroll: manager of the scope", goWant: allow, sqlWant: allow}, action: "enroll",
+			setup: func(t *testing.T, s humanCookie) uuid.UUID { bound(t, s); return uuid.New() }},
 		{outcomeCell: outcomeCell{name: "enroll: no manage binding", goWant: deny, sqlWant: deny}, action: "enroll",
-			setup: func(t *testing.T, s humanCookie) (uuid.UUID, uuid.UUID) { return ownSA(t, s.user), uuid.New() }},
+			setup: func(*testing.T, humanCookie) uuid.UUID { return uuid.New() }},
 		{outcomeCell: outcomeCell{name: "enroll: global manage binding", goWant: allow, sqlWant: allow}, action: "enroll",
-			setup: func(t *testing.T, s humanCookie) (uuid.UUID, uuid.UUID) {
+			setup: func(t *testing.T, s humanCookie) uuid.UUID {
 				p.bind(t, "user", s.user, p.manage, nil, false)
-				return ownSA(t, s.user), uuid.New()
+				return uuid.New()
 			}},
 		{outcomeCell: outcomeCell{name: "enroll: super_admin", goWant: allow, sqlWant: allow}, action: "enroll",
-			setup: func(t *testing.T, s humanCookie) (uuid.UUID, uuid.UUID) {
+			setup: func(t *testing.T, s humanCookie) uuid.UUID {
 				p.bind(t, "user", s.user, p.superAdmin(), nil, false)
-				return ownSA(t, s.user), uuid.New()
+				return uuid.New()
 			}},
-		{outcomeCell: outcomeCell{name: "enroll: service account of another user", goWant: deny, sqlWant: deny}, action: "enroll",
-			setup: func(t *testing.T, s humanCookie) (uuid.UUID, uuid.UUID) {
+		{outcomeCell: outcomeCell{name: "enroll: runner id bound to another scope", goWant: allow, sqlWant: deny,
+			why: "the host does not read machine_credentials; SQL keeps a runner id on its first scope"}, action: "enroll",
+			setup: func(t *testing.T, s humanCookie) uuid.UUID {
 				bound(t, s)
-				return ownSA(t, newUser(t, p.g.core)), uuid.New()
+				runner := uuid.New()
+				p.g.exec(t, `INSERT INTO core.machine_credentials (plugin_id,runner_id,scope_kind,scope_id,env,protocol,generation,token_hash,expires_at,revoked_at)
+ VALUES ($1,$2,$3,gen_random_uuid(),'prod','1',nextval('core.machine_generation'),sha256(gen_random_uuid()::text::bytea),now()+interval '1 hour',now())`, pid, runner, scope.Kind)
+				return runner
 			}},
-		{outcomeCell: outcomeCell{name: "enroll: own service account disabled", goWant: deny, sqlWant: deny}, action: "enroll",
-			setup: func(t *testing.T, s humanCookie) (uuid.UUID, uuid.UUID) {
-				bound(t, s)
-				sa := ownSA(t, s.user)
-				p.g.exec(t, `UPDATE core.service_accounts SET status='disabled' WHERE id=$1`, sa)
-				return sa, uuid.New()
-			}},
-		// newMachine's service account belongs to another user: revocation has no ownership check on either side, a
-		// manager of the scope may revoke any runner in it.
-		{outcomeCell: outcomeCell{name: "revoke: manager, live credential (service account owned by another user)", goWant: allow, sqlWant: allow}, action: "revoke",
-			setup: func(t *testing.T, s humanCookie) (uuid.UUID, uuid.UUID) {
-				bound(t, s)
-				m := p.newMachine(t)
-				return m.sa, m.runner
-			}},
+		// A manager of the scope may revoke any runner in it, whoever enrolled it.
+		{outcomeCell: outcomeCell{name: "revoke: manager, live credential enrolled by another user", goWant: allow, sqlWant: allow}, action: "revoke",
+			setup: func(t *testing.T, s humanCookie) uuid.UUID { bound(t, s); return p.newMachine(t).runner }},
 		{outcomeCell: outcomeCell{name: "revoke: no manage binding", goWant: deny, sqlWant: deny}, action: "revoke",
-			setup: func(t *testing.T, s humanCookie) (uuid.UUID, uuid.UUID) { m := p.newMachine(t); return m.sa, m.runner }},
+			setup: func(t *testing.T, s humanCookie) uuid.UUID { return p.newMachine(t).runner }},
 		{outcomeCell: outcomeCell{name: "revoke: no such credential", goWant: allow, sqlWant: deny,
 			why: "the host does not read machine_credentials before revoking; SQL refuses when no credential matches"}, action: "revoke",
-			setup: func(t *testing.T, s humanCookie) (uuid.UUID, uuid.UUID) {
-				bound(t, s)
-				return ownSA(t, s.user), uuid.New()
-			}},
+			setup: func(t *testing.T, s humanCookie) uuid.UUID { bound(t, s); return uuid.New() }},
 	}
 	for _, c := range cells {
 		t.Run(c.name, func(t *testing.T) {
 			s := p.newHumanCookie(t, true)
-			sa, runner := c.setup(t, s)
+			runner := c.setup(t, s)
 			goGot := p.goHuman(t, p.goSession(t, s), pid+":manage", &scope, true)
-			if goGot == allow && c.action == "enroll" && !p.ownsServiceAccount(t, s.user, sa) {
-				goGot = deny
-			}
-			checkOutcome(t, c.outcomeCell, goGot, p.manageSQL(t, c.action, s, sa, runner, scope))
+			checkOutcome(t, c.outcomeCell, goGot, p.manageSQL(t, c.action, s, runner, scope))
 		})
 	}
 	t.Run("enroll and revoke need an elevated session", func(t *testing.T) {
 		for _, action := range []string{"enroll", "revoke"} {
 			s := p.newHumanCookie(t, false)
 			p.bind(t, "user", s.user, p.manage, &scope, false)
-			sa, runner := ownSA(t, s.user), uuid.New()
+			runner := uuid.New()
 			if action == "revoke" {
-				m := p.newMachine(t)
-				sa, runner = m.sa, m.runner
+				runner = p.newMachine(t).runner
 			}
 			goGot := p.goHuman(t, p.goSession(t, s), pid+":manage", &scope, true)
-			checkOutcome(t, outcomeCell{name: action, goWant: reauth, sqlWant: reauth}, goGot, p.manageSQL(t, action, s, sa, runner, scope))
+			checkOutcome(t, outcomeCell{name: action, goWant: reauth, sqlWant: reauth}, goGot, p.manageSQL(t, action, s, runner, scope))
 		}
 	})
 }

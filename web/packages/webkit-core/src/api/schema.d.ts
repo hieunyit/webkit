@@ -3243,8 +3243,11 @@ export interface components {
             method: string;
         };
         AuditActor: {
-            /** @enum {string} */
-            type: "user" | "service_account" | "system";
+            /**
+             * @description `machine`: a runner of a plugin (machine_tx); `id` is the runner id.
+             * @enum {string}
+             */
+            type: "user" | "service_account" | "system" | "machine";
             id?: components["schemas"]["Id"];
             name: string;
             /** @description Returned only to callers with audit:read (personal data) */

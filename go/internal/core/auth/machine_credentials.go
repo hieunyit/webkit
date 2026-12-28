@@ -69,25 +69,21 @@ func (s *Service) machineLeaf(r *http.Request) []byte {
 	return sha(leaf.Raw)
 }
 
-// Both entry checks and rotations require current approval, the registered SA
-// and active owner, plus a live runner permission on exactly this scope.
+// Both entry checks and rotations require a live credential of an approved, enabled plugin that still declares
+// <plugin>:runner as a scoped permission. The credential is the runner's identity: it holds exactly that permission on
+// its scope (migration 202612291601), without a service account or role binding.
 const machineBindingSQL = `
  FROM core.machine_credentials c
  JOIN core.plugins pl ON pl.id=c.plugin_id AND pl.enabled AND pl.state='active' AND pl.approved_capabilities->'machine_tx'='true'::jsonb
  JOIN core.plugin_grants gr ON gr.plugin_id=c.plugin_id AND gr.machine_tx
- JOIN core.service_accounts sa ON sa.id=c.service_account_id AND sa.status='active' AND sa.owner_user_id=c.owner_user_id
- JOIN core.users u ON u.id=c.owner_user_id AND u.status='active'
- JOIN core.role_bindings rb ON rb.subject_type='service_account' AND rb.subject_id=sa.id AND rb.scope_module=c.plugin_id
- AND rb.scope_kind=c.scope_kind AND rb.scope_id=c.scope_id AND (rb.expires_at IS NULL OR rb.expires_at>clock_timestamp())
- JOIN core.role_permissions rp ON rp.role_id=rb.role_id AND rp.permission_code=c.plugin_id||':runner'
- JOIN core.permissions pm ON pm.code=rp.permission_code AND pm.module=c.plugin_id AND NOT pm.is_global_only
+ JOIN core.permissions pm ON pm.code=c.plugin_id||':runner' AND pm.module=c.plugin_id AND NOT pm.is_global_only
  WHERE c.token_hash=$1 AND c.certificate_hash IS NOT DISTINCT FROM $2::bytea
  AND c.revoked_at IS NULL AND c.expires_at>clock_timestamp()`
 
 // machineAuthSQL is the per-request form of machineBindingSQL: the same conditions, but each group of tables is an
 // EXISTS subquery fenced by OFFSET 0 (not pulled up into the parent). With the 8-table join the planner explored every
-// join order (80-140 ms of planning per request under load); here it plans one keyed lookup plus three small ones.
-// The exchange (rotation) query keeps machineBindingSQL because it also locks those rows and reads rb.expires_at.
+// join order (80-140 ms of planning per request under load); here it plans one keyed lookup plus two small ones.
+// The exchange (rotation) query keeps machineBindingSQL because it also locks those rows.
 // TestMachineAuthSQLMatchesBinding keeps the two in step.
 const machineAuthSQL = `
  FROM core.machine_credentials c
@@ -95,24 +91,19 @@ const machineAuthSQL = `
  AND c.revoked_at IS NULL AND c.expires_at>clock_timestamp()
  AND EXISTS (SELECT 1 FROM core.plugins pl JOIN core.plugin_grants gr ON gr.plugin_id=pl.id AND gr.machine_tx
    WHERE pl.id=c.plugin_id AND pl.enabled AND pl.state='active' AND pl.approved_capabilities->'machine_tx'='true'::jsonb OFFSET 0)
- AND EXISTS (SELECT 1 FROM core.service_accounts sa JOIN core.users u ON u.id=sa.owner_user_id AND u.status='active'
-   WHERE sa.id=c.service_account_id AND sa.owner_user_id=c.owner_user_id AND sa.status='active' OFFSET 0)
- AND EXISTS (SELECT 1 FROM core.role_bindings rb
-   JOIN core.role_permissions rp ON rp.role_id=rb.role_id AND rp.permission_code=c.plugin_id||':runner'
-   JOIN core.permissions pm ON pm.code=rp.permission_code AND pm.module=c.plugin_id AND NOT pm.is_global_only
-   WHERE rb.subject_type='service_account' AND rb.subject_id=c.service_account_id AND rb.scope_module=c.plugin_id
-   AND rb.scope_kind=c.scope_kind AND rb.scope_id=c.scope_id AND (rb.expires_at IS NULL OR rb.expires_at>clock_timestamp()) OFFSET 0)`
+ AND EXISTS (SELECT 1 FROM core.permissions pm
+   WHERE pm.code=c.plugin_id||':runner' AND pm.module=c.plugin_id AND NOT pm.is_global_only OFFSET 0)`
 
 // machineTicketSQL authenticates a runner request (machineAuthSQL) and, in the same statement, writes its request
 // ticket: a machine proof with no transaction id, consumed by core_api.machine_require in the plugin transaction the
 // host opens for the request (RequireInTx, migration 202612291000). One statement and one transaction (an UNLOGGED row:
 // no WAL but the commit record, no flush wait) instead of a read here and a proof INSERT once the plugin transaction
 // exists. No row: no credential, no ticket.
-const machineTicketSQL = `WITH c AS MATERIALIZED (SELECT c.plugin_id,c.runner_id,c.service_account_id,c.scope_kind,c.scope_id,c.env,c.protocol,c.generation` +
+const machineTicketSQL = `WITH c AS MATERIALIZED (SELECT c.plugin_id,c.runner_id,c.scope_kind,c.scope_id,c.env,c.protocol,c.generation` +
 	machineAuthSQL + `),
- t AS (INSERT INTO core.machine_tx_proofs (id,plugin_id,action,runner_id,service_account_id,scope_kind,scope_id,env,protocol,generation,expires_at)
-   SELECT $3,plugin_id,'require',runner_id,service_account_id,scope_kind,scope_id,env,protocol,generation,clock_timestamp()+interval '15 seconds' FROM c)
- SELECT plugin_id,runner_id,service_account_id,scope_kind,scope_id,env,protocol,generation FROM c`
+ t AS (INSERT INTO core.machine_tx_proofs (id,plugin_id,action,runner_id,scope_kind,scope_id,env,protocol,generation,expires_at)
+   SELECT $3,plugin_id,'require',runner_id,scope_kind,scope_id,env,protocol,generation,clock_timestamp()+interval '15 seconds' FROM c)
+ SELECT plugin_id,runner_id,scope_kind,scope_id,env,protocol,generation FROM c`
 
 func (s *Service) authenticateMachine(r *http.Request, raw string) (machineRequest, error) {
 	var m machineRequest
@@ -122,7 +113,7 @@ func (s *Service) authenticateMachine(r *http.Request, raw string) (machineReque
 	}
 	t := &machineTicket{id: uuid.New(), at: time.Now()}
 	err := s.DB.QueryRow(r.Context(), machineTicketSQL, sha([]byte(raw)), leaf, t.id).Scan(
-		&m.Scope.Module, &m.RunnerID, &m.ServiceAccountID, &m.Scope.Kind, &m.Scope.ID, &m.Env, &m.Protocol, &m.Generation)
+		&m.Scope.Module, &m.RunnerID, &m.Scope.Kind, &m.Scope.ID, &m.Env, &m.Protocol, &m.Generation)
 	if err == nil {
 		m.ticket = t
 	}
@@ -205,12 +196,11 @@ func (s *Service) ExchangeMachine(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var out machineResponse
 	err = pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
-		var sa uuid.UUID
 		var kind string
 		var until time.Time
-		err := tx.QueryRow(ctx, `SELECT c.service_account_id,c.scope_kind,c.scope_id,c.env,c.generation,least(c.expires_at,rb.expires_at)`+machineBindingSQL+
-			` AND c.plugin_id=$3 AND c.runner_id=$4 AND (NOT $5 OR c.expires_at <= clock_timestamp()+interval '12 hours') FOR UPDATE OF c FOR SHARE OF pl,sa,u,rb,rp,pm`,
-			sha([]byte(token)), leaf, in.PluginID, in.RunnerID, renew).Scan(&sa, &kind, &out.ScopeID, &out.Env, &out.Generation, &until)
+		err := tx.QueryRow(ctx, `SELECT c.scope_kind,c.scope_id,c.env,c.generation,c.expires_at`+machineBindingSQL+
+			` AND c.plugin_id=$3 AND c.runner_id=$4 AND (NOT $5 OR c.expires_at <= clock_timestamp()+interval '12 hours') FOR UPDATE OF c FOR SHARE OF pl,pm`,
+			sha([]byte(token)), leaf, in.PluginID, in.RunnerID, renew).Scan(&kind, &out.ScopeID, &out.Env, &out.Generation, &until)
 		if err != nil {
 			return err
 		}
@@ -233,7 +223,7 @@ func (s *Service) ExchangeMachine(w http.ResponseWriter, r *http.Request) {
 		out.Certificate = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 		out.Token = machinePrefix + randToken(32)
 		meta := s.Meta(r)
-		actx := actorctx.With(ctx, module.Actor{SubjectType: OwnerServiceAccount, ID: sa, IP: meta.IP, RequestID: meta.RequestID})
+		actx := actorctx.With(ctx, module.Actor{SubjectType: SubjectMachine, ID: in.RunnerID, IP: meta.IP, RequestID: meta.RequestID})
 		if err := s.Audit.InTx(actx, tx, module.AuditEntry{Action: "auth.machine_issued", TargetType: "runner", TargetID: in.RunnerID,
 			Scope: &module.ScopeRef{Module: in.PluginID, Kind: kind, ID: out.ScopeID}}); err != nil {
 			return err

@@ -180,7 +180,7 @@ func (f HumanFunc) RequireInTx(ctx context.Context, tx pgx.Tx, intent HumanInten
 
 // Actor is the authenticated caller, put in the request context by the auth middleware (A2).
 type Actor struct {
-	SubjectType string // "user" | "service_account"
+	SubjectType string // "user" | "service_account" | "machine" (a runner on its MachineOnly route; ID is the runner id)
 	ID          uuid.UUID
 	SessionID   uuid.UUID
 	Super       bool
