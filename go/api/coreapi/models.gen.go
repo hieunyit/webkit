@@ -3288,6 +3288,13 @@ type ScopeInput struct {
 	Type   string `json:"type"`
 }
 
+// ScopeKind defines model for ScopeKind.
+type ScopeKind struct {
+	Label  I18n   `json:"label"`
+	Module string `json:"module"`
+	Type   string `json:"type"`
+}
+
 // ScopeRef defines model for ScopeRef.
 type ScopeRef struct {
 	Id     string  `json:"id"`
@@ -3365,8 +3372,11 @@ type Session struct {
 	// RecoveryCodes 10 recovery codes, returned only by :confirmMfa
 	RecoveryCodes *[]string     `json:"recovery_codes,omitempty"`
 	Status        SessionStatus `json:"status"`
-	User          *UserRef      `json:"user,omitempty"`
-	UserAgent     *string       `json:"user_agent,omitempty"`
+
+	// StepUp Whether admin changes ask for the MFA code again (policies.step_up). Set on the current session (GET /auth/session); when false, every active session may make them and `elevated_until` stays unset unless the user re-authenticated.
+	StepUp    *bool    `json:"step_up,omitempty"`
+	User      *UserRef `json:"user,omitempty"`
+	UserAgent *string  `json:"user_agent,omitempty"`
 }
 
 // SessionMfaTypes defines model for Session.MfaTypes.
@@ -5087,6 +5097,19 @@ type PatchScimUserApplicationScimPlusJSONBody map[string]any
 
 // ReplaceScimUserApplicationScimPlusJSONBody defines body for ReplaceScimUser for application/scim+json ContentType.
 type ReplaceScimUserApplicationScimPlusJSONBody map[string]any
+
+// SearchScopesParams defines parameters for SearchScopes.
+type SearchScopesParams struct {
+	// Kind `<module>.<type>`, as listed by GET /scope-kinds.
+	Kind string `form:"kind" json:"kind"`
+
+	// Q Text the name contains; empty lists the first objects.
+	Q     *string `form:"q,omitempty" json:"q,omitempty"`
+	Limit *int    `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Permission Return the objects where the caller holds at least one of these permissions (the scope of a new API token). Without it, the objects where the caller holds member:manage (the scope of a role assignment); a caller who holds member:manage nowhere gets 403.
+	Permission *[]string `form:"permission,omitempty" json:"permission,omitempty"`
+}
 
 // GlobalSearchParams defines parameters for GlobalSearch.
 type GlobalSearchParams struct {

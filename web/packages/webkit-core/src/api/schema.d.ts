@@ -1553,6 +1553,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scope-kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the kinds of scope a role can be assigned in */
+        get: operations["listScopeKinds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scopes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Find the objects of one scope kind by name, for assigning a role in them */
+        get: operations["searchScopes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/role-bindings:batchDelete": {
         parameters: {
             query?: never;
@@ -2834,6 +2868,11 @@ export interface components {
             type: string;
             id: components["schemas"]["Id"];
         };
+        ScopeKind: {
+            module: string;
+            type: string;
+            label: components["schemas"]["I18n"];
+        };
         ScopeRef: {
             module: string;
             type: string;
@@ -2851,6 +2890,8 @@ export interface components {
             readonly idle_expires_at: components["schemas"]["Timestamp"];
             readonly expires_at: components["schemas"]["Timestamp"];
             readonly elevated_until?: components["schemas"]["Timestamp"];
+            /** @description Whether admin changes ask for the MFA code again (policies.step_up). Set on the current session (GET /auth/session); when false, every active session may make them and `elevated_until` stays unset unless the user re-authenticated. */
+            readonly step_up?: boolean;
             readonly is_current?: boolean;
             readonly ip?: string;
             readonly user_agent?: string;
@@ -8149,6 +8190,65 @@ export interface operations {
             409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
+        };
+    };
+    listScopeKinds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scope kinds registered by the core and the plugins, sorted by module and type */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ScopeKind"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    searchScopes: {
+        parameters: {
+            query: {
+                /** @description `<module>.<type>`, as listed by GET /scope-kinds. */
+                kind: string;
+                /** @description Text the name contains; empty lists the first objects. */
+                q?: string;
+                limit?: number;
+                /** @description Return the objects where the caller holds at least one of these permissions (the scope of a new API token). Without it, the objects where the caller holds member:manage (the scope of a role assignment); a caller who holds member:manage nowhere gets 403. */
+                permission?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching objects, at most `limit` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ScopeRef"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
         };
     };
     batchDeleteRoleBindings: {

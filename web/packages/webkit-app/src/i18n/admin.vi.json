@@ -1,6 +1,19 @@
 {
   "admin": {
+    "scopePicker": {
+      "selected": "Đối tượng đã chọn",
+      "unnamed": "(không tên)",
+      "kind": "Loại phạm vi",
+      "global": "Toàn hệ thống (không giới hạn phạm vi)",
+      "placeholder": "Tìm {{kind}} theo tên",
+      "useId": "Dùng ID {{id}}",
+      "clear": "Bỏ chọn {{label}}",
+      "noResults": "Không tìm thấy, hoặc bạn không có quyền ở đó",
+      "needPermission": "Chọn quyền của token trước, rồi tìm đối tượng",
+      "error": "Không tải được danh sách. Hãy thử lại."
+    },
     "subjectPicker": {
+      "selected": "Đã chọn theo ID",
       "placeholder": {
         "user": "Tìm người dùng theo tên hoặc email",
         "group": "Tìm nhóm theo tên",

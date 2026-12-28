@@ -194,6 +194,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 					return
 				}
 			}
+			sess.noStepUp = !s.Cfg.StepUp
 			ctx = context.WithValue(ctx, sessionKey, sess)
 			if sess.principal != nil {
 				defer sess.principal.flush(ctx)

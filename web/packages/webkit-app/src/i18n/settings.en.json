@@ -74,7 +74,7 @@
     "tokenPermissions": "Token permissions",
     "tokenPermissionsHint": "Only permissions you currently hold are listed; a token cannot exceed your access.",
     "tokenScope": "Scope (optional)",
-    "tokenScopeHint": "Format module.type:id, empty = global",
+    "tokenScopeHint": "Choose the kind, then search by name; empty = system-wide",
     "tokenScopeInvalid": "Scope must look like module.type:id",
     "tokenNeedPermission": "Select at least one permission",
     "tokenMaxExpiry": "Maximum 90 days",

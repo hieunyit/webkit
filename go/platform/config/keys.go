@@ -85,6 +85,7 @@ var keyRows = []struct{ key, kind, def, desc string }{
 	{"smtp.allowed_hosts", KindList, "", "SMTP hosts an admin may configure"},
 
 	{"policies.mfa_required", KindBool, "true", "require MFA"},
+	{"policies.step_up", KindBool, "false", "ask the MFA code again before admin changes (15-minute window)"},
 	{"policies.session_idle", KindDuration, "30m", "session idle timeout"},
 	{"policies.session_absolute", KindDuration, "12h", "session absolute timeout"},
 	{"policies.personal_token_max_days", KindInt, "90", "longest personal token"},

@@ -218,6 +218,7 @@ Các key mà framework đọc từ `webkit.yaml` và từ biến môi trường.
 | `policies.sa_token_max_days` | `WEBKIT_POLICIES_SA_TOKEN_MAX_DAYS` | int | `365` |  | hạn dài nhất của token service account |
 | `policies.session_absolute` | `WEBKIT_POLICIES_SESSION_ABSOLUTE` | duration | `12h` |  | thời hạn tuyệt đối của phiên |
 | `policies.session_idle` | `WEBKIT_POLICIES_SESSION_IDLE` | duration | `30m` |  | thời hạn phiên khi không hoạt động |
+| `policies.step_up` | `WEBKIT_POLICIES_STEP_UP` | bool | `false` |  | hỏi lại mã MFA trước thao tác quản trị (hiệu lực 15 phút) |
 | `policies.unused_token_days` | `WEBKIT_POLICIES_UNUSED_TOKEN_DAYS` | int | `90` |  | báo token không dùng; 0 là tắt |
 
 ### privacy

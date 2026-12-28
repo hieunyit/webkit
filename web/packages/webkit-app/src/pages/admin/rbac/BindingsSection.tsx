@@ -20,6 +20,7 @@ import {
   versionIfMatch,
 } from '@hieunyit/webkit-ui';
 import { formatScope, parseScope } from '../../../lib/scope';
+import { ScopePicker } from '../../../lib/ScopePicker';
 import { DateInput } from '../../../lib/DateInput';
 import { PAGE_SIZE_FIELD, PAGE_TOKEN_FIELD, pageSizeProps, pagerProps, useUrlPagination, useUrlState } from '../../../lib/urlState';
 import { errorText } from './RolesSection';
@@ -418,7 +419,7 @@ export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreatePro
           </Select>
         </FormField>
         <FormField label={t('admin.scopeOptional')}>
-          <Input value={cScope} onChange={(e) => setCScope(e.target.value)} />
+          <ScopePicker value={cScope} onChange={setCScope} disabled={busy} />
         </FormField>
         <FormField label={t('admin.rbac.binding.expiresAt')}>
           <DateInput type="datetime-local" chooseDate={t('admin.audit.chooseDateTime')} value={cExpires} onChange={(e) => setCExpires(e.target.value)} />

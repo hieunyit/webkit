@@ -30,7 +30,7 @@ Mọi lỗi là `problem+json` với `code` ổn định và `request_id`. Tìm 
 | 401 `unauthenticated`, `session_expired`, `mfa_required` | Chưa đăng nhập, phiên hết hạn, chưa qua MFA | Đăng nhập lại; script dùng [token](public-api.md) |
 | 403 `csrf_failed` | Request ghi bằng cookie mà thiếu `Csrf-Token`, thiếu `Origin`, hoặc `Origin` khác `app.base_url`. Hay gặp khi đổi cổng giao diện | Đặt `WEBKIT_APP_BASE_URL` đúng địa chỉ trình duyệt mở. Trong web dùng [client của webkit-core](../reference/web/core-api.md) |
 | 403 `permission_denied` | Người gọi thiếu quyền. `required_permission` (hoặc `required_role`) nói thiếu gì | Gán vai trò đúng phạm vi. Đừng nới quyền route để qua lỗi |
-| 403 `reauthentication_required` | Thao tác nhạy cảm cần xác thực lại | Nhập mã MFA rồi gửi lại; client web tự làm qua hook `onReauthRequired` |
+| 403 `reauthentication_required` | Thao tác nhạy cảm cần xác thực lại (chỉ khi `policies.step_up: true`) | Nhập mã MFA rồi gửi lại; client web tự làm qua hook `onReauthRequired`. Mã mở một khoảng 15 phút. Đặt `policies.step_up: false` (mặc định) để không hỏi nữa |
 | 403 `privacy_notice_required` | Chưa chấp nhận thông báo quyền riêng tư | Chấp nhận trên giao diện |
 | 404 `plugin_disabled` | Plugin chưa bật, chờ duyệt, hỏng hoặc bị ngắt. Trường `state` nói rõ | Xem [Plugin](#plugin) |
 | 409 `idempotency_key_in_progress` | Request cùng khoá đang chạy | Chờ rồi gửi lại cùng khoá |

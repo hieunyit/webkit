@@ -177,6 +177,13 @@ export const ScopeInputSchema = /* @__PURE__ */ (() =>
     id: IdSchema,
   }))();
 
+export const ScopeKindSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    module: z.string(),
+    type: z.string(),
+    label: I18nSchema,
+  }))();
+
 export const ScopeRefSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     module: z.string(),
@@ -196,6 +203,7 @@ export const SessionSchema = /* @__PURE__ */ (() =>
     idle_expires_at: TimestampSchema,
     expires_at: TimestampSchema,
     elevated_until: TimestampSchema.optional(),
+    step_up: z.boolean().optional(),
     is_current: z.boolean().optional(),
     ip: z.string().optional(),
     user_agent: z.string().optional(),

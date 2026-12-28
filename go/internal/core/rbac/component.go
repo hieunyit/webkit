@@ -171,4 +171,7 @@ func (m *Module) Routes(r module.Router) {
 	r.PATCH("/role-bindings/{role_binding_id}", requireAuth(m.svc.handlePatchBinding), append(anyMember, module.MergePatch())...)
 	r.Batch("/role-bindings:batchDelete", requireAuth(m.svc.handleBatchDeleteBindings), anyMember...)
 	r.DELETE("/role-bindings/{role_binding_id}", requireAuth(m.svc.handleDeleteBinding), anyMember...)
+	// The scope picker of the assignment form: kinds, then objects by name (scope_search.go).
+	r.GET("/scope-kinds", requireAuth(m.svc.handleListScopeKinds), module.Authenticated())
+	r.GET("/scopes", requireAuth(m.svc.handleSearchScopes), module.Authenticated()) // gated in the handler: member:manage, or the given permissions
 }

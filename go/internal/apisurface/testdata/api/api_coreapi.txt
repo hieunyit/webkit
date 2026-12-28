@@ -1248,6 +1248,9 @@ field ScimToken.Prefix string "json:\"prefix\""
 field ScopeInput.Id Id "json:\"id\""
 field ScopeInput.Module string "json:\"module\""
 field ScopeInput.Type string "json:\"type\""
+field ScopeKind.Label I18n "json:\"label\""
+field ScopeKind.Module string "json:\"module\""
+field ScopeKind.Type string "json:\"type\""
 field ScopeRef.Id string "json:\"id\""
 field ScopeRef.Module string "json:\"module\""
 field ScopeRef.Name string "json:\"name\""
@@ -1260,6 +1263,10 @@ field SearchResult.Scope *ScopeRef "json:\"scope,omitempty\""
 field SearchResult.Subtitle *string "json:\"subtitle,omitempty\""
 field SearchResult.Title string "json:\"title\""
 field SearchResult.Type string "json:\"type\""
+field SearchScopesParams.Kind string "form:\"kind\" json:\"kind\""
+field SearchScopesParams.Limit *int "form:\"limit,omitempty\" json:\"limit,omitempty\""
+field SearchScopesParams.Permission *[]string "form:\"permission,omitempty\" json:\"permission,omitempty\""
+field SearchScopesParams.Q *string "form:\"q,omitempty\" json:\"q,omitempty\""
 field SendTestEmailJSONBody.To github.com/oapi-codegen/runtime/types.Email "json:\"to\""
 field SendTestEmailJSONRequestBody.To github.com/oapi-codegen/runtime/types.Email "json:\"to\""
 field SendUserPasswordResetParams.IdempotencyKey *IdempotencyKey "json:\"Idempotency-Key,omitempty\""
@@ -1285,6 +1292,7 @@ field Session.LastSeenAt *Timestamp "json:\"last_seen_at,omitempty\""
 field Session.MfaTypes *[]SessionMfaTypes "json:\"mfa_types,omitempty\""
 field Session.RecoveryCodes *[]string "json:\"recovery_codes,omitempty\""
 field Session.Status SessionStatus "json:\"status\""
+field Session.StepUp *bool "json:\"step_up,omitempty\""
 field Session.User *UserRef "json:\"user,omitempty\""
 field Session.UserAgent *string "json:\"user_agent,omitempty\""
 field SessionItem.AuthMethod *string "json:\"auth_method,omitempty\""
@@ -2122,9 +2130,11 @@ type ScimError struct
 type ScimNotFound = ScimError
 type ScimToken comparable struct
 type ScopeInput comparable struct
+type ScopeKind comparable struct
 type ScopeQuery = string
 type ScopeRef comparable struct
 type SearchResult comparable struct
+type SearchScopesParams comparable struct
 type SendTestEmailJSONBody comparable struct
 type SendTestEmailJSONRequestBody comparable struct
 type SendUserPasswordResetJSONBody = map[string]any

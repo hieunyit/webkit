@@ -218,6 +218,7 @@ The keys the framework reads from `webkit.yaml` and from environment variables. 
 | `policies.sa_token_max_days` | `WEBKIT_POLICIES_SA_TOKEN_MAX_DAYS` | int | `365` |  | longest service account token |
 | `policies.session_absolute` | `WEBKIT_POLICIES_SESSION_ABSOLUTE` | duration | `12h` |  | session absolute timeout |
 | `policies.session_idle` | `WEBKIT_POLICIES_SESSION_IDLE` | duration | `30m` |  | session idle timeout |
+| `policies.step_up` | `WEBKIT_POLICIES_STEP_UP` | bool | `false` |  | ask the MFA code again before admin changes (15-minute window) |
 | `policies.unused_token_days` | `WEBKIT_POLICIES_UNUSED_TOKEN_DAYS` | int | `90` |  | report idle tokens; 0 off |
 
 ### privacy
