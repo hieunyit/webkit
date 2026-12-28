@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -421,11 +422,12 @@ func TestAuditVerifyCommand(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer func() { _ = tx.Rollback(ctx) }()
+		unlock := sync.OnceFunc(func() { _ = tx.Rollback(ctx) }) // the timer and the defer may both run; a pgx.Tx is not safe for that
+		defer unlock()
 		if _, err := tx.Exec(ctx, `LOCK TABLE core.audit_events IN ACCESS EXCLUSIVE MODE`); err != nil {
 			t.Fatal(err)
 		}
-		release := time.AfterFunc(1500*time.Millisecond, func() { _ = tx.Rollback(ctx) })
+		release := time.AfterFunc(1500*time.Millisecond, unlock)
 		defer release.Stop()
 		t.Setenv("WEBKIT_DB_STATEMENT_TIMEOUT", "500ms")
 		check(t, "valid", 0)
