@@ -13,6 +13,10 @@
 # Group "dockerfile" is not in the list: it is the base images of deploy/Dockerfile, read from its FROM lines, so a digest
 # bump there needs no second edit. `docker build` then finds them in the containerd store and pulls nothing.
 #
+# Mirror: public.ecr.aws/docker/library is a copy of Docker's official images. When it refuses a pinned ref, the same
+# digest is pulled from mirror.gcr.io and tagged with the ref's own name; the digest makes the content identical. A moving
+# tag has no such proof and is not taken from the mirror.
+#
 # Moving tags: the key carries the ISO week and restore_key matches an older week. The first run of a week outside a
 # pull request pulls the tag again and saves it; if the registry refuses, the old copy is used. Pull requests use what
 # is cached and save only when there was nothing, so they do not fill the repository's cache with copies.
@@ -115,12 +119,21 @@ ensure_containerd_store() {
   return 1
 }
 
+# pull_mirror <ref>: succeeds only when <ref> itself resolves afterwards (needs the containerd store).
+pull_mirror() {
+  local ref=$1 mirror
+  [[ "$ref" == public.ecr.aws/docker/library/*@sha256:* ]] && store_is_containerd || return 1
+  mirror="mirror.gcr.io/library/${ref#public.ecr.aws/docker/library/}"
+  echo "trying the mirror: docker pull $mirror"
+  docker pull --quiet "$mirror" && docker tag "$mirror" "${ref%@*}" && docker image inspect "$ref" >/dev/null 2>&1
+}
+
 # pull <ref> <attempts>: with exponential backoff.
 pull() {
   local ref=$1 max=$2 n delay=$first_delay
   for ((n = 1; n <= max; n++)); do
     echo "docker pull $ref (attempt $n/$max)"
-    if docker pull --quiet "$ref"; then return 0; fi
+    if docker pull --quiet "$ref" || pull_mirror "$ref"; then return 0; fi
     if ((n == max || SECONDS + delay > max_wait)); then break; fi
     echo "pull failed; retrying in ${delay}s"
     sleep "$delay"
