@@ -454,34 +454,10 @@ func ImportExportRule(ipFn func(*http.Request) string) Rule {
 	return Rule{Scope: "dataio", Limit: 20, Window: time.Hour, KeyFn: ByActorOrIP(ipFn)}
 }
 
-func SCIMRule(ipFn func(*http.Request) string) Rule {
-	return Rule{Scope: "scim", Limit: 300, Window: time.Minute, KeyFn: ByActorOrIP(ipFn)}
-}
-
 func ClientErrorsRule(ipFn func(*http.Request) string) Rule {
 	return Rule{Scope: "client_errors", Limit: 30, Window: time.Minute, KeyFn: BySessionOrIP(ipFn), SilentDrop: true}
 }
 
-func AuthIPRule(ipFn func(*http.Request) string) Rule {
-	return Rule{Scope: "auth_ip", Limit: 20, Window: time.Minute, KeyFn: ByIP(ipFn)}
-}
-
-func ReauthRule(ipFn func(*http.Request) string) Rule {
-	return Rule{Scope: "reauth", Limit: 5, Window: 15 * time.Minute, KeyFn: ByActorOrIP(ipFn)}
-}
-
-func PasswordResetRequestRule(emailKeyFn func(*http.Request) string) Rule {
-	return Rule{Scope: "password_reset_req", Limit: 3, Window: time.Hour, KeyFn: emailKeyFn}
-}
-
-func AuthTokenConfirmRule(ipFn func(*http.Request) string) Rule {
-	return Rule{Scope: "auth_token_confirm", Limit: 10, Window: time.Hour, KeyFn: ByIP(ipFn)}
-}
-
 func SSOAuthRule(ipFn func(*http.Request) string) Rule {
 	return Rule{Scope: "sso_auth", Limit: 30, Window: time.Minute, KeyFn: ByIP(ipFn)}
-}
-
-func SSOBackchannelLogoutRule(ipFn func(*http.Request) string) Rule {
-	return Rule{Scope: "sso_backchannel_logout", Limit: 60, Window: time.Minute, KeyFn: ByIP(ipFn)}
 }

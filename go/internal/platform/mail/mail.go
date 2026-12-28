@@ -56,50 +56,6 @@ type SMTPSender struct {
 	DialControl func(network, address string, c syscall.RawConn) error
 }
 
-// NewSMTPSender parses WEBKIT_SMTP_URL (e.g. smtp://user:pass@smtp.example.com:587 or smtps://...).
-func NewSMTPSender(smtpURL, from, baseURL string) (*SMTPSender, error) {
-	u, err := url.Parse(strings.TrimSpace(smtpURL))
-	if err != nil {
-		return nil, fmt.Errorf("smtp url: %w", err)
-	}
-	if u.Scheme != "smtp" && u.Scheme != "smtps" {
-		return nil, fmt.Errorf("smtp url scheme must be smtp or smtps, got %q", u.Scheme)
-	}
-	host := u.Hostname()
-	if host == "" {
-		return nil, errors.New("smtp url missing host")
-	}
-	port := u.Port()
-	if port == "" {
-		if u.Scheme == "smtps" {
-			port = "465"
-		} else {
-			port = "587"
-		}
-	}
-	var user, pass string
-	if u.User != nil {
-		user = u.User.Username()
-		pass, _ = u.User.Password()
-	}
-	if from == "" {
-		from = user
-	}
-	if from == "" || hasCRLF(from) {
-		return nil, errors.New("invalid smtp from address")
-	}
-	return &SMTPSender{
-		Host:        host,
-		Port:        port,
-		Username:    user,
-		Password:    pass,
-		From:        from,
-		BaseURL:     strings.TrimRight(baseURL, "/"),
-		ImplicitTLS: u.Scheme == "smtps",
-		DialTimeout: 15 * time.Second,
-	}, nil
-}
-
 // ValidateLinks enforces SEC-26: every link field in email data must point to app.base_url.
 func ValidateLinks(baseURL string, data map[string]any) error {
 	if baseURL == "" || len(data) == 0 {

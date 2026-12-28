@@ -430,23 +430,6 @@ func CSRF(cfg CSRFConfig) func(http.Handler) http.Handler {
 	}
 }
 
-// BodyLimit enforces a maximum request body size (default 1 MB, SEC-20), rejecting oversized bodies with 413.
-func BodyLimit(maxBytes int64) func(http.Handler) http.Handler {
-	if maxBytes <= 0 {
-		maxBytes = httpx.MaxBody
-	}
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.ContentLength > maxBytes {
-				apierr.Write(w, r, apierr.PayloadTooLarge())
-				return
-			}
-			r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-
 // BodyLimitByContentType enforces SEC-20: 1 MB default for JSON/regular bodies and uploadMaxBytes for multipart/form-data.
 func BodyLimitByContentType(jsonMaxBytes, uploadMaxBytes int64) func(http.Handler) http.Handler {
 	if jsonMaxBytes <= 0 {

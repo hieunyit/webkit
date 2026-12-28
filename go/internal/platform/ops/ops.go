@@ -13,8 +13,6 @@ import (
 
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
-	"github.com/hieunyit/webkit/go/internal/platform/metrics"
-	"github.com/hieunyit/webkit/go/internal/platform/ratelimit"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 )
@@ -193,35 +191,4 @@ func sanitizeURL(raw string) string {
 	u.Fragment = ""
 	u.User = nil
 	return u.String()
-}
-
-type MountOptions struct {
-	Pool        *pgxpool.Pool
-	Metrics     *metrics.Collector
-	Logger      *slog.Logger
-	RateLimiter ratelimit.Limiter
-	IPFn        func(*http.Request) string
-	ExtraChecks []Check
-}
-
-// Mount attaches /healthz, /readyz, /metrics, and /client-errors using an App.Mount-compatible callback.
-func Mount(mountFn func(pattern string, h http.Handler), opts MountOptions) {
-	mountFn("/healthz", HealthzHandler())
-
-	checks := make([]Check, 0, 2+len(opts.ExtraChecks))
-	if opts.Pool != nil {
-		checks = append(checks, DBCheck(opts.Pool), MigrationCheck(opts.Pool))
-	}
-	checks = append(checks, opts.ExtraChecks...)
-	mountFn("/readyz", ReadyzHandler(checks...))
-
-	if opts.Metrics != nil {
-		mountFn("/metrics", opts.Metrics.Handler())
-	}
-
-	var ceHandler http.Handler = ClientErrorsHandler(opts.Logger)
-	if opts.RateLimiter != nil {
-		ceHandler = ratelimit.Middleware(opts.RateLimiter, ratelimit.ClientErrorsRule(opts.IPFn))(ceHandler)
-	}
-	mountFn("/client-errors", ceHandler)
 }

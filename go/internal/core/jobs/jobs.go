@@ -1320,8 +1320,6 @@ func New() *Module {
 	}}
 }
 
-func Component() module.Module { return New() }
-
 func (m *Module) Name() string      { return "jobs" }
 func (m *Module) IsCore()           {}
 func (m *Module) Service() *Service { return m.svc }

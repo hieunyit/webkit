@@ -425,15 +425,6 @@ func (c *Catalog) LogicalRisk(l Logical) string {
 	return risk
 }
 
-// DatasetIDs are the ids of the catalog datasets, in catalog order.
-func DatasetIDs() []string {
-	var out []string
-	for _, d := range defaultCatalog.Datasets {
-		out = append(out, d.ID)
-	}
-	return out
-}
-
 func checkCols(bad func(string, ...any), at string, cols []Column) {
 	seen := map[string]bool{}
 	for _, c := range cols {

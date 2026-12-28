@@ -265,16 +265,9 @@ func InvalidRequest(detail string) *Error { return New(CodeInvalidRequest).WithD
 func Unauthenticated() *Error {
 	return New(CodeUnauthenticated).WithHeader("WWW-Authenticate", "Bearer")
 }
-func MFARequired() *Error    { return New(CodeMFARequired).WithHeader("WWW-Authenticate", "Bearer") }
-func SessionExpired() *Error { return New(CodeSessionExpired).WithHeader("WWW-Authenticate", "Bearer") }
-func InvalidCredentials() *Error {
-	return New(CodeInvalidCredentials).WithHeader("WWW-Authenticate", "Bearer")
-}
-func AccountLocked() *Error            { return New(CodeAccountLocked).WithHeader("WWW-Authenticate", "Bearer") }
+func SessionExpired() *Error           { return New(CodeSessionExpired).WithHeader("WWW-Authenticate", "Bearer") }
 func CSRFFailed() *Error               { return New(CodeCSRFFailed) }
 func ReauthenticationRequired() *Error { return New(CodeReauthenticationRequired) }
-func LocalLoginDisabled() *Error       { return New(CodeLocalLoginDisabled) }
-func PrivacyNoticeRequired() *Error    { return New(CodePrivacyNoticeRequired) }
 func NotFound() *Error                 { return New(CodeNotFound) }
 func MethodNotAllowed(allow ...string) *Error {
 	e := New(CodeMethodNotAllowed)
@@ -314,8 +307,6 @@ func SelfActionForbidden() *Error     { return New(CodeSelfActionForbidden) }
 func IdempotencyKeyInProgress() *Error {
 	return New(CodeIdempotencyKeyInProgress)
 }
-func NotReady() *Error             { return New(CodeNotReady) }
-func IdPManaged() *Error           { return New(CodeIdPManaged) }
 func ETagMismatch() *Error         { return New(CodeETagMismatch) }
 func PayloadTooLarge() *Error      { return New(CodePayloadTooLarge) }
 func UnsupportedMediaType() *Error { return New(CodeUnsupportedMediaType) }
