@@ -391,7 +391,7 @@ func TestAuditVerifyCommand(t *testing.T) {
 		app := cor03App(t)
 		app.cfg.Keys.AuditHMAC = "p5-audit-hmac-key-0123456789abcdef0123"
 		t.Setenv("WEBKIT_KEYS_AUDIT_HMAC", "")
-		if rep, err := app.verifyAuditChain(context.Background(), audit.VerifyOptions{}); err != nil || rep.Result != "valid" || rep.Checked != 1 {
+		if rep, err := app.verifyAuditChain(context.Background(), audit.VerifyOptions{}, 0); err != nil || rep.Result != "valid" || rep.Checked != 1 {
 			t.Fatalf("%+v %v", rep, err)
 		}
 	})
@@ -564,12 +564,41 @@ func TestAuditVerifyOperatorFlags(t *testing.T) {
 		}
 		has(t, "accepted by --accept-gap: after seq 3, before seq 5, 1 missing", "--accept-gap", "1:3", "--accept-gap", "3:5")
 	})
+	// An event without event_hash is not verified and its date proves nothing: it refuses "valid" until the operator
+	// confirms how many there are, and one more refuses it again.
+	t.Run("accept-unchained", func(t *testing.T) {
+		avReset(t, pool)
+		avWrite(t, pool, 2)
+		unchained := func(at string) {
+			t.Helper()
+			avTamper(t, pool, `INSERT INTO core.audit_events (id, occurred_at, action) VALUES (gen_random_uuid(), `+at+`, 'x.forged')`)
+		}
+		unchained("now()")
+		rep := check(t, "unchained_unconfirmed", 1)
+		if rep.UnchainedTotal != 1 || rep.UnchainedAfterStart != 1 || rep.MismatchCount != 0 || rep.NextAnchor != "" {
+			t.Fatalf("%+v", rep)
+		}
+		has(t, "--accept-unchained")
+		has(t, "events without event_hash (not verified): 1, accepted by --accept-unchained: 0")
+		check(t, "unchained_unconfirmed", 1, "--accept-unchained", "0")
+		rep = check(t, "valid", 0, "--accept-unchained", "1")
+		if rep.UnchainedAccepted != 1 || rep.NextAnchor == "" {
+			t.Fatalf("%+v", rep)
+		}
+		check(t, "valid", 0, "--accept-unchained=5") // retention may since have removed some
+		unchained("now() - interval '10 years'")     // backdated before the chain: still counted
+		if rep := check(t, "unchained_unconfirmed", 1, "--accept-unchained", "1"); rep.UnchainedTotal != 2 || rep.UnchainedAfterStart != 1 {
+			t.Fatalf("%+v", rep)
+		}
+		check(t, "valid", 0, "--accept-unchained", "2")
+	})
 	t.Run("flag syntax", func(t *testing.T) {
 		avReset(t, pool)
 		avWrite(t, pool, 1)
 		for _, args := range [][]string{{"--first-seq", "0"}, {"--first-seq", "-3"}, {"--first-seq", "x"}, {"--first-seq"},
 			{"--accept-gap", "1"}, {"--accept-gap", "1:2"}, {"--accept-gap", "3:3"}, {"--accept-gap", "0:5"}, {"--accept-gap", "5:1"},
-			{"--accept-gap", "a:3"}, {"--accept-gap", "1:b"}, {"--accept-gap", "1:3:5"}, {"--accept-gap"}} {
+			{"--accept-gap", "a:3"}, {"--accept-gap", "1:b"}, {"--accept-gap", "1:3:5"}, {"--accept-gap"},
+			{"--accept-unchained", "-1"}, {"--accept-unchained", "x"}, {"--accept-unchained"}} {
 			out, err := avStdout(t, args...)
 			if err == nil || exitStatus(err) != 1 || out != "" {
 				t.Errorf("%v: %v %q", args, err, out)
