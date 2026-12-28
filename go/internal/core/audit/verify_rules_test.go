@@ -17,6 +17,8 @@ import (
 	"github.com/hieunyit/webkit/go/module"
 )
 
+func clockAt(at time.Time) module.ClockFunc { return func() time.Time { return at } }
+
 // chainAt resets the audit tables and writes one event per time, in seq order. Months without a partition land in
 // audit_events_default.
 func chainAt(t *testing.T, pool *pgxpool.Pool, svc *audit.Service, at ...time.Time) []audit.Anchor {
@@ -148,7 +150,7 @@ func TestVerifyChainPIIRemovedByRetention(t *testing.T) {
 }
 
 // The hole retention can leave: accepted only at the start of the oldest remaining month, once that month has passed
-// the retention period, with both rows around it within an hour of the boundary; with only one within it, unexplained.
+// the retention period, with both rows around it within an hour of the boundary; otherwise unexplained.
 func TestVerifyChainRetentionGapRules(t *testing.T) {
 	pool := testPool(t)
 	svc := newSvc(t, pool)
@@ -165,7 +167,7 @@ func TestVerifyChainRetentionGapRules(t *testing.T) {
 		{"both near", near, near, true, false, true},
 		{"previous row late", far, near, false, true, true},
 		{"next row late", near, far, false, true, true},
-		{"both late", far, far.Add(time.Hour), false, false, false},
+		{"both late", far, far.Add(time.Hour), false, true, false}, // invalid for the anchor, not for the hole
 		{"next row in another month", near, b.AddDate(0, 1, 2), false, false, false},
 	} {
 		heads := chainAt(t, pool, svc, c.prev, b.Add(-time.Second), c.next, now)
@@ -180,7 +182,10 @@ func TestVerifyChainRetentionGapRules(t *testing.T) {
 			wantGaps, status = gap, audit.AnchorRetired
 		}
 		if c.unexplained {
-			wantUnexplained, status = gap, audit.AnchorUnexplained
+			wantUnexplained = gap
+			if c.valid {
+				status = audit.AnchorUnexplained
+			}
 		}
 		if vr.Valid != c.valid || !slices.Equal(vr.Gaps, wantGaps) || !slices.Equal(vr.UnexplainedGaps, wantUnexplained) ||
 			vr.RetentionGaps != len(wantGaps) || vr.Anchors[0].Status != status {

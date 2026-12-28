@@ -38,9 +38,9 @@ Audit hash chain: enabled.
 {{- end }}
 {{- $chainOn := eq $tamper "hash_chain" }}
 {{- if .Values.auditVerify.enabled }}
-Audit chain check: CronJob {{ include "webkit.auditVerifyName" . }} runs audit-verify ({{ .Values.auditVerify.schedule }}). Keep the anchor it prints outside the database. A failed Job raises an alert only with metrics.prometheusRule.enabled and kube-state-metrics.
+Audit chain check: CronJob {{ include "webkit.auditVerifyName" . }} runs audit-verify ({{ .Values.auditVerify.schedule }}). Keep the anchor it prints outside the database and add it to auditVerify.args: without --anchor a wiped chain or a cut end is not detected. Set auditVerify.enabled=false if you turn the chain off. A failed Job raises an alert only with metrics.prometheusRule.enabled and kube-state-metrics.
 {{- if and (not $chainOn) (not $fromRef) }}
-  WARNING: the chain is not enabled: the check fails on every run as long as there is no chained event.
+  WARNING: the chain is not enabled: the check fails on every run as long as there is no chained event. Set auditVerify.enabled=false.
 {{- end }}
 {{- else if or $chainOn $fromRef }}
 Audit chain check: nothing verifies the chain on a schedule. Turn it on with --set auditVerify.enabled=true, or run `/webkit audit-verify` yourself.

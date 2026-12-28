@@ -390,7 +390,7 @@ func TestAuditVerifyCommand(t *testing.T) {
 		app := cor03App(t)
 		app.cfg.Keys.AuditHMAC = "p5-audit-hmac-key-0123456789abcdef0123"
 		t.Setenv("WEBKIT_KEYS_AUDIT_HMAC", "")
-		if rep, err := app.verifyAuditChain(context.Background(), nil, 0); err != nil || rep.Result != "valid" || rep.Checked != 1 {
+		if rep, err := app.verifyAuditChain(context.Background(), audit.VerifyOptions{}); err != nil || rep.Result != "valid" || rep.Checked != 1 {
 			t.Fatalf("%+v %v", rep, err)
 		}
 	})
@@ -505,4 +505,160 @@ func TestAuditVerifyExitStatus(t *testing.T) {
 	run(1, "WEBKIT_DB_URL=postgres://webkit@127.0.0.1:1/none?sslmode=disable&connect_timeout=2")
 	avTamper(t, pool, `UPDATE core.audit_events SET reason='forged' WHERE seq=1`)
 	run(3)
+}
+
+// The flags that accept what the operator confirmed, and what a wipe looks like without an anchor.
+func TestAuditVerifyOperatorFlags(t *testing.T) {
+	pool, _ := avDB(t, true)
+	check := func(t *testing.T, result string, status int, args ...string) auditVerifyReport {
+		t.Helper()
+		rep, got := avRun(t, args...)
+		if rep.Result != result || got != status {
+			t.Fatalf("result=%q status=%d, want %q %d: %+v", rep.Result, got, result, status, rep)
+		}
+		return rep
+	}
+	has := func(t *testing.T, want string, args ...string) {
+		t.Helper()
+		if out, _ := avStdout(t, args...); !strings.Contains(out, want) {
+			t.Fatalf("%v: no %q in %q", args, want, out)
+		}
+	}
+	remove := func(t *testing.T, seqs string) {
+		t.Helper()
+		avTamper(t, pool, `DELETE FROM core.audit_pii WHERE audit_event_id IN (SELECT id FROM core.audit_events WHERE seq IN (`+seqs+`))`,
+			`DELETE FROM core.audit_events WHERE seq IN (`+seqs+`)`)
+	}
+	now := time.Now().UTC()
+	b := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -14, 0)
+
+	t.Run("first-seq", func(t *testing.T) {
+		avReset(t, pool)
+		avWrite(t, pool, 3)
+		remove(t, "1")
+		check(t, "prefix_missing", 1)
+		has(t, "--first-seq")
+		check(t, "prefix_missing", 1, "--first-seq", "1")
+		rep := check(t, "valid", 0, "--first-seq", "2")
+		if !rep.PrefixAccepted || rep.FirstSeqConfirmed != 2 || rep.FirstSeq != 2 || rep.NextAnchor == "" {
+			t.Fatalf("%+v", rep)
+		}
+		has(t, "accepted by --first-seq 2: the events before seq 2 are gone", "--first-seq=2")
+		check(t, "prefix_missing", 1, "--first-seq", "4") // above the head
+	})
+	t.Run("accept-gap", func(t *testing.T) {
+		avReset(t, pool)
+		avWrite(t, pool, 5)
+		remove(t, "2,4")
+		rep := check(t, "invalid", auditVerifyInvalidStatus)
+		if rep.Mismatches[0].PrevSeq != 1 || rep.Mismatches[1].PrevSeq != 3 {
+			t.Fatalf("%+v", rep.Mismatches)
+		}
+		has(t, "prev_hash_mismatch (after seq 1)")
+		check(t, "invalid", auditVerifyInvalidStatus, "--accept-gap", "1:3")
+		rep = check(t, "valid", 0, "--accept-gap", "1:3", "--accept-gap=3:5")
+		if len(rep.AcceptedGaps) != 2 {
+			t.Fatalf("%+v", rep)
+		}
+		has(t, "accepted by --accept-gap: after seq 3, before seq 5, 1 missing", "--accept-gap", "1:3", "--accept-gap", "3:5")
+	})
+	t.Run("flag syntax", func(t *testing.T) {
+		avReset(t, pool)
+		avWrite(t, pool, 1)
+		for _, args := range [][]string{{"--first-seq", "0"}, {"--first-seq", "-3"}, {"--first-seq", "x"}, {"--first-seq"},
+			{"--accept-gap", "1"}, {"--accept-gap", "1:2"}, {"--accept-gap", "3:3"}, {"--accept-gap", "0:5"}, {"--accept-gap", "5:1"},
+			{"--accept-gap", "a:3"}, {"--accept-gap", "1:b"}, {"--accept-gap", "1:3:5"}, {"--accept-gap"}} {
+			out, err := avStdout(t, args...)
+			if err == nil || exitStatus(err) != 1 || out != "" {
+				t.Errorf("%v: %v %q", args, err, out)
+			}
+		}
+		check(t, "valid", 0, "--accept-gap", "1:3") // naming a hole that is not there changes nothing
+	})
+	// The events and the head wiped: "empty" only until the app writes again; then only an anchor can tell.
+	t.Run("wiped chain", func(t *testing.T) {
+		avReset(t, pool)
+		avWrite(t, pool, 3)
+		anchor := check(t, "valid", 0).NextAnchor
+		avReset(t, pool)
+		check(t, "empty", 1)
+		avWrite(t, pool, 1)
+		if rep := check(t, "valid", 0); rep.FirstSeq != 1 {
+			t.Fatalf("%+v", rep)
+		}
+		check(t, "invalid", auditVerifyInvalidStatus, "--anchor", anchor)
+	})
+	// The recipe of the guide for old rows in the default partition, run as written.
+	t.Run("default partition recipe", func(t *testing.T) {
+		recipe := func(lang string) string {
+			doc, err := os.ReadFile("../../docs/" + lang + "/guides/audit-hash-chain.md")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, rest, ok := strings.Cut(string(doc), "<!-- default-partition-cleanup -->\n```sql\n")
+			sql, _, closed := strings.Cut(rest, "```")
+			if !ok || !closed {
+				t.Fatalf("docs/%s: no recipe", lang)
+			}
+			return sql
+		}
+		en := recipe("en")
+		if recipe("vi") != en {
+			t.Fatal("the recipes of the two languages differ")
+		}
+		ctx := context.Background()
+		run := func() error {
+			conn, err := pool.Acquire(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Release()
+			_, err = conn.Exec(ctx, en)
+			if err != nil {
+				_, _ = conn.Exec(ctx, `ROLLBACK`)
+			}
+			return err
+		}
+		mod := audit.New()
+		if err := mod.Init(ctx, module.Deps{DB: pool, Config: cor03App(t).cfg.Section("audit"), Clock: module.ClockFunc(time.Now)}); err != nil {
+			t.Fatal(err)
+		}
+		dropped, kept := b.AddDate(0, -1, 0), b.AddDate(0, 2, 0) // 15 months old and 12: the second starts before the cutoff
+		for _, m := range []time.Time{dropped, kept} {
+			if err := mod.Service().EnsurePartition(ctx, m); err != nil {
+				t.Fatal(err)
+			}
+		}
+		avReset(t, pool)
+		avWriteAt(t, pool, b.AddDate(0, -6, 0), 2) // no partition: audit_events_default
+		avWriteAt(t, pool, dropped, 2)
+		avWriteAt(t, pool, kept, 1)
+		avWrite(t, pool, 1)
+		if n, err := mod.Service().RunRetention(ctx, pool, 12, true); err != nil || n < 1 {
+			t.Fatalf("retention: %d %v", n, err)
+		}
+		if rep := check(t, "invalid", auditVerifyInvalidStatus); avReasons(rep) != "5:prev_hash_mismatch" {
+			t.Fatalf("%q", avReasons(rep))
+		}
+		check(t, "valid", 0, "--accept-gap", "2:5")
+		if err := run(); err != nil {
+			t.Fatalf("recipe: %v", err)
+		}
+		if rep := check(t, "valid", 0); rep.FirstSeq != 5 || rep.Checked != 2 {
+			t.Fatalf("%+v", rep)
+		}
+		var trigger string
+		if err := pool.QueryRow(ctx, `SELECT tgenabled::text FROM pg_trigger WHERE tgrelid = 'core.audit_events_default'::regclass
+			AND tgname = 'audit_events_append_only'`).Scan(&trigger); err != nil || trigger != "O" {
+			t.Fatalf("append-only trigger: %q %v", trigger, err)
+		}
+		// An old stamp chained after newer events is not the start of the chain: the recipe refuses and deletes nothing.
+		avWriteAt(t, pool, b.AddDate(0, -6, 0), 1)
+		if err := run(); err == nil || !strings.Contains(err.Error(), "not the start of the chain") {
+			t.Fatalf("recipe on a late row: %v", err)
+		}
+		if rep := check(t, "valid", 0); rep.Checked != 3 {
+			t.Fatalf("%+v", rep)
+		}
+	})
 }

@@ -134,6 +134,8 @@ has "$job" 'backoffLimit: 2' "audit-verify does not retry a transient failure"
 has "$job" 'restartPolicy: Never' "podFailurePolicy needs restartPolicy Never"
 has "$job" 'action: FailJob' "an invalid chain is retried"
 has "$job" 'values: [3]' "FailJob is not on exit status 3"
+flags="$(doc "$(t --set auditVerify.enabled=true --set-string 'auditVerify.args={audit-verify,--json,--first-seq,42,--accept-gap,7:9}')" CronJob w-webkit-audit-verify)"
+for a in --first-seq '"42"' --accept-gap '7:9|"7:9"'; do grep -q -E -- "- ($a)\$" <<<"$flags" || { echo "check-chart: audit-verify args lack $a"; exit 1; }; done
 long="$(t --set auditVerify.enabled=true --set fullnameOverride=a-very-long-release-name-that-goes-on-and-on-and-on)"
 has "$long" 'name: a-very-long-release-name-that-goes-on-a-audit-verify' "CronJob name over 52 characters"
 refused 'auditVerify' --set pluginDB.existingSecret=p --set auditVerify.enabld=true
@@ -141,6 +143,7 @@ rules="$(t --set metrics.prometheusRule.enabled=true)"; hasnt "$rules" 'WebkitAu
 hasnt "$rules" 'WebkitAuditChainInvalid' "alert without the CronJob"
 has "$(notes --set config.audit.tamper_evidence=hash_chain)" 'nothing verifies the chain' "NOTES silent about the check"
 has "$(notes --set auditVerify.enabled=true --set config.audit.tamper_evidence=hash_chain)" 'runs audit-verify' "NOTES with auditVerify"
+has "$(notes --set auditVerify.enabled=true)" 'Set auditVerify.enabled=false' "NOTES do not say to disable the check with the chain off"
 has "$(notes --set auditVerify.enabled=true)" 'the check fails on every run' "NOTES with auditVerify and no chain"
 
 # /tmp follows the config.

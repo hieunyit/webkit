@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/hex"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,7 +19,9 @@ import (
 )
 
 type VerifyMismatch struct {
-	Seq     int64     `json:"seq"`
+	Seq int64 `json:"seq"`
+	// PrevSeq is the sequence number of the row before, set for prev_hash_mismatch and seq_gap.
+	PrevSeq int64     `json:"prev_seq,omitempty"`
 	EventID uuid.UUID `json:"event_id"`
 	Reason  string    `json:"reason"`
 }
@@ -47,11 +50,15 @@ type VerifyResult struct {
 	Gaps          []ChainGap     `json:"gaps,omitempty"`
 	Anchors       []AnchorResult `json:"anchors,omitempty"`
 
-	// UnexplainedGaps are holes at the start of the oldest, already expired month with only one side within
-	// retentionSlack of it: retention can leave them, but that cannot be shown.
+	// UnexplainedGaps are holes in the oldest, already expired month that do not have both sides within
+	// retentionSlack of its start: retention can leave them, but that cannot be shown.
 	UnexplainedGaps []ChainGap `json:"unexplained_gaps,omitempty"`
 	// PrefixMissing: the oldest chained events are gone and what remains is too young for retention to explain it.
-	PrefixMissing    bool       `json:"prefix_missing,omitempty"`
+	PrefixMissing bool `json:"prefix_missing,omitempty"`
+	// PrefixAccepted: the same, but accepted on VerifyOptions.ConfirmedFirstSeq.
+	PrefixAccepted bool `json:"prefix_accepted,omitempty"`
+	// AcceptedGaps are the holes accepted on VerifyOptions.AcceptedGaps.
+	AcceptedGaps     []ChainGap `json:"accepted_gaps,omitempty"`
 	FirstSeq         int64      `json:"first_seq,omitempty"`
 	OldestOccurredAt *time.Time `json:"oldest_occurred_at,omitempty"`
 	// RetentionMonths is the retention the check used and RetentionSource where it came from: "config" or "setting".
@@ -113,6 +120,17 @@ type VerifyOptions struct {
 	// LegacyBefore > 0 is a sequence number the operator confirmed from outside the database: rows below it may carry
 	// the unkeyed hash. An epoch above it is a mismatch.
 	LegacyBefore int64
+	// ConfirmedFirstSeq > 0 is the first_seq the operator confirmed from outside the database: a prefix that retention
+	// does not explain is accepted while the first remaining seq is not above it. It has no effect above the chain head.
+	ConfirmedFirstSeq int64
+	// AcceptedGaps are holes the operator investigated: each is accepted only between exactly these two rows.
+	AcceptedGaps []GapRef
+}
+
+// GapRef names a hole by the sequence numbers of the rows on both sides.
+type GapRef struct {
+	PrevSeq int64
+	NextSeq int64
 }
 
 // maxRetentionMonths keeps a setting written by the app login from overflowing the date arithmetic.
@@ -312,38 +330,65 @@ func (s *Service) VerifyChainWith(ctx context.Context, opts VerifyOptions) (*Ver
 		unexplained bool
 	}
 	anchorHole := map[int]anchorIn{}
+	// checkLink judges a row that does not follow the one before it: a hole the operator accepted, one that retention
+	// may have left (decided at the end), or a mismatch.
+	checkLink := func(r *chainRow, m VerifyMismatch) {
+		jump := r.Seq > lastSeq+1
+		accepted := jump && slices.Contains(opts.AcceptedGaps, GapRef{PrevSeq: lastSeq, NextSeq: r.Seq})
+		gap := ChainGap{PrevSeq: lastSeq, NextSeq: r.Seq, Missing: r.Seq - lastSeq - 1}
+		if accepted {
+			res.AcceptedGaps = append(res.AcceptedGaps, gap)
+		}
+		b := monthStart(lastAt)
+		if !aware || !jump || m.Reason != "prev_hash_mismatch" || b.After(cutoff) || !monthStart(r.OccurredAt).Equal(b) {
+			if !accepted {
+				res.fail(m)
+			}
+			return
+		}
+		nearPrev, nearNext := lastAt.Sub(b) < retentionSlack, r.OccurredAt.Sub(b) < retentionSlack
+		explained := nearPrev && nearNext
+		// An anchor in a hole with neither side near the boundary stays row_missing: it shows that the event existed.
+		if nearPrev || nearNext {
+			for i, a := range opts.Anchors {
+				if a.Seq > lastSeq && a.Seq < r.Seq {
+					anchorHole[i] = anchorIn{month: b, unexplained: !explained}
+				}
+			}
+		}
+		if accepted {
+			return
+		}
+		h := holes[b]
+		if h == nil {
+			h = &hole{}
+			holes[b] = h
+		}
+		if explained {
+			h.n++
+			h.first = keep(h.first, m)
+			h.gaps = append(h.gaps, gap)
+		} else {
+			h.bad++
+			h.firstBad = keep(h.firstBad, m)
+			h.unexplained = append(h.unexplained, gap)
+		}
+	}
 	err = forEachChainRow(ctx, tx, func(r *chainRow) {
 		if r.Seq < 1 { // the chain starts at 1
 			res.fail(VerifyMismatch{Seq: r.Seq, EventID: r.ID, Reason: "seq_invalid"})
 		}
-		if res.Checked > 0 && !bytes.Equal(r.PrevHash, expectedPrev) {
-			m := VerifyMismatch{Seq: r.Seq, EventID: r.ID, Reason: "prev_hash_mismatch"}
-			b := monthStart(lastAt)
-			nearPrev, nearNext := lastAt.Sub(b) < retentionSlack, r.OccurredAt.Sub(b) < retentionSlack
-			if aware && r.Seq > lastSeq+1 && !b.After(cutoff) && (nearPrev || nearNext) && monthStart(r.OccurredAt).Equal(b) {
-				h := holes[b]
-				if h == nil {
-					h = &hole{}
-					holes[b] = h
-				}
-				gap := ChainGap{PrevSeq: lastSeq, NextSeq: r.Seq, Missing: r.Seq - lastSeq - 1}
-				explained := nearPrev && nearNext
-				if explained {
-					h.n++
-					h.first = keep(h.first, m)
-					h.gaps = append(h.gaps, gap)
-				} else {
-					h.bad++
-					h.firstBad = keep(h.firstBad, m)
-					h.unexplained = append(h.unexplained, gap)
-				}
-				for i, a := range opts.Anchors {
-					if a.Seq > lastSeq && a.Seq < r.Seq {
-						anchorHole[i] = anchorIn{month: b, unexplained: !explained}
-					}
-				}
-			} else {
-				res.fail(m)
+		if res.Checked > 0 {
+			// Every writer numbers a row head+1 and links it to the head, so a row that follows the one before it has both.
+			reason := ""
+			switch {
+			case !bytes.Equal(r.PrevHash, expectedPrev):
+				reason = "prev_hash_mismatch"
+			case r.Seq != lastSeq+1:
+				reason = "seq_gap" // the link holds, the numbering does not: the head row was rewritten
+			}
+			if reason != "" {
+				checkLink(r, VerifyMismatch{Seq: r.Seq, PrevSeq: lastSeq, EventID: r.ID, Reason: reason})
 			}
 		}
 		if res.Checked == 0 {
@@ -400,7 +445,11 @@ func (s *Service) VerifyChainWith(ctx context.Context, opts VerifyOptions) (*Ver
 	expired := aware && res.Checked > 0 && !boundary.After(cutoff)
 	if res.Checked > 0 {
 		res.OldestOccurredAt = &oldest
-		res.PrefixMissing = aware && res.FirstSeq > 1 && !expired
+		if aware && res.FirstSeq > 1 && !expired {
+			// A value above the head was never a first_seq of this chain: it would permit any later deletion.
+			res.PrefixAccepted = res.FirstSeq <= opts.ConfirmedFirstSeq && opts.ConfirmedFirstSeq <= head.LastSeq
+			res.PrefixMissing = !res.PrefixAccepted
+		}
 		if err := tx.QueryRow(ctx, `SELECT count(*), max(occurred_at) FROM core.audit_events
 			WHERE event_hash IS NULL AND occurred_at > $1`, firstAt).Scan(&res.UnchainedAfterStart, &res.UnchainedNewest); err != nil {
 			return nil, err

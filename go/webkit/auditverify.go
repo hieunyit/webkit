@@ -17,7 +17,7 @@ import (
 	"github.com/hieunyit/webkit/go/module"
 )
 
-const auditVerifyUsage = "usage: audit-verify [--json] [--anchor SEQ:HASH]... [--legacy-before SEQ]"
+const auditVerifyUsage = "usage: audit-verify [--json] [--anchor SEQ:HASH]... [--legacy-before SEQ] [--first-seq SEQ] [--accept-gap PREV:NEXT]..."
 
 // auditVerifyInvalidStatus is the exit status of "the chain is invalid", and of nothing else. Every other failure of the
 // command (bad usage, config, database, key: the chain was not checked) exits 1 like any command, and a panic 2.
@@ -49,6 +49,21 @@ func (f *anchorFlag) Set(v string) error {
 	return nil
 }
 
+type gapFlag []audit.GapRef
+
+func (f *gapFlag) String() string { return "" }
+
+func (f *gapFlag) Set(v string) error {
+	prevText, nextText, ok := strings.Cut(strings.TrimSpace(v), ":")
+	prev, err := strconv.ParseInt(prevText, 10, 64)
+	next, nerr := strconv.ParseInt(nextText, 10, 64)
+	if !ok || err != nil || nerr != nil || prev < 1 || next-1 <= prev {
+		return errors.New("want PREV:NEXT, the sequence numbers on both sides of a hole (NEXT at least PREV+2)")
+	}
+	*f = append(*f, audit.GapRef{PrevSeq: prev, NextSeq: next})
+	return nil
+}
+
 // Results of auditVerifyReport.Result. Exit status 0 is auditVerifyValid only, 3 auditVerifyInvalid only; every other
 // result exits 1.
 const (
@@ -65,8 +80,10 @@ const (
 // auditVerifyNotProven says, for each result that exits 1 after a check, what was not proven.
 var auditVerifyNotProven = map[string]string{
 	auditVerifyPrefixMissing: "the oldest events are gone and retention does not explain it (the legitimate causes: the retention " +
-		"period was raised after an earlier drop, or no chained event dates from the month of the retention cutoff)",
-	auditVerifyUnexplainedGap: "there is a hole at the start of the oldest month that retention may or may not have left",
+		"period was raised after an earlier drop, or no chained event dates from the month of the retention cutoff): confirm " +
+		"that from outside the database and pass --first-seq",
+	auditVerifyUnexplainedGap: "there is a hole in the oldest month that retention may or may not have left: investigate it, " +
+		"then pass --accept-gap",
 	auditVerifyLegacyUnconfirmed: "rows were accepted by the unkeyed legacy hash, which anyone who can write the tables can compute: " +
 		"confirm the epoch from outside the database and pass --legacy-before",
 	auditVerifyAnchorRetired: "an anchored event was removed by retention, so that anchor was not checked: use a newer one",
@@ -90,6 +107,9 @@ type auditVerifyReport struct {
 	RetentionGaps               int                    `json:"retention_gaps"`
 	Gaps                        []audit.ChainGap       `json:"gaps,omitempty"`
 	UnexplainedGaps             []audit.ChainGap       `json:"unexplained_gaps,omitempty"`
+	AcceptedGaps                []audit.ChainGap       `json:"accepted_gaps,omitempty"` // by --accept-gap
+	PrefixAccepted              bool                   `json:"prefix_accepted,omitempty"`
+	FirstSeqConfirmed           int64                  `json:"first_seq_confirmed,omitempty"` // --first-seq
 	RetentionMonths             int                    `json:"retention_months,omitempty"`
 	RetentionSource             string                 `json:"retention_source,omitempty"`
 	FirstSeq                    int64                  `json:"first_seq,omitempty"`
@@ -120,18 +140,26 @@ func (a *App) cliAuditVerify(ctx context.Context, args []string) error {
 	var anchors anchorFlag
 	fs.Var(&anchors, "anchor", "SEQ:HASH of an earlier head, kept outside the database (repeatable)")
 	legacyBefore := fs.Int64("legacy-before", 0, "rows with a lower sequence number may carry the unkeyed hash (confirmed outside the database)")
+	firstSeq := fs.Int64("first-seq", 0, "accept that the events before the first remaining one are gone while its sequence number is not above this")
+	var gaps gapFlag
+	fs.Var(&gaps, "accept-gap", "PREV:NEXT, a hole that was investigated (repeatable)")
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("%w (%s)", err, auditVerifyUsage)
 	}
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unexpected argument %q (%s)", fs.Arg(0), auditVerifyUsage)
 	}
-	bad := false
-	fs.Visit(func(f *flag.Flag) { bad = bad || f.Name == "legacy-before" && *legacyBefore < 1 })
-	if bad {
-		return fmt.Errorf("--legacy-before must be a sequence number of 1 or more (%s)", auditVerifyUsage)
+	var bad string
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "legacy-before" && *legacyBefore < 1 || f.Name == "first-seq" && *firstSeq < 1 {
+			bad = f.Name
+		}
+	})
+	if bad != "" {
+		return fmt.Errorf("--%s must be a sequence number of 1 or more (%s)", bad, auditVerifyUsage)
 	}
-	rep, err := a.verifyAuditChain(ctx, anchors, *legacyBefore)
+	rep, err := a.verifyAuditChain(ctx, audit.VerifyOptions{Anchors: anchors, LegacyBefore: *legacyBefore,
+		ConfirmedFirstSeq: *firstSeq, AcceptedGaps: gaps})
 	if err != nil {
 		if *asJSON {
 			_ = json.NewEncoder(os.Stdout).Encode(auditVerifyReport{Result: auditVerifyError, Error: err.Error()})
@@ -154,7 +182,8 @@ func (a *App) cliAuditVerify(ctx context.Context, args []string) error {
 	return fmt.Errorf("audit-verify: not verified (%s): %s", rep.Result, auditVerifyNotProven[rep.Result])
 }
 
-func (a *App) verifyAuditChain(ctx context.Context, anchors []audit.Anchor, legacyBefore int64) (*auditVerifyReport, error) {
+// verifyAuditChain runs the check with the operator's flags in opts; it sets the mismatch bound and the retention.
+func (a *App) verifyAuditChain(ctx context.Context, opts audit.VerifyOptions) (*auditVerifyReport, error) {
 	if err := a.cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -176,8 +205,8 @@ func (a *App) verifyAuditChain(ctx context.Context, anchors []audit.Anchor, lega
 		months = 12
 	}
 	svc := mod.Service()
-	vr, err := svc.VerifyChainWith(ctx, audit.VerifyOptions{MaxMismatches: auditVerifyMaxMismatches, Anchors: anchors,
-		RetentionMonths: months, LegacyBefore: legacyBefore})
+	opts.MaxMismatches, opts.RetentionMonths = auditVerifyMaxMismatches, months
+	vr, err := svc.VerifyChainWith(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -186,8 +215,9 @@ func (a *App) verifyAuditChain(ctx context.Context, anchors []audit.Anchor, lega
 		PIIRemovedByRetention: vr.PIIRemovedByRetention, RetentionGaps: vr.RetentionGaps, Gaps: vr.Gaps,
 		UnexplainedGaps: vr.UnexplainedGaps, RetentionMonths: vr.RetentionMonths, RetentionSource: vr.RetentionSource,
 		FirstSeq: vr.FirstSeq, OldestOccurredAt: vr.OldestOccurredAt, HMACFromSeq: vr.HMACFromSeq,
-		LegacyUnkeyed: vr.LegacyUnkeyed, LegacyBefore: legacyBefore, UnchainedAfterStart: vr.UnchainedAfterStart,
+		LegacyUnkeyed: vr.LegacyUnkeyed, LegacyBefore: opts.LegacyBefore, UnchainedAfterStart: vr.UnchainedAfterStart,
 		UnchainedNewest: vr.UnchainedNewest, HeadSeq: vr.HeadSeq, HeadHash: vr.HeadHash,
+		AcceptedGaps: vr.AcceptedGaps, PrefixAccepted: vr.PrefixAccepted, FirstSeqConfirmed: opts.ConfirmedFirstSeq,
 		Anchors: vr.Anchors, MismatchCount: vr.MismatchCount, Mismatches: vr.Mismatches}
 	if svc.TamperEvidence {
 		rep.TamperEvidence = "hash_chain"
@@ -199,7 +229,7 @@ func (a *App) verifyAuditChain(ctx context.Context, anchors []audit.Anchor, lega
 	}
 	notProven(auditVerifyPrefixMissing, vr.PrefixMissing)
 	notProven(auditVerifyUnexplainedGap, len(vr.UnexplainedGaps) > 0)
-	notProven(auditVerifyLegacyUnconfirmed, vr.LegacyUnkeyed > 0 && legacyBefore == 0)
+	notProven(auditVerifyLegacyUnconfirmed, vr.LegacyUnkeyed > 0 && opts.LegacyBefore == 0)
 	retired := false
 	for _, an := range vr.Anchors {
 		retired = retired || an.Status == audit.AnchorRetired
@@ -254,6 +284,12 @@ func printAuditVerify(r *auditVerifyReport) {
 	for _, g := range r.Gaps {
 		fmt.Printf("retention gap: after seq %d, before seq %d, %d missing\n", g.PrevSeq, g.NextSeq, g.Missing)
 	}
+	if r.PrefixAccepted {
+		fmt.Printf("accepted by --first-seq %d: the events before seq %d are gone and retention does not explain it\n", r.FirstSeqConfirmed, r.FirstSeq)
+	}
+	for _, g := range r.AcceptedGaps {
+		fmt.Printf("accepted by --accept-gap: after seq %d, before seq %d, %d missing\n", g.PrevSeq, g.NextSeq, g.Missing)
+	}
 	for _, g := range r.UnexplainedGaps {
 		fmt.Printf("unexplained gap: after seq %d, before seq %d, %d missing\n", g.PrevSeq, g.NextSeq, g.Missing)
 	}
@@ -270,7 +306,11 @@ func printAuditVerify(r *auditVerifyReport) {
 	if r.MismatchCount > 0 {
 		fmt.Printf("mismatches: %d (first %d shown)\n", r.MismatchCount, len(r.Mismatches))
 		for _, m := range r.Mismatches {
-			fmt.Printf("  seq=%d event_id=%s %s\n", m.Seq, m.EventID, m.Reason)
+			after := ""
+			if m.PrevSeq > 0 {
+				after = fmt.Sprintf(" (after seq %d)", m.PrevSeq)
+			}
+			fmt.Printf("  seq=%d event_id=%s %s%s\n", m.Seq, m.EventID, m.Reason, after)
 		}
 	}
 	if r.Hint != "" {
