@@ -1,6 +1,6 @@
 # Phê duyệt: gửi, duyệt, từ chối
 
-Thêm luồng phê duyệt vào plugin `tickets` sau [CRUD](simple-crud.md) và [gán người dùng](user-assignment.md). Mã dưới đã chạy trên plugin sinh bằng generator. Đây là phê duyệt **nghiệp vụ**, khác với [duyệt capability plugin](../../guides/plugins.md).
+Thêm luồng phê duyệt vào plugin `tickets` sau [CRUD](simple-crud.md) và [gán người dùng](user-assignment.md). Mã dưới đã chạy trên plugin sinh bằng generator. Đây là phê duyệt **nghiệp vụ**, khác với [duyệt capability plugin](../../vi/guides/plugins.md).
 
 ## 0. Chốt trước
 

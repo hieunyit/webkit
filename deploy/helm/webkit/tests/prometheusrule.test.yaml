@@ -35,7 +35,7 @@ tests:
         alertname: WebkitBreakGlassUsed
         exp_alerts:
           - exp_labels: {action: sso.break_glass, severity: critical, category: security}
-            exp_annotations: {description: "sso.break_glass: đăng nhập cục bộ khi SSO bắt buộc. Xác minh với người dùng ngay; xem audit_events action=sso.break_glass.", runbook: "docs/runbook.md#103-break-glass", summary: "Tài khoản khẩn cấp (break-glass) vừa được dùng trên w-webkit"}
+            exp_annotations: {description: "sso.break_glass: đăng nhập cục bộ khi SSO bắt buộc. Xác minh với người dùng ngay; xem audit_events action=sso.break_glass.", runbook: "docs/vi/runbook.md#103-break-glass", summary: "Tài khoản khẩn cấp (break-glass) vừa được dùng trên w-webkit"}
       - eval_time: 25m
         alertname: WebkitBreakGlassUsed
         exp_alerts: []
@@ -43,12 +43,12 @@ tests:
         alertname: WebkitSuperAdminGranted
         exp_alerts:
           - exp_labels: {action: rbac.super_admin_granted, severity: warning, category: security}
-            exp_annotations: {runbook: "docs/runbook.md#104-gán-super-admin", summary: "Vai trò super_admin vừa được gán trên w-webkit"}
+            exp_annotations: {runbook: "docs/vi/runbook.md#104-gán-super-admin", summary: "Vai trò super_admin vừa được gán trên w-webkit"}
       - eval_time: 5m
         alertname: WebkitMFADisabled
         exp_alerts:
           - exp_labels: {action: mfa.reset, severity: warning, category: security}
-            exp_annotations: {runbook: "docs/runbook.md#105-tắt-hoặc-reset-mfa", summary: "MFA của một tài khoản vừa bị tắt hoặc reset (mfa.reset) trên w-webkit"}
+            exp_annotations: {runbook: "docs/vi/runbook.md#105-tắt-hoặc-reset-mfa", summary: "MFA của một tài khoản vừa bị tắt hoặc reset (mfa.reset) trên w-webkit"}
       - eval_time: 3m
         alertname: WebkitIDTokenInvalidSignature
         exp_alerts: []
@@ -56,7 +56,7 @@ tests:
         alertname: WebkitIDTokenInvalidSignature
         exp_alerts:
           - exp_labels: {severity: critical, category: security}
-            exp_annotations: {runbook: "docs/runbook.md#108-id-token-sai-chữ-ký", summary: "ID token SSO sai chữ ký/không hợp lệ vượt 5 lần trong 10 phút trên w-webkit"}
+            exp_annotations: {runbook: "docs/vi/runbook.md#108-id-token-sai-chữ-ký", summary: "ID token SSO sai chữ ký/không hợp lệ vượt 5 lần trong 10 phút trên w-webkit"}
       - eval_time: 10m
         alertname: WebkitExportRateHigh
         exp_alerts: []
@@ -64,7 +64,7 @@ tests:
         alertname: WebkitExportRateHigh
         exp_alerts:
           - exp_labels: {severity: warning, category: security}
-            exp_annotations: {runbook: "docs/runbook.md#107-xuất-dữ-liệu-bất-thường", summary: "Số lượt tạo/tải file xuất dữ liệu trong 1 giờ vượt 20 trên w-webkit"}
+            exp_annotations: {runbook: "docs/vi/runbook.md#107-xuất-dữ-liệu-bất-thường", summary: "Số lượt tạo/tải file xuất dữ liệu trong 1 giờ vượt 20 trên w-webkit"}
       - eval_time: 9m
         alertname: WebkitAuditForwardBacklog
         exp_alerts: []
@@ -72,12 +72,12 @@ tests:
         alertname: WebkitAuditForwardBacklog
         exp_alerts:
           - exp_labels: {severity: warning, category: security}
-            exp_annotations: {runbook: "docs/runbook.md#109-chuyển-audit-sang-siem", summary: "Audit chuyển sang SIEM bị trễ (sự kiện cũ nhất chờ > 900s hoặc > 1000 sự kiện) trên w-webkit"}
+            exp_annotations: {runbook: "docs/vi/runbook.md#109-chuyển-audit-sang-siem", summary: "Audit chuyển sang SIEM bị trễ (sự kiện cũ nhất chờ > 900s hoặc > 1000 sự kiện) trên w-webkit"}
       - eval_time: 3m
         alertname: WebkitAuditForwardDeadLetter
         exp_alerts:
           - exp_labels: {severity: critical, category: security}
-            exp_annotations: {runbook: "docs/runbook.md#109-chuyển-audit-sang-siem", summary: "Có sự kiện audit nằm trong dead-letter (không tới được SIEM) trên w-webkit"}
+            exp_annotations: {runbook: "docs/vi/runbook.md#109-chuyển-audit-sang-siem", summary: "Có sự kiện audit nằm trong dead-letter (không tới được SIEM) trên w-webkit"}
       - eval_time: 1m
         alertname: WebkitAuditForwardDeadLetter
         exp_alerts: []
@@ -88,7 +88,7 @@ tests:
         alertname: WebkitAuditForwardFailing
         exp_alerts:
           - exp_labels: {severity: warning, category: security}
-            exp_annotations: {runbook: "docs/runbook.md#109-chuyển-audit-sang-siem", summary: "Chuyển audit sang SIEM lỗi liên tục trên w-webkit"}
+            exp_annotations: {runbook: "docs/vi/runbook.md#109-chuyển-audit-sang-siem", summary: "Chuyển audit sang SIEM lỗi liên tục trên w-webkit"}
       - eval_time: 30m
         alertname: WebkitBulkRead
         exp_alerts: []
@@ -123,9 +123,9 @@ tests:
         alertname: WebkitPluginTripped
         exp_alerts:
           - exp_labels: {plugin: inventory, severity: warning}
-            exp_annotations: {summary: "Plugin inventory bị ngắt (cầu dao) trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+            exp_annotations: {summary: "Plugin inventory bị ngắt (cầu dao) trên w-webkit", runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
           - exp_labels: {plugin: stuck, severity: warning}
-            exp_annotations: {summary: "Plugin stuck bị ngắt (cầu dao) trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+            exp_annotations: {summary: "Plugin stuck bị ngắt (cầu dao) trên w-webkit", runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
       - eval_time: 2m
         alertname: WebkitPluginGrantApplyFailed
         exp_alerts: []
@@ -133,12 +133,12 @@ tests:
         alertname: WebkitPluginGrantApplyFailed
         exp_alerts:
           - exp_labels: {plugin: inventory, phase: trip, severity: critical}
-            exp_annotations: {summary: "Plugin inventory: không áp lại được quyền sau khi cầu dao đổi trạng thái (trip) trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+            exp_annotations: {summary: "Plugin inventory: không áp lại được quyền sau khi cầu dao đổi trạng thái (trip) trên w-webkit", runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
       - eval_time: 3m
         alertname: WebkitPluginBreakerExhausted
         exp_alerts:
           - exp_labels: {plugin: stuck, severity: critical}
-            exp_annotations: {summary: "Plugin stuck bị ngắt và không tự phục hồi, cần quản trị viên bật lại, trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+            exp_annotations: {summary: "Plugin stuck bị ngắt và không tự phục hồi, cần quản trị viên bật lại, trên w-webkit", runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
       - eval_time: 3m
         alertname: WebkitPluginTrippedRepeatedly
         exp_alerts: []
@@ -146,7 +146,7 @@ tests:
         alertname: WebkitPluginTrippedRepeatedly
         exp_alerts:
           - exp_labels: {plugin: flappy, severity: critical}
-            exp_annotations: {summary: "Plugin flappy bị ngắt lặp lại (từ 3 lần trong 30 phút) trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+            exp_annotations: {summary: "Plugin flappy bị ngắt lặp lại (từ 3 lần trong 30 phút) trên w-webkit", runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
       - eval_time: 3m
         alertname: WebkitPluginFailed
         exp_alerts: []
@@ -154,7 +154,7 @@ tests:
         alertname: WebkitPluginFailed
         exp_alerts:
           - exp_labels: {plugin: hello, severity: warning}
-            exp_annotations: {summary: "Plugin hello không khởi động được trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+            exp_annotations: {summary: "Plugin hello không khởi động được trên w-webkit", runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
       - eval_time: 20m
         alertname: WebkitPluginBacklog
         exp_alerts: []
@@ -162,7 +162,7 @@ tests:
         alertname: WebkitPluginBacklog
         exp_alerts:
           - exp_labels: {plugin: inventory, severity: warning}
-            exp_annotations: {summary: "Plugin inventory đang tắt và tồn đọng event/job trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+            exp_annotations: {summary: "Plugin inventory đang tắt và tồn đọng event/job trên w-webkit", runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
   # Plugin audit queue above the threshold for 10m (max over pods: they all measure the same table)
   - interval: 1m
     input_series:
@@ -178,7 +178,7 @@ tests:
         alertname: WebkitAuditPluginPending
         exp_alerts:
           - exp_labels: {severity: warning}
-            exp_annotations: {summary: "Hàng đợi audit của plugin còn 2500 dòng chưa nối chuỗi trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+            exp_annotations: {summary: "Hàng đợi audit của plugin còn 2500 dòng chưa nối chuỗi trên w-webkit", runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
   # P7: watchdog terminations and forged plugin audit entries fire at once
   - interval: 1m
     input_series:
@@ -196,7 +196,7 @@ tests:
         alertname: WebkitPluginWatchdogTerminations
         exp_alerts:
           - exp_labels: {plugin: inventory, reason: idle_in_transaction, severity: warning, category: security}
-            exp_annotations: {summary: "Watchdog đã ngắt phiên DB của plugin inventory (idle_in_transaction) trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+            exp_annotations: {summary: "Watchdog đã ngắt phiên DB của plugin inventory (idle_in_transaction) trên w-webkit", runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
       - eval_time: 3m
         alertname: WebkitAuditPluginQuarantined
         exp_alerts: []
@@ -204,7 +204,7 @@ tests:
         alertname: WebkitAuditPluginQuarantined
         exp_alerts:
           - exp_labels: {plugin: inventory, reason: duplicate, severity: warning, category: security}
-            exp_annotations: {summary: "Audit của plugin inventory bị cách ly (duplicate) trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+            exp_annotations: {summary: "Audit của plugin inventory bị cách ly (duplicate) trên w-webkit", runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
       - eval_time: 3m
         alertname: WebkitAuditPluginForged
         exp_alerts: []
@@ -212,7 +212,7 @@ tests:
         alertname: WebkitAuditPluginForged
         exp_alerts:
           - exp_labels: {plugin: evil, severity: critical, category: security}
-            exp_annotations: {summary: "Plugin evil ghi audit giả (MAC sai) trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+            exp_annotations: {summary: "Plugin evil ghi audit giả (MAC sai) trên w-webkit", runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
   # Q1: next month's audit partition missing 7 days ahead (two pods report the same coverage; min, not sum)
   - interval: 1m
     input_series:
@@ -258,7 +258,7 @@ tests:
         alertname: WebkitJobQueueDelayed
         exp_alerts:
           - exp_labels: {module: reports, severity: warning}
-            exp_annotations: {runbook: "docs/runbook.md#job-queue-bị-trễ", summary: "Job nền của module reports đang chờ quá lâu trên w-webkit"}
+            exp_annotations: {runbook: "docs/vi/runbook.md#job-queue-bị-trễ", summary: "Job nền của module reports đang chờ quá lâu trên w-webkit"}
   # Q2: connection budget above 80% for 15 minutes (one identical value per pod: max, not sum); per-plugin pool waits
   - interval: 1m
     input_series:
@@ -278,12 +278,12 @@ tests:
         alertname: WebkitDBConnectionBudgetHigh
         exp_alerts:
           - exp_labels: {namespace: n, severity: warning}
-            exp_annotations: {runbook: "docs/runbook.md#pool-db-chờ-kết-nối", summary: "Kế hoạch kết nối Postgres chiếm 90% max_connections trên w-webkit"}
+            exp_annotations: {runbook: "docs/vi/runbook.md#pool-db-chờ-kết-nối", summary: "Kế hoạch kết nối Postgres chiếm 90% max_connections trên w-webkit"}
       - eval_time: 20m
         alertname: WebkitDBPoolWaiting
         exp_alerts:
           - exp_labels: {namespace: n, pod: a, plugin: crm, severity: warning}
-            exp_annotations: {runbook: "docs/runbook.md#pool-db-chờ-kết-nối", summary: "Pod a chờ kết nối DB kéo dài (pool đầy, plugin crm) trên w-webkit"}
+            exp_annotations: {runbook: "docs/vi/runbook.md#pool-db-chờ-kết-nối", summary: "Pod a chờ kết nối DB kéo dài (pool đầy, plugin crm) trên w-webkit"}
   # 5xx ratio just above 1% (100 req/s, 1.1% errors): fires once it has held for 5m
   - interval: 1m
     input_series:

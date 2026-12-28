@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { anchors, check, internalIds, links, slug } from './docs-check.mjs';
+import { anchors, check, internalIds, links, slug, languages } from './docs-check.mjs';
 
 test('slugs follow GitHub', () => {
   assert.equal(slug('2.0b Nâng cấp, rollback và nhiều replica'), '20b-nâng-cấp-rollback-và-nhiều-replica');
@@ -68,14 +68,65 @@ test('internal IDs are found, legitimate tokens are not', () => {
 test('internal IDs fail only in reader-facing docs', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-check-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const files = ['README.md', 'docs/guides/core-api/a.md', 'docs/runbook.md', 'docs/DECISIONS.md', 'CHANGELOG.md', 'docs/improvement/TASKS.md'];
+  const files = ['README.md', 'docs/en/guides/core-api/a.md', 'docs/vi/runbook.md', 'docs/DECISIONS.md', 'CHANGELOG.md', 'docs/improvement/TASKS.md'];
   for (const rel of files) {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
     fs.writeFileSync(path.join(root, rel), 'ok\nsee SEC-02\n');
   }
   assert.deepEqual(check(root, files), [
     'README.md:2: internal ID: SEC-02',
-    'docs/guides/core-api/a.md:2: internal ID: SEC-02',
-    'docs/runbook.md:2: internal ID: SEC-02',
+    'docs/en/guides/core-api/a.md:2: internal ID: SEC-02',
+    'docs/vi/runbook.md:2: internal ID: SEC-02',
   ]);
+});
+
+const tree = (t, files) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-check-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const [rel, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), text);
+  }
+  return languages(root, Object.keys(files));
+};
+const EN = '# Title\n\n**English** · [Tiếng Việt](../vi/a.md)\n\nSet the "Tên máy chủ" field for Nguyễn Văn.\n\n```sh\nls # liệt kê mọi tệp\n```\n';
+const VI = '# Tiêu đề\n\n[English](../en/a.md) · **Tiếng Việt**\n\nĐặt trường tên máy chủ.\n\n```sh\nls # list every file of the current directory, one per line\n```\n';
+
+test('two versions in step pass, and a one-language document is left alone', (t) => {
+  assert.deepEqual(
+    tree(t, { 'docs/en/a.md': EN, 'docs/vi/a.md': VI, 'README.md': '# A\n', 'README.vi.md': '# B\n', 'docs/DECISIONS.md': 'Quyết định đã được ghi lại\n' }),
+    [],
+  );
+});
+
+test('a missing version fails in both directions', (t) => {
+  assert.deepEqual(tree(t, { 'docs/en/a.md': '# A\n', 'docs/vi/b.md': '# B\n', 'SECURITY.vi.md': '# C\n' }), [
+    'docs/vi/b.md: no English version (docs/en/b.md)',
+    'SECURITY.vi.md: no English version (SECURITY.md)',
+    'docs/en/a.md: no Vietnamese version (docs/vi/a.md)',
+  ]);
+});
+
+test('different headings and code blocks fail', (t) => {
+  assert.deepEqual(tree(t, { 'docs/en/a.md': `${EN}\n## More\n`, 'docs/vi/a.md': `${VI}\n### Thêm\n\n\`\`\`\nx\n\`\`\`\n` }), [
+    'docs/vi/a.md: headings differ from docs/en/a.md (2 and 2), from heading 2',
+    'docs/vi/a.md: 2 code block(s), docs/en/a.md has 1',
+  ]);
+});
+
+test('mixed text and links to the other language fail', (t) => {
+  assert.deepEqual(
+    tree(t, {
+      'docs/en/a.md': `${EN}\nĐoạn này chưa được dịch.\n\nSee [b](../vi/b.md).\n`,
+      'docs/vi/a.md': `${VI}\nThis paragraph is still written in English, not Vietnamese.\n\nXem [b](../en/b.md).\n`,
+      'docs/en/b.md': '# B\n',
+      'docs/vi/b.md': '# B\n',
+    }),
+    [
+      'docs/en/a.md:11: Vietnamese text in the English version',
+      'docs/en/a.md:13: links to the other language: ../vi/b.md',
+      'docs/vi/a.md:11: not translated into Vietnamese',
+      'docs/vi/a.md:13: links to the other language: ../en/b.md',
+    ],
+  );
 });

@@ -1,12 +1,14 @@
 # @hieunyit/webkit-testkit
 
-Bộ công cụ test frontend: render một module trong app shell thật với quyền và API giả, và kiểm mọi route bị chặn khi thiếu quyền. Chỉ dùng trong test. Nó không thay test quyền phía server.
+**English** · [Tiếng Việt](https://github.com/hieunyit/webkit/blob/master/web/packages/webkit-testkit/README.vi.md)
 
-> **Chưa publish.** Gói này chưa có trên registry nào ([quy trình phát hành](https://github.com/hieunyit/webkit/blob/master/docs/RELEASING.md)). Hiện dùng trong workspace `web/` của repo, hoặc qua `create-webkit-app --webkit-path <checkout>` (dependency `file:`).
+Frontend test tools: render a module in the real app shell with fake permissions and a fake API, and check that every route is blocked without its permission. For tests only. It does not replace server-side permission tests.
 
-## Dùng trong repo
+> **Not published yet.** This package is not on any registry ([release process](https://github.com/hieunyit/webkit/blob/master/docs/en/RELEASING.md)). For now use it inside the repository's `web/` workspace, or through `create-webkit-app --webkit-path <checkout>` (a `file:` dependency).
 
-Trong workspace `web/`, gói được nối sẵn. Cài và build:
+## Using it in the repository
+
+The package is already linked inside the `web/` workspace. Install and build:
 
 ```sh
 cd web
@@ -14,22 +16,22 @@ npm ci
 npm run build:libs
 ```
 
-Import từ tên gói `@hieunyit/webkit-testkit`. Chỉ có điểm vào `.`; đừng import sâu vào `src/`.
+Import from the package name `@hieunyit/webkit-testkit`. The only entry point is `.`; do not import deep paths in `src/`.
 
-Peer dependencies: `react`, `react-dom` (`^18.3.0 || ^19.0.0`), `@testing-library/react` (`^16.1.0`). Môi trường test cần DOM (repo dùng Vitest + jsdom).
+Peer dependencies: `react`, `react-dom` (`^18.3.0 || ^19.0.0`), `@testing-library/react` (`^16.1.0`). The test environment needs a DOM (this repository uses Vitest + jsdom).
 
-## Export
+## Exports
 
-| Export | Việc |
+| Export | What it does |
 |---|---|
-| `renderModule` | Render module với quyền và API giả |
-| `checkRoutePermissions` | Kiểm 403 của mọi route |
-| `mockApi`, `jsonResponse` | `fetch` giả và response giả |
-| Kiểu | `MockRoutes`, `MockHandler`, `MockApi`, `RenderModuleOptions`, `RenderModuleResult`, `RoutePermissionCheck` |
+| `renderModule` | Renders a module with fake permissions and a fake API |
+| `checkRoutePermissions` | Checks the 403 of every route |
+| `mockApi`, `jsonResponse` | A fake `fetch` and fake responses |
+| Types | `MockRoutes`, `MockHandler`, `MockApi`, `RenderModuleOptions`, `RenderModuleResult`, `RoutePermissionCheck` |
 
-Tham chiếu: [webkit-testkit](https://github.com/hieunyit/webkit/blob/master/docs/reference/web/webkit-testkit.md).
+Reference: [webkit-testkit](https://github.com/hieunyit/webkit/blob/master/docs/en/reference/web/webkit-testkit.md).
 
-## Ví dụ
+## Example
 
 ```tsx
 import { expect, it } from 'vitest';
@@ -39,7 +41,7 @@ import { renderModule } from '@hieunyit/webkit-testkit';
 
 const notes = defineModule({
   id: 'notes',
-  routes: [{ path: '/notes', page: async () => ({ default: () => <h1>Ghi chú</h1> }), permission: 'note:read' }],
+  routes: [{ path: '/notes', page: async () => ({ default: () => <h1>Notes</h1> }), permission: 'note:read' }],
 });
 
 it('denies the page without permission', async () => {
@@ -48,11 +50,11 @@ it('denies the page without permission', async () => {
 });
 ```
 
-Chạy trong repo: `cd web && npm test -- <đường dẫn file>`.
+To run it in the repository: `cd web && npm test -- <file path>`.
 
-## Xem thêm
+## See also
 
-- [Test thật của plugin inventory](https://github.com/hieunyit/webkit/blob/master/web/apps/demo/src/inventory.testkit.test.tsx)
-- Danh sách export đầy đủ: [web/api-surface/webkit-testkit.api.txt](https://github.com/hieunyit/webkit/blob/master/web/api-surface/webkit-testkit.api.txt)
+- [The real test of the inventory plugin](https://github.com/hieunyit/webkit/blob/master/web/apps/demo/src/inventory.testkit.test.tsx)
+- Full list of exports: [web/api-surface/webkit-testkit.api.txt](https://github.com/hieunyit/webkit/blob/master/web/api-surface/webkit-testkit.api.txt)
 
-Giấy phép MIT.
+MIT license.

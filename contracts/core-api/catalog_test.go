@@ -133,11 +133,13 @@ func TestCoreAPIGeneratedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	docs, err := c.Docs(read(DocsFile))
-	if err != nil {
-		t.Fatal(err)
+	generated := map[string][]byte{CompatibilityFile: c.Snapshot().Render(), PluginSchemaFile: schema}
+	for _, rel := range []string{DocsFileEN, DocsFileVI} {
+		if generated[rel], err = c.Docs(rel, read(rel)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	for rel, want := range map[string][]byte{CompatibilityFile: c.Snapshot().Render(), PluginSchemaFile: schema, DocsFile: docs} {
+	for rel, want := range generated {
 		if bytes.Equal(read(rel), want) {
 			continue
 		}

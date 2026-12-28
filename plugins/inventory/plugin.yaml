@@ -61,7 +61,7 @@ capabilities:
   saved_filters: [resources]
   settings: ["inventory.*"]
   slots: [home.widgets, list.bulkActions, context.switcher, search.result]
-  # R2 (docs/guides/reporting.md): reporting dataset inventory.resources (Extensions.Datasets) and the view
+  # R2 (docs/en/guides/reporting.md): reporting dataset inventory.resources (Extensions.Datasets) and the view
   # inventory_api.resources_summary other plugins may read with plugin_read: [inventory.resources_summary]
   datasets: [inventory.resources]
   exports: [resources_summary]

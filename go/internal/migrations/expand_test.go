@@ -52,7 +52,7 @@ func TestExpandOnlyCoreMigrations(t *testing.T) {
 		}
 		for _, v := range r.Violations {
 			t.Errorf("core/%s: %s. The previous release must keep working on this schema; if this is deliberate, "+
-				"make the first line %q (docs/runbook.md 2.0b)", n, v, exceptionMarker+" <reason>")
+				"make the first line %q (docs/en/runbook.md 2.0b)", n, v, exceptionMarker+" <reason>")
 		}
 	}
 }

@@ -1488,7 +1488,7 @@ export function EditDialog({ itemId, canWrite, onClose }: { itemId: string; canW
 
   const directoryGo = goSrc(`package backend
 
-// Owner names through the Directory SDK (docs/guides/core-api/directory.md): plugin.yaml declares
+// Owner names through the Directory SDK (docs/en/guides/core-api/directory.md): plugin.yaml declares
 // capabilities.use: [iam.directory] (core_api.users_public + users_directory, no e-mail), so the plugin role may read
 // user names; module.UserNames reads every owner of a page in one batched query (chunks of
 // module.DirectoryMaxBatch ids), never one query per row.

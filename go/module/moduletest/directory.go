@@ -8,7 +8,7 @@ package moduletest
 //	deps := module.Deps{Directory: dir.Directory()}
 //	dir.Deny("users_directory") // Search / Page now return a *module.PermissionError
 //
-// The real implementation is the plugin's own database role (docs/guides/core-api/directory.md); the fake follows
+// The real implementation is the plugin's own database role (docs/en/guides/core-api/directory.md); the fake follows
 // the same contract, except that it never touches SQL.
 
 import (

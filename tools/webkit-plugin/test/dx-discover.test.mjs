@@ -55,7 +55,7 @@ test('CLI: capabilities describe prints; an unknown name is a coded error with a
   const bad = run('capabilities', 'describe', 'groupz.thing');
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /^webkit-plugin: error WEBKIT-CAP-001: /);
-  assert.match(bad.stderr, /\n {2}docs: docs\/guides\/plugin-profiles\.md/);
+  assert.match(bad.stderr, /\n {2}docs: docs\/en\/guides\/plugin-profiles\.md/);
   const json = run('capabilities', 'list', '--json');
   assert.deepEqual(Object.keys(JSON.parse(json.stdout).profiles).sort(), ['internal@1', 'internal@2', 'standard@1']);
 });
@@ -82,7 +82,7 @@ test('problems: registered codes, standard format, report counts', () => {
   assert.deepEqual(formatProblem(e), [
     'error WEBKIT-PERM-002: Plugin "assets" cannot search users',
     '  hint: webkit-plugin add capability iam.directory',
-    '  docs: docs/guides/core-api/directory.md',
+    '  docs: docs/en/guides/core-api/directory.md',
   ]);
   const r = new Report();
   r.section('S');

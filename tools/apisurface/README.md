@@ -1,10 +1,10 @@
 # apisurface
 
-Gate tương thích API public: so snapshot chữ ký của PR với nhánh gốc. Thay đổi không tương thích làm job CI fail, trừ khi PR có nhãn `api-break-approved` và thêm mục vào `docs/DECISIONS.md`.
+The compatibility gate of the public API: it compares the signature snapshots of a PR with the base branch. An incompatible change fails the CI job unless the PR has the label `api-break-approved` and adds a section to `docs/DECISIONS.md`.
 
 ```sh
-node tools/apisurface/classify.mjs --base <git-ref> --dir <thư mục snapshot>
+node tools/apisurface/classify.mjs --base <git-ref> --dir <snapshot directory>
 node --test tools/apisurface/classify.test.mjs
 ```
 
-Cập nhật snapshot Go: `make api-surface-update`. Xem [tương thích](../../docs/COMPATIBILITY.md).
+Update the Go snapshot with `make api-surface-update`. See [compatibility](../../docs/en/COMPATIBILITY.md).

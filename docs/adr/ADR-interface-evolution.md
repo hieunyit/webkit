@@ -5,7 +5,7 @@
 
 ## Context
 
-`docs/guides/public-api.md` promises that public packages only grow inside a major. For an interface that is not
+`docs/vi/guides/public-api.md` promises that public packages only grow inside a major. For an interface that is not
 enough: adding a method is harmless to code that *calls* it and breaks code that *implements* it. `Router.Batch` was
 added to `module.Router` this way (DECISIONS) and any downstream implementation of `Router` stopped compiling. Without
 a rule, neither a reviewer nor a signature gate (ARC-03) can tell the two cases apart.

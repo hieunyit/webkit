@@ -1,11 +1,11 @@
 # Changesets
 
-Thư mục này do `@changesets/cli` quản lý. Mỗi thay đổi đáng ghi nhận của các gói `@hieunyit/webkit-*` cần một file changeset:
+This directory is managed by `@changesets/cli`. Every notable change of the `@hieunyit/webkit-*` packages needs a changeset file:
 
 ```sh
 cd web
-npm run changeset          # chọn gói, mức bump (patch/minor/major) và viết mô tả
+npm run changeset          # choose packages, the bump (patch/minor/major) and write a description
 ```
 
-Cấu hình ở `config.json`: các gói `@hieunyit/webkit-*` có version cố định chung (`fixed`), publish với `access: restricted`, nhánh gốc `master`.
-Quy trình phát hành (chưa kích hoạt): `docs/RELEASING.md`.
+The configuration is in `config.json`: the `@hieunyit/webkit-*` packages share one version (`fixed`), are published with `access: restricted`, and the base branch is `master`.
+Release process: `docs/en/RELEASING.md`.

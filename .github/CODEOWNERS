@@ -29,7 +29,7 @@
 # need a code owner. A trusted plugin also needs its whole tree here (`webkit-plugin new --isolation trusted` adds
 # `/plugins/<id>/ @owner`; `webkit-plugin check` refuses a trusted plugin with an uncovered file). No plugin of this
 # repository is trusted today. These rules block nothing on their own: branch protection of the default branch must
-# require the `plugins` CI job and "Require review from Code Owners" (docs/guides/plugin-isolation.md).
+# require the `plugins` CI job and "Require review from Code Owners" (docs/en/guides/plugin-isolation.md).
 /cmd/server/                    @hieunyit
 /plugins/*/plugin.yaml          @hieunyit
 # The code that applies the level (go/webkit), the plugin migration guard with the core's own grants, and CI gates.

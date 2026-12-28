@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// webkit-plugin: new | sync | add | check | capabilities | explain | doctor | preflight | dev (docs/guides/plugins.md, section CLI).
+// webkit-plugin: new | sync | add | check | capabilities | explain | doctor | preflight | dev (docs/en/guides/plugins.md, section CLI).
 // Plugin management and local developer lookups (docs/ai/DEVELOPER-MCP.md).
 import { findRoot, missingGoDeps, CliError } from '../lib/util.mjs';
 import { loadPlugins } from '../lib/manifest.mjs';

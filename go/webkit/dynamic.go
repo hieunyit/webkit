@@ -7,7 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Hand-written SQL of the bootstrap CLI (create-admin, reset-mfa), kept in this one file per docs/CONVENTIONS.md.
+// Hand-written SQL of the bootstrap CLI (create-admin, reset-mfa), kept in this one file per docs/en/CONVENTIONS.md.
 //
 // Why not sqlc: these statements belong to no component. The users table is owned by iam and role_bindings by rbac, while
 // package webkit is the wiring layer (it has no store/ of its own and must not import the components' internal stores).

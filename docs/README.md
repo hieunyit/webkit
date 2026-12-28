@@ -1,26 +1,9 @@
-# Mục lục tài liệu
+# webkit documentation / Tài liệu webkit
 
-Bắt đầu từ [README của repo](../README.md). Chạy lần đầu: [getting-started](getting-started.md). Viết code bằng agent: [docs/ai/INDEX.md](ai/INDEX.md).
+| English | Tiếng Việt |
+|---|---|
+| [Documentation index](en/README.md) | [Mục lục tài liệu](vi/README.md) |
 
-## Sản phẩm (dành cho người dùng webkit)
+`en/` and `vi/` hold the same pages at the same paths. Everything else in this directory is an internal record kept in one language; both indexes list it.
 
-- [Kiến trúc](ARCHITECTURE.md), [quy ước](CONVENTIONS.md), [tương thích và phiên bản](COMPATIBILITY.md), [đặc tả](spec.md)
-- [Hướng dẫn](guides/): [viết module](guides/module-authoring.md), [plugin](guides/plugins.md), [API công khai](guides/public-api.md), [nâng cấp](guides/upgrading.md)
-- Tham chiếu: [SDK Go](reference/go/README.md), [SDK web](reference/web/README.md), [cấu hình](reference/config.md)
-- Gặp lỗi: [xử lý sự cố](guides/troubleshooting.md)
-
-## Vận hành
-
-- [Runbook](runbook.md), [diễn tập](drills.md), [hiệu năng](PERF.md), [phát hành](RELEASING.md)
-
-## Quyết định
-
-- [DECISIONS](DECISIONS.md), [ADR](adr/), [thiết kế](architecture/)
-
-## Nội bộ / lịch sử
-
-Không phải tài liệu sản phẩm, có thể lỗi thời và không được dùng làm mô tả hành vi hiện tại.
-
-- [progress](internal/progress/README.md), [review-ext](internal/review-ext/README.md), [archive](archive/README.md)
-- [plans](plans/README.md), [improvement](improvement/README.md)
-- `COMPLIANCE*.md`, `SECURITY-REVIEW.md`, `ui-mockup-*.md`: báo cáo đối chiếu tại một thời điểm
+`en/` và `vi/` có cùng bộ trang, cùng đường dẫn. Phần còn lại của thư mục này là hồ sơ nội bộ, mỗi file một ngôn ngữ, được liệt kê trong cả hai mục lục.

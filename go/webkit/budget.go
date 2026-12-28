@@ -165,7 +165,7 @@ func (a *App) checkConnBudget(ctx context.Context, export func(planned, limit, r
 
 // checkSessionParams warns when the pool's sessions do not run with db.statement_timeout (SEC-20) or jit=off (G6): a
 // transaction pooler (PgBouncer) drops startup parameters (ignore_startup_parameters), so behind one they must be set
-// on the app role instead (ALTER ROLE ... SET, docs/guides/pgbouncer.md). plan_cache_mode is not checked: Webkit no
+// on the app role instead (ALTER ROLE ... SET, docs/en/guides/pgbouncer.md). plan_cache_mode is not checked: Webkit no
 // longer sets it (the queries that need custom plans ask for them, db.CustomPlans).
 func (a *App) checkSessionParams(ctx context.Context) {
 	if a.pool == nil {
@@ -183,7 +183,7 @@ func (a *App) checkSessionParams(ctx context.Context) {
 	if err != nil || got != want || jit != "off" {
 		a.log.Error("db sessions do not carry the configured settings (startup parameters dropped by a connection pooler?): "+
 			"set them on the app role, e.g. ALTER ROLE <app role> SET statement_timeout = '10s'; SET jit = off "+
-			"(docs/guides/pgbouncer.md)", "statement_timeout", st, "want", want.String(), "jit", jit)
+			"(docs/en/guides/pgbouncer.md)", "statement_timeout", st, "want", want.String(), "jit", jit)
 	}
 }
 

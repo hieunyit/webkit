@@ -31,7 +31,7 @@ Test Go cần DB chạy với Postgres test riêng: đặt `WEBKIT_TEST_DB` (`WE
 
 ## Bằng chứng theo loại thay đổi
 
-Chỉ dùng các mục liên quan đến thay đổi. Đối chiếu [quy ước dự án](../CONVENTIONS.md) nếu cần chi tiết.
+Chỉ dùng các mục liên quan đến thay đổi. Đối chiếu [quy ước dự án](../vi/CONVENTIONS.md) nếu cần chi tiết.
 
 | Thay đổi | Bằng chứng nên có |
 |---|---|

@@ -18,7 +18,7 @@ import (
 //
 // goose runs all statements of such a file on one connection, so a SET before the first statement and a RESET (back to
 // the value the session was opened with) after the last one are enough. Files that mix CONCURRENTLY with other DDL keep
-// lock_timeout off for that DDL as well: keep them apart (docs/guides/module-authoring.md).
+// lock_timeout off for that DDL as well: keep them apart (docs/en/guides/module-authoring.md).
 type concurrentIndexFS struct{ fs.FS }
 
 var (

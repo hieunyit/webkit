@@ -165,7 +165,7 @@ func (a *App) pluginDBPool(m *module.PluginManifest) int {
 
 // provisionPlugins runs at migrate time, after every plugin schema is migrated: it creates or updates the login
 // role of each compiled plugin, its grants on core_api and its own schema, and its core.plugin_grants allowlists
-// (pluginiso.Provision). The migrate role needs CREATEROLE (docs/runbook.md); the app role never runs this.
+// (pluginiso.Provision). The migrate role needs CREATEROLE (docs/en/runbook.md); the app role never runs this.
 func (a *App) provisionPlugins(ctx context.Context) error {
 	for _, c := range a.comps {
 		// Only modules registered with UsePlugin: a plugin type wired with Use (tests, single-binary apps) is a plain

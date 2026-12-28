@@ -152,7 +152,7 @@ function sqlChecks(root, p, report) {
     report.ok('plugin SQL passes the scan of webkit-plugin check');
   } catch (e) {
     if (!(e instanceof CliError)) throw e;
-    for (const l of e.message.split('\n')) report.error('WEBKIT-SQL-001', l, { hint: 'only the plugin schema; no DO/EXECUTE/$$, core.*, roles, search_path (docs/guides/plugins.md, check)' });
+    for (const l of e.message.split('\n')) report.error('WEBKIT-SQL-001', l, { hint: 'only the plugin schema; no DO/EXECUTE/$$, core.*, roles, search_path (docs/en/guides/plugins.md, check)' });
   }
   for (const w of warnings) report.warn('WEBKIT-SQL-001', w.replace(/^warning: /, ''));
 }

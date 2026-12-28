@@ -162,7 +162,7 @@ func ensureRole(ctx context.Context, tx pgx.Tx, g Grants, verifier string) error
 		if !admin {
 			return fmt.Errorf("pluginiso: provision %s: role %s exists but the migrate role %s cannot manage it (PostgreSQL 16+: "+
 				"CREATEROLE needs ADMIN OPTION on a role it did not create); run once as a superuser: GRANT %s TO %s WITH ADMIN OPTION "+
-				"(docs/runbook.md §2.1b)", g.ID, role, me, ident(role), ident(me))
+				"(docs/en/runbook.md §2.1b)", g.ID, role, me, ident(role), ident(me))
 		}
 	}
 	if exists {

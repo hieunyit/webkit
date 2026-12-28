@@ -8,8 +8,8 @@
 - **Status: Accepted 2026-12-13 by the maintainer** ("Thêm cho tôi redis vào core đi"), as an **optional** store:
   PostgreSQL stays the only required one and the default. The adoption thresholds below are now guidance for operators
   (when turning Redis on pays off), no longer a condition for building it. See "Implementation" for what exists.
-- Date: 2026-12-12. Author: Q2 (DB/ops). Related: docs/PERF.md "Q — DBA", docs/guides/pgbouncer.md,
-  docs/guides/postgres-tuning.md.
+- Date: 2026-12-12. Author: Q2 (DB/ops). Related: docs/PERF.md "Q — DBA", docs/en/guides/pgbouncer.md,
+  docs/en/guides/postgres-tuning.md.
 
 ## Context
 
@@ -53,7 +53,7 @@ Adopt Redis for a concern when **any** of these holds at the daily peak hour, af
 | Latency budget | p95 of `POST /auth/sessions` or keyed writes where the throttle/idempotency statements are > 20% of the request's DB time | spec 9.2 budget at risk |
 | Replicas | `db.expected_replicas` | > 20 pods, where the per-pod memory limiter (`limits.api_per_minute`) is no longer an acceptable approximation of a cluster limit |
 
-Before adopting, apply in order: PgBouncer for connection count (docs/guides/pgbouncer.md); per-table autovacuum and
+Before adopting, apply in order: PgBouncer for connection count (docs/en/guides/pgbouncer.md); per-table autovacuum and
 `fillfactor` (Q1); batching (as done for the bulk-read counter); `UNLOGGED` for `core.rate_limits` (counters may be
 lost on crash; one DDL, no new technology). Only if the thresholds still hold, adopt Redis.
 
@@ -88,7 +88,7 @@ lost on crash; one DDL, no new technology). Only if the thresholds still hold, a
   production (but see fallback: losing it must not take the app down).
 - TLS (`rediss://`) mandatory when `app.deploy_env=production`, with CA verification, same rule as `db.url` (SEC-18).
 - ACL user per deployment with only the commands used, on key pattern `wk:<release>:*`. The exact list lives in
-  docs/guides/redis.md and `TestRedis_DocumentedACL*` keeps it complete (the job stream added the `x*` commands); password from the Secret (`WEBKIT_REDIS_URL`, env only, never in webkit.yaml).
+  docs/vi/guides/redis.md and `TestRedis_DocumentedACL*` keeps it complete (the job stream added the `x*` commands); password from the Secret (`WEBKIT_REDIS_URL`, env only, never in webkit.yaml).
 - `maxmemory-policy volatile-ttl` (every key has a TTL); persistence not required for counters, AOF `everysec`
   recommended when idempotency keys move (a lost key re-executes a retried write within 24 h).
 - NetworkPolicy egress rule to the Redis endpoint only; metrics `webkit_redis_*` (latency, errors, fallbacks) and
@@ -126,7 +126,7 @@ lost on crash; one DDL, no new technology). Only if the thresholds still hold, a
 | Step | State |
 |---|---|
 | 1. `go/internal/platform/rediskit`: client (TLS rule, 50 ms per operation, fail-fast cooldown of 1 s after an error, hashed keys) and `Limiter` (`Limiter`, `Counter`, `BatchCounter` in one Lua script) | done, tested against Redis 7.2 (`WEBKIT_TEST_REDIS`) |
-| 2. Wiring: `WEBKIT_REDIS_URL`, metrics (hit ratio, latency, fallbacks), Helm values and NetworkPolicy, CI service, guide | done 2026-12-14: `go/webkit/redis.go`, docs/guides/redis.md |
+| 2. Wiring: `WEBKIT_REDIS_URL`, metrics (hit ratio, latency, fallbacks), Helm values and NetworkPolicy, CI service, guide | done 2026-12-14: `go/webkit/redis.go`, docs/vi/guides/redis.md |
 | 3. **Read cache of session + permission checks** (the 2 lookups every authenticated read repeats) | done 2026-12-14: `go/internal/core/auth/principalcache.go`, `principalinvalidate.go`; numbers in docs/PERF.md |
 | 4. **Dataset reports**: result cache shared by pods, one query for concurrent identical requests, cluster-wide cap | to do |
 | 5. Cache helper for slow, rarely changing reads of core and plugins (counts, lookups), namespaced per plugin | to do |

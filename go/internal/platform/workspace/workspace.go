@@ -14,7 +14,7 @@
 //
 // The quota is enforced for the writes that go through module.Workspace of one Manager. Plugin code runs in-process
 // and can still call the os package: a hard disk limit for it needs the operating system or the container
-// (docs/guides/plugins.md).
+// (docs/en/guides/plugins.md).
 package workspace
 
 import (

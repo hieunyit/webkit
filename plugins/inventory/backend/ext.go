@@ -210,7 +210,7 @@ func idOf(p *uuid.UUID) uuid.UUID {
 	return *p
 }
 
-// resourcesDataset is the reporting dataset "inventory.resources" (R2, docs/guides/reporting.md): resource counts by
+// resourcesDataset is the reporting dataset "inventory.resources" (R2, docs/en/guides/reporting.md): resource counts by
 // kind, status and env label, narrowed to the customers where the actor holds resource:read (scope-aware, like the
 // list). It has the shape of the exported view inventory_api.resources_summary but reads the table on the plugin's
 // own pool (Deps.DB), so the time it takes counts against the plugin's limits, not the core's.

@@ -311,28 +311,30 @@ func TestCoreAPIDirectoryFunctions(t *testing.T) {
 	}
 }
 
-// TestCoreAPIDirectoryGuideSQL runs every ```sql block of docs/guides/core-api/directory.md (the documented examples
+// TestCoreAPIDirectoryGuideSQL runs every ```sql block of guides/core-api/directory.md, both languages (the documented examples
 // must parse, type-check and run against the migrated schema; in a transaction rolled back, as the core role).
 func TestCoreAPIDirectoryGuideSQL(t *testing.T) {
 	pool := connectDB(t)
 	ctx := context.Background()
-	raw, err := os.ReadFile("../../../../docs/guides/core-api/directory.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	blocks := sqlBlockRe.FindAllStringSubmatch(string(raw), -1)
-	if len(blocks) < 5 {
-		t.Fatalf("%d sql blocks in the guide", len(blocks))
-	}
-	for i, b := range blocks {
-		tx, err := pool.Begin(ctx)
+	for _, lang := range []string{"en", "vi"} {
+		raw, err := os.ReadFile("../../../../docs/" + lang + "/guides/core-api/directory.md")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := tx.Exec(ctx, b[1]); err != nil {
-			t.Errorf("guide sql block %d: %v\n%s", i+1, err, b[1])
+		blocks := sqlBlockRe.FindAllStringSubmatch(string(raw), -1)
+		if len(blocks) < 5 {
+			t.Fatalf("%d sql blocks in the %s guide", len(blocks), lang)
 		}
-		_ = tx.Rollback(ctx)
+		for i, b := range blocks {
+			tx, err := pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.Exec(ctx, b[1]); err != nil {
+				t.Errorf("%s guide sql block %d: %v\n%s", lang, i+1, err, b[1])
+			}
+			_ = tx.Rollback(ctx)
+		}
 	}
 }
 

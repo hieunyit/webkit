@@ -8,11 +8,11 @@ Lấy đúng một chủ đề bằng CLI: `node tools/webkit-plugin/bin/webkit-
 
 | Cần làm | Đọc trước | Chủ đề | Đọc thêm |
 |---|---|---|---|
-| Biết luật cứng và bằng chứng cần có | [Quy tắc](RULES.md) | `rules` | [Quy ước](../CONVENTIONS.md) |
-| Chạy, sinh mã, test, gate | [Lệnh](TASKS.md) | `tasks` | [Vòng lặp dev](../guides/dev-loop.md) |
+| Biết luật cứng và bằng chứng cần có | [Quy tắc](RULES.md) | `rules` | [Quy ước](../vi/CONVENTIONS.md) |
+| Chạy, sinh mã, test, gate | [Lệnh](TASKS.md) | `tasks` | [Vòng lặp dev](../vi/guides/dev-loop.md) |
 | Hiểu các lớp, đi theo một request | [Kiến trúc](ARCHITECTURE.md) | `architecture` | [Quyết định](../DECISIONS.md) |
 | Tìm chữ ký, props, capability, lệnh | [Tra cứu](LOOKUP.md) | — | [Developer MCP](DEVELOPER-MCP.md) |
-| Chọn module hay plugin | [Bảng quyết định](../guides/module-vs-plugin.md) | — | [Cách ly plugin](../guides/plugin-isolation.md) |
+| Chọn module hay plugin | [Bảng quyết định](../vi/guides/module-vs-plugin.md) | — | [Cách ly plugin](../vi/guides/plugin-isolation.md) |
 
 ## Ví dụ đầu cuối
 
@@ -28,7 +28,7 @@ Lấy đúng một chủ đề bằng CLI: `node tools/webkit-plugin/bin/webkit-
 | Cần làm | Đọc trước | Chủ đề | Đọc thêm |
 |---|---|---|---|
 | CRUD, thêm trường | [CRUD](backend/crud.md) | `crud` | [Ví dụ](examples/simple-crud.md) |
-| SQL, JOIN, migration | [Database](backend/database.md) | `database` | [Danh bạ SQL](../guides/core-api/directory.md) |
+| SQL, JOIN, migration | [Database](backend/database.md) | `database` | [Danh bạ SQL](../vi/guides/core-api/directory.md) |
 | Đọc user, group | [Directory](backend/directory.md) | `directory` | [Gán người dùng](examples/user-assignment.md) |
 | Quyền, scope, 403 | [Quyền](backend/permissions.md) | `permissions` | [Quyền UI](frontend/permissions.md) |
 | Ghi dữ liệu có audit | [Audit](backend/audit.md) | `audit` | [`module.Write`](../../go/module/write.go) |
@@ -36,17 +36,17 @@ Lấy đúng một chủ đề bằng CLI: `node tools/webkit-plugin/bin/webkit-
 | Phát và nhận sự kiện | [Events](backend/events.md) | `events` | [Jobs](backend/jobs.md) |
 | Thông báo, inbox | [Notify](backend/notifications.md) | `notifications` | [Toast](../../web/packages/webkit-ui/src/components/Toast.tsx) |
 | Lưu file | [Storage](backend/storage.md) | `storage` | [Upload UI](frontend/uploads.md) |
-| Dataset, báo cáo | [Datasets](backend/datasets.md) | `datasets` | [Reporting](../guides/reporting.md) |
-| Duyệt capability, plugin bị chặn | [Vòng đời plugin](backend/plugin-lifecycle.md) | `plugin-lifecycle` | [Plugin](../guides/plugins.md) |
-| Route, đọc body, validate, mã lỗi | [Route và lỗi](backend/routes-and-errors.md) | `routes-and-errors` | [Tham chiếu httpx](../reference/go/httpx.md) |
+| Dataset, báo cáo | [Datasets](backend/datasets.md) | `datasets` | [Reporting](../vi/guides/reporting.md) |
+| Duyệt capability, plugin bị chặn | [Vòng đời plugin](backend/plugin-lifecycle.md) | `plugin-lifecycle` | [Plugin](../vi/guides/plugins.md) |
+| Route, đọc body, validate, mã lỗi | [Route và lỗi](backend/routes-and-errors.md) | `routes-and-errors` | [Tham chiếu httpx](../vi/reference/go/httpx.md) |
 | Idempotency-Key, thao tác hàng loạt | [Batch và idempotency](backend/batch-and-idempotency.md) | `batch-and-idempotency` | [Bulk UI](frontend/bulk-actions.md) |
-| Cấu hình, setting, secret | [Config](backend/config.md) | `config` | [Khoá cấu hình](../reference/config.md) |
-| Gọi HTTP ra ngoài, integration | [HTTP ra ngoài](backend/http-egress.md) | `http-egress` | [Luật bảo mật plugin](../guides/plugin-security-rules.md) |
+| Cấu hình, setting, secret | [Config](backend/config.md) | `config` | [Khoá cấu hình](../vi/reference/config.md) |
+| Gọi HTTP ra ngoài, integration | [HTTP ra ngoài](backend/http-egress.md) | `http-egress` | [Luật bảo mật plugin](../vi/guides/plugin-security-rules.md) |
 | File tạm khi xử lý | [Workspace](backend/workspace.md) | `workspace` | [Jobs](backend/jobs.md) |
 | Tìm kiếm, quyền sở hữu, privacy, import/export | [Extensions](backend/extensions.md) | `extensions` | [`module.Extensions`](../../go/module/ext.go) |
-| Test backend | [Kiểm thử backend](backend/testing.md) | `testing` | [Tham chiếu testkit](../reference/go/testkit.md) |
-| Thao tác hàng loạt (hợp đồng API) | [Bulk actions](../guides/bulk-actions.md) | — | [Bulk UI](frontend/bulk-actions.md) |
-| MCP, token cá nhân | [MCP](../guides/mcp.md) | — | [Extensions](../../go/module/ext.go) |
+| Test backend | [Kiểm thử backend](backend/testing.md) | `testing` | [Tham chiếu testkit](../vi/reference/go/testkit.md) |
+| Thao tác hàng loạt (hợp đồng API) | [Bulk actions](../vi/guides/bulk-actions.md) | — | [Bulk UI](frontend/bulk-actions.md) |
+| MCP, token cá nhân | [MCP](../vi/guides/mcp.md) | — | [Extensions](../../go/module/ext.go) |
 
 ## Frontend
 
@@ -61,7 +61,7 @@ Lấy đúng một chủ đề bằng CLI: `node tools/webkit-plugin/bin/webkit-
 | Chữ vi/en, ngày số | [i18n](frontend/i18n.md) | `i18n` | [check-i18n](../../web/scripts/check-i18n.mjs) |
 | Ô trang chủ, số liệu | [Widget](frontend/widgets.md) | `frontend-widgets` | [Datasets](backend/datasets.md) |
 | Tải file lên | [Upload](frontend/uploads.md) | `frontend-uploads` | [Storage](backend/storage.md) |
-| Chọn nhiều dòng, import, export | [Bulk](frontend/bulk-actions.md) | `frontend-bulk` | [Hợp đồng bulk](../guides/bulk-actions.md) |
+| Chọn nhiều dòng, import, export | [Bulk](frontend/bulk-actions.md) | `frontend-bulk` | [Hợp đồng bulk](../vi/guides/bulk-actions.md) |
 | Màu, token, sáng/tối | [Theming](frontend/theming.md) | `frontend-theming` | [tokens.css](../../web/packages/webkit-ui/src/styles/tokens.css) |
 | Test UI, e2e | [Kiểm thử](frontend/testing.md) | `frontend-testing` | [testkit](../../web/packages/webkit-testkit/src/index.tsx) |
 
@@ -69,9 +69,9 @@ Lấy đúng một chủ đề bằng CLI: `node tools/webkit-plugin/bin/webkit-
 
 | Cần | Đọc |
 |---|---|
-| Chữ ký, mặc định, lỗi của từng gói Go public | [SDK Go](../reference/go/README.md) |
-| Export của `@webkit/core`, `ui`, `app`, `testkit` | [SDK web](../reference/web/README.md) |
-| Khoá cấu hình `webkit.yaml` | [Cấu hình](../reference/config.md) |
+| Chữ ký, mặc định, lỗi của từng gói Go public | [SDK Go](../vi/reference/go/README.md) |
+| Export của `@webkit/core`, `ui`, `app`, `testkit` | [SDK web](../vi/reference/web/README.md) |
+| Khoá cấu hình `webkit.yaml` | [Cấu hình](../vi/reference/config.md) |
 
 ## Khi bị kẹt
 
@@ -79,4 +79,4 @@ Lấy đúng một chủ đề bằng CLI: `node tools/webkit-plugin/bin/webkit-
 2. `webkit-plugin doctor <id>` chỉ ra manifest, file sinh, lock và capability thiếu.
 3. [Tra symbol](LOOKUP.md) thay vì đoán chữ ký.
 4. Đọc test gần nhất với mã đang sửa.
-5. Tra [xử lý sự cố](../guides/troubleshooting.md) theo mã lỗi.
+5. Tra [xử lý sự cố](../vi/guides/troubleshooting.md) theo mã lỗi.

@@ -25,4 +25,4 @@ Run `make plugin-sync` after changing the manifest or the spec.
 Directory search with limit+1 paging, `Capabilities.Has/Require` (`permission_denied`), an actor-scoped core dataset
 (`reporting.iam`), an integration client (`capabilities.integrations: [dx_echo]`, policy approval modelled by
 `moduletest.Integrations`) and `Deps.Workspace` (quota, TTL). The fixture is test-only: this directory starts with `_`,
-so `webkit-plugin sync`, the server and the web build ignore it. See [plugin-dx-verification.md](../../docs/guides/plugin-dx-verification.md).
+so `webkit-plugin sync`, the server and the web build ignore it. See [plugin-dx-verification.md](../../docs/en/guides/plugin-dx-verification.md).
