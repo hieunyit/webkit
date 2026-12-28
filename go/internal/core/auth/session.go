@@ -53,10 +53,14 @@ type Session struct {
 	userName, userEmail string
 	userSuper           bool
 	userStatus          string
+	// noStepUp: policies.step_up is off, so the session counts as elevated without Reauthenticate. Set per request
+	// by the auth middleware.
+	noStepUp bool
 }
 
+// Elevated reports the step-up window, or true when policies.step_up is off. Callers check State themselves.
 func (s *Session) Elevated(now time.Time) bool {
-	return s.ElevatedUntil != nil && s.ElevatedUntil.After(now)
+	return s.noStepUp || s.ElevatedUntil != nil && s.ElevatedUntil.After(now)
 }
 
 // SessionID is the opaque cookie value; only its SHA-256 is stored (AUTH-06).

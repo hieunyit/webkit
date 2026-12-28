@@ -30,7 +30,7 @@ Every error is `problem+json` with a stable `code` and a `request_id`. Search fo
 | 401 `unauthenticated`, `session_expired`, `mfa_required` | Not signed in, session expired, MFA not passed | Sign in again; scripts use a [token](public-api.md) |
 | 403 `csrf_failed` | A write request with a cookie but no `Csrf-Token`, no `Origin`, or an `Origin` other than `app.base_url`. Common after changing the UI port | Set `WEBKIT_APP_BASE_URL` to exactly the address the browser opens. In web code use the [webkit-core client](../reference/web/core-api.md) |
 | 403 `permission_denied` | The caller lacks a permission. `required_permission` (or `required_role`) says which | Assign a role in the right scope. Do not loosen the route's permission to get past the error |
-| 403 `reauthentication_required` | A sensitive action needs re-authentication | Enter the MFA code and send again; the web client does this through the `onReauthRequired` hook |
+| 403 `reauthentication_required` | A sensitive action needs re-authentication (only with `policies.step_up: true`) | Enter the MFA code and send again; the web client does this through the `onReauthRequired` hook. The code opens a 15-minute window. Set `policies.step_up: false` (the default) to stop asking |
 | 403 `privacy_notice_required` | The privacy notice has not been accepted | Accept it in the UI |
 | 404 `plugin_disabled` | The plugin is not enabled, is waiting for approval, has failed or was tripped. The `state` field says which | See [Plugins](#plugins) |
 | 409 `idempotency_key_in_progress` | A request with the same key is running | Wait, then send again with the same key |

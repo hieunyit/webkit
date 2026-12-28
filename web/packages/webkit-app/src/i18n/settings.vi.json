@@ -74,7 +74,7 @@
     "tokenPermissions": "Quyền của token",
     "tokenPermissionsHint": "Chỉ hiện các quyền bạn đang có; token không thể vượt quyền của bạn.",
     "tokenScope": "Phạm vi (tuỳ chọn)",
-    "tokenScopeHint": "Dạng module.loại:id, để trống = toàn hệ thống",
+    "tokenScopeHint": "Chọn loại rồi tìm theo tên; để trống = toàn hệ thống",
     "tokenScopeInvalid": "Phạm vi phải có dạng module.loại:id",
     "tokenNeedPermission": "Chọn ít nhất một quyền",
     "tokenMaxExpiry": "Tối đa 90 ngày",

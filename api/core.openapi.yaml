@@ -4742,6 +4742,109 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /scope-kinds:
+    get:
+      operationId: listScopeKinds
+      summary: List the kinds of scope a role can be assigned in
+      x-summary-en: List scope kinds
+      tags: [rbac]
+      x-permission: authenticated # labels only, no objects
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Scope kinds registered by the core and the plugins, sorted by module and type
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                additionalProperties: false
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ScopeKind'
+                  next_page_token:
+                    type: string
+                  total_size:
+                    type: integer
+                    minimum: 0
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /scopes:search:
+    get:
+      operationId: searchScopes
+      summary: Find the objects of one scope kind by name, for assigning a role in them
+      x-summary-en: Search scope objects
+      tags: [rbac]
+      x-permission: authenticated # without `permission`, member:manage at some scope; objects are filtered in the handler
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          description: '`<module>.<type>`, as listed by GET /scope-kinds.'
+          schema:
+            type: string
+            maxLength: 200
+        - name: q
+          in: query
+          description: Text the name contains; empty lists the first objects.
+          schema:
+            type: string
+            maxLength: 200
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: permission
+          in: query
+          description: >-
+            Return the objects where the caller holds at least one of these permissions (the scope of a new API token).
+            Without it, the objects where the caller holds member:manage (the scope of a role assignment); a caller who
+            holds member:manage nowhere gets 403.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 50
+            items:
+              type: string
+              maxLength: 200
+      responses:
+        '200':
+          description: Matching objects, at most `limit`
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                additionalProperties: false
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ScopeRef'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
   /role-bindings:batchDelete:
     post:
       operationId: batchDeleteRoleBindings
@@ -8575,6 +8678,17 @@ components:
         id:
           $ref: '#/components/schemas/Id'
 
+    ScopeKind:
+      type: object
+      required: [module, type, label]
+      additionalProperties: false
+      properties:
+        module:
+          type: string
+        type:
+          type: string
+        label:
+          $ref: '#/components/schemas/I18n'
     ScopeRef:
       type: object
       required: [module, type, id, name]
@@ -8622,6 +8736,10 @@ components:
         elevated_until:
           $ref: '#/components/schemas/Timestamp'
           readOnly: true
+        is_step_up_required:
+          type: boolean
+          readOnly: true
+          description: Whether admin changes ask for the MFA code again (policies.step_up). Set on the current session (GET /auth/session); when false, every active session may make them and `elevated_until` stays unset unless the user re-authenticated.
         is_current:
           type: boolean
           readOnly: true

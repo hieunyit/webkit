@@ -519,6 +519,7 @@ type ScimTokenCreated = operations['createScimToken']['responses'][201]['content
 const ScimTokenInputSchema: z.ZodObject<{ expires_at: z.ZodISODateTime; name: z.ZodString; }, z.core.$strict>
 const ScimTokenSchema: z.ZodObject<{ id: z.ZodUUID; name: z.ZodString; prefix: z.ZodString; expires_at: z.ZodISODateTime; last_used_at: z.ZodOptional<z.ZodISODateTime>; created_at: z.ZodISODateTime; }, z.core.$strict>
 const ScopeInputSchema: z.ZodObject<{ module: z.ZodString; type: z.ZodString; id: z.ZodUUID; }, z.core.$strict>
+const ScopeKindSchema: z.ZodObject<{ module: z.ZodString; type: z.ZodString; label: z.ZodObject<{ vi: z.ZodString; en: z.ZodString; }, z.core.$strict>; }, z.core.$strict>
 type ScopeRef = S['ScopeRef']
 const ScopeRefSchema: z.ZodObject<{ module: z.ZodString; type: z.ZodString; id: z.ZodString; name: z.ZodString; path: z.ZodOptional<z.ZodString>; }, z.core.$strict>
 type SearchResultItem = S['SearchResult']

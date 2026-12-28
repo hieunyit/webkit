@@ -203,6 +203,8 @@ func (s *Service) humanProof(ctx context.Context, tx pgx.Tx, pluginID string, au
 	}
 
 	// The proof is bound to PostgreSQL's transaction id, plugin, user, exact cookie session, idle timeout and intent.
+	// require_elevated is written only when policies.step_up is on: off, the session counts as elevated (checked above)
+	// and core_api.human_require, which reads core.sessions.elevated_until, must not ask again.
 	// The SQL security-definer function consumes it in tx and locks the session and effective RBAC rows until commit.
 	var txID int64
 	var isolation string
@@ -222,7 +224,7 @@ func (s *Service) humanProof(ctx context.Context, tx pgx.Tx, pluginID string, au
 	_, err := s.DB.Exec(ctx, `INSERT INTO core.human_tx_proofs
 		(id, plugin_id, transaction_id, user_id, session_id_hash, permission, scope_module, scope_kind, scope_id, require_elevated, expires_at, idle_seconds)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,clock_timestamp()+$11::interval,$12)`,
-		g.id, pluginID, txID, actor.ID, session.IDHash, intent.Permission, scopeModule, scopeKind, scopeID, intent.RequireElevated, humanProofTTL, int(s.idleTimeout(ctx)/time.Second))
+		g.id, pluginID, txID, actor.ID, session.IDHash, intent.Permission, scopeModule, scopeKind, scopeID, intent.RequireElevated && s.Cfg.StepUp, humanProofTTL, int(s.idleTimeout(ctx)/time.Second))
 	if err != nil {
 		return humanGrant{}, err
 	}

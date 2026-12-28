@@ -3294,6 +3294,13 @@ type ScopeInput struct {
 	Type   string `json:"type"`
 }
 
+// ScopeKind defines model for ScopeKind.
+type ScopeKind struct {
+	Label  I18n   `json:"label"`
+	Module string `json:"module"`
+	Type   string `json:"type"`
+}
+
 // ScopeRef defines model for ScopeRef.
 type ScopeRef struct {
 	Id     string  `json:"id"`
@@ -3361,6 +3368,9 @@ type Session struct {
 	IdleExpiresAt Timestamp `json:"idle_expires_at"`
 	Ip            *string   `json:"ip,omitempty"`
 	IsCurrent     *bool     `json:"is_current,omitempty"`
+
+	// IsStepUpRequired Whether admin changes ask for the MFA code again (policies.step_up). Set on the current session (GET /auth/session); when false, every active session may make them and `elevated_until` stays unset unless the user re-authenticated.
+	IsStepUpRequired *bool `json:"is_step_up_required,omitempty"`
 
 	// LastSeenAt RFC 3339 UTC with a Z suffix
 	LastSeenAt *Timestamp `json:"last_seen_at,omitempty"`
@@ -5093,6 +5103,28 @@ type PatchScimUserApplicationScimPlusJSONBody map[string]any
 
 // ReplaceScimUserApplicationScimPlusJSONBody defines body for ReplaceScimUser for application/scim+json ContentType.
 type ReplaceScimUserApplicationScimPlusJSONBody map[string]any
+
+// ListScopeKindsParams defines parameters for ListScopeKinds.
+type ListScopeKindsParams struct {
+	// PageSize Items per page (default 50, at most 200)
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// SearchScopesParams defines parameters for SearchScopes.
+type SearchScopesParams struct {
+	// Kind `<module>.<type>`, as listed by GET /scope-kinds.
+	Kind string `form:"kind" json:"kind"`
+
+	// Q Text the name contains; empty lists the first objects.
+	Q     *string `form:"q,omitempty" json:"q,omitempty"`
+	Limit *int    `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Permission Return the objects where the caller holds at least one of these permissions (the scope of a new API token). Without it, the objects where the caller holds member:manage (the scope of a role assignment); a caller who holds member:manage nowhere gets 403.
+	Permission *[]string `form:"permission,omitempty" json:"permission,omitempty"`
+}
 
 // GlobalSearchParams defines parameters for GlobalSearch.
 type GlobalSearchParams struct {
@@ -7563,6 +7595,12 @@ type ServerInterface interface {
 	// ReplaceScimUser SCIM 2.0 replace a user (active false = disable)
 	// (PUT /scim/v2/Users/{id})
 	ReplaceScimUser(w http.ResponseWriter, r *http.Request, id string)
+	// ListScopeKinds List the kinds of scope a role can be assigned in
+	// (GET /scope-kinds)
+	ListScopeKinds(w http.ResponseWriter, r *http.Request, params ListScopeKindsParams)
+	// SearchScopes Find the objects of one scope kind by name, for assigning a role in them
+	// (GET /scopes:search)
+	SearchScopes(w http.ResponseWriter, r *http.Request, params SearchScopesParams)
 	// GlobalSearch Global search (merges core and modules, at most 20 results, permission filtered)
 	// (GET /search)
 	GlobalSearch(w http.ResponseWriter, r *http.Request, params GlobalSearchParams)
@@ -8561,6 +8599,18 @@ func (_ Unimplemented) PatchScimUser(w http.ResponseWriter, r *http.Request, id 
 // ReplaceScimUser SCIM 2.0 replace a user (active false = disable)
 // (PUT /scim/v2/Users/{id})
 func (_ Unimplemented) ReplaceScimUser(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListScopeKinds List the kinds of scope a role can be assigned in
+// (GET /scope-kinds)
+func (_ Unimplemented) ListScopeKinds(w http.ResponseWriter, r *http.Request, params ListScopeKindsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SearchScopes Find the objects of one scope kind by name, for assigning a role in them
+// (GET /scopes:search)
+func (_ Unimplemented) SearchScopes(w http.ResponseWriter, r *http.Request, params SearchScopesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14418,6 +14468,124 @@ func (siw *ServerInterfaceWrapper) ReplaceScimUser(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ListScopeKinds operation middleware
+func (siw *ServerInterfaceWrapper) ListScopeKinds(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListScopeKindsParams
+
+	// ------------- Optional query parameter "page_size" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_size", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_size"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_size", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListScopeKinds(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SearchScopes operation middleware
+func (siw *ServerInterfaceWrapper) SearchScopes(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SearchScopesParams
+
+	// ------------- Required query parameter "kind" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "kind", r.URL.Query(), &params.Kind, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "kind"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "permission" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "permission", r.URL.Query(), &params.Permission, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "permission"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "permission", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SearchScopes(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GlobalSearch operation middleware
 func (siw *ServerInterfaceWrapper) GlobalSearch(w http.ResponseWriter, r *http.Request) {
 
@@ -17284,6 +17452,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/role-bindings", wrapper.CreateRoleBinding)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/scope-kinds", wrapper.ListScopeKinds)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/scopes:search", wrapper.SearchScopes)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/role-bindings:batchDelete", wrapper.BatchDeleteRoleBindings)
 	})
 	r.Group(func(r chi.Router) {
@@ -19337,6 +19511,9 @@ type ConfirmSessionMfa200JSONResponse struct {
 	IdleExpiresAt Timestamp `json:"idle_expires_at"`
 	Ip            *string   `json:"ip,omitempty"`
 	IsCurrent     *bool     `json:"is_current,omitempty"`
+
+	// IsStepUpRequired Whether admin changes ask for the MFA code again (policies.step_up). Set on the current session (GET /auth/session); when false, every active session may make them and `elevated_until` stays unset unless the user re-authenticated.
+	IsStepUpRequired *bool `json:"is_step_up_required,omitempty"`
 
 	// LastSeenAt RFC 3339 UTC with a Z suffix
 	LastSeenAt *Timestamp `json:"last_seen_at,omitempty"`
@@ -36869,6 +37046,224 @@ func (response ReplaceScimUser404ApplicationScimPlusJSONResponse) VisitReplaceSc
 	return err
 }
 
+type ListScopeKindsRequestObject struct {
+	Params ListScopeKindsParams
+}
+
+type ListScopeKindsResponseObject interface {
+	VisitListScopeKindsResponse(w http.ResponseWriter) error
+}
+
+type ListScopeKinds200JSONResponse struct {
+	Items         []ScopeKind `json:"items"`
+	NextPageToken *string     `json:"next_page_token,omitempty"`
+	TotalSize     *int        `json:"total_size,omitempty"`
+}
+
+func (response ListScopeKinds200JSONResponse) VisitListScopeKindsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListScopeKinds400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListScopeKinds400ApplicationProblemPlusJSONResponse) VisitListScopeKindsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListScopeKinds400TextResponse BadRequestTextResponse
+
+func (response ListScopeKinds400TextResponse) VisitListScopeKindsResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(400)
+
+	_, err := w.Write([]byte(fmt.Sprint(response)))
+	return err
+}
+
+type ListScopeKinds401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListScopeKinds401ApplicationProblemPlusJSONResponse) VisitListScopeKindsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListScopeKinds422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response ListScopeKinds422ApplicationProblemPlusJSONResponse) VisitListScopeKindsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ValidationFailedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchScopesRequestObject struct {
+	Params SearchScopesParams
+}
+
+type SearchScopesResponseObject interface {
+	VisitSearchScopesResponse(w http.ResponseWriter) error
+}
+
+type SearchScopes200JSONResponse struct {
+	Items []ScopeRef `json:"items"`
+}
+
+func (response SearchScopes200JSONResponse) VisitSearchScopesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchScopes400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response SearchScopes400ApplicationProblemPlusJSONResponse) VisitSearchScopesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchScopes400TextResponse BadRequestTextResponse
+
+func (response SearchScopes400TextResponse) VisitSearchScopesResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(400)
+
+	_, err := w.Write([]byte(fmt.Sprint(response)))
+	return err
+}
+
+type SearchScopes401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response SearchScopes401ApplicationProblemPlusJSONResponse) VisitSearchScopesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchScopes403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response SearchScopes403ApplicationProblemPlusJSONResponse) VisitSearchScopesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchScopes404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response SearchScopes404ApplicationProblemPlusJSONResponse) VisitSearchScopesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchScopes422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response SearchScopes422ApplicationProblemPlusJSONResponse) VisitSearchScopesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ValidationFailedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GlobalSearchRequestObject struct {
 	Params GlobalSearchParams
 }
@@ -44819,6 +45214,12 @@ type StrictServerInterface interface {
 	// ReplaceScimUser SCIM 2.0 replace a user (active false = disable)
 	// (PUT /scim/v2/Users/{id})
 	ReplaceScimUser(ctx context.Context, request ReplaceScimUserRequestObject) (ReplaceScimUserResponseObject, error)
+	// ListScopeKinds List the kinds of scope a role can be assigned in
+	// (GET /scope-kinds)
+	ListScopeKinds(ctx context.Context, request ListScopeKindsRequestObject) (ListScopeKindsResponseObject, error)
+	// SearchScopes Find the objects of one scope kind by name, for assigning a role in them
+	// (GET /scopes:search)
+	SearchScopes(ctx context.Context, request SearchScopesRequestObject) (SearchScopesResponseObject, error)
 	// GlobalSearch Global search (merges core and modules, at most 20 results, permission filtered)
 	// (GET /search)
 	GlobalSearch(ctx context.Context, request GlobalSearchRequestObject) (GlobalSearchResponseObject, error)
@@ -49146,6 +49547,58 @@ func (sh *strictHandler) ReplaceScimUser(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ReplaceScimUserResponseObject); ok {
 		if err := validResponse.VisitReplaceScimUserResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListScopeKinds operation middleware
+func (sh *strictHandler) ListScopeKinds(w http.ResponseWriter, r *http.Request, params ListScopeKindsParams) {
+	var request ListScopeKindsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListScopeKinds(ctx, request.(ListScopeKindsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListScopeKinds")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListScopeKindsResponseObject); ok {
+		if err := validResponse.VisitListScopeKindsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SearchScopes operation middleware
+func (sh *strictHandler) SearchScopes(w http.ResponseWriter, r *http.Request, params SearchScopesParams) {
+	var request SearchScopesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SearchScopes(ctx, request.(SearchScopesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SearchScopes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SearchScopesResponseObject); ok {
+		if err := validResponse.VisitSearchScopesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

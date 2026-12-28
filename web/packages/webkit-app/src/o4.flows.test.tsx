@@ -91,7 +91,9 @@ describe('O4: gán vai trò chọn chủ thể bằng ô tìm kiếm', () => {
     await user.keyboard('{Enter}');
     // Enter trong combobox chỉ chọn, không gửi form.
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
-    expect(await within(dlg).findByTestId('wk-subject-picked')).toHaveTextContent(bob.id);
+    const picked = await within(dlg).findByTestId('wk-subject-picked');
+    expect(picked).toHaveTextContent('Bob Tran');
+    expect(picked).not.toHaveTextContent(bob.id); // the name, not the id
     await expectNoA11yViolations(dlg);
     await user.selectOptions(within(dlg).getByRole('combobox', { name: /Vai trò/ }), 'r2');
     await user.type(within(dlg).getByLabelText(/Hết hạn lúc/), '2030-01-01T10:00{Enter}');
@@ -110,7 +112,8 @@ describe('O4: gán vai trò chọn chủ thể bằng ô tìm kiếm', () => {
     await user.click(within(dlg).getByRole('combobox', { name: /Mã chủ thể/ }));
     await user.paste(gid);
     await user.click(await within(dlg).findByRole('option', { name: new RegExp(gid) }));
-    expect(within(dlg).getByTestId('wk-subject-picked')).toHaveTextContent(gid);
+    expect(within(dlg).getByTestId('wk-subject-picked')).toHaveTextContent('Đã chọn theo ID');
+    expect(within(dlg).getByTestId('wk-subject-picked')).not.toHaveTextContent(gid);
     expect(calls.some((c) => c.path === '/groups' && c.search.includes('q='))).toBe(false);
   });
 });

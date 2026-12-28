@@ -65,6 +65,7 @@ import { ADMIN_ACCESS } from '../../shell/adminAccess';
 import { datePlus } from '../../lib/formDates';
 import { DateInput } from '../../lib/DateInput';
 import { parseScope } from '../../lib/scope';
+import { ScopePicker } from '../../lib/ScopePicker';
 import { PermissionPicker } from '../admin/rbac/PermissionPicker';
 import { ChangeEmailButton, LoginHistoryCard, NotificationPreferencesCard, RenameFilterButton } from './ProfileExtras';
 
@@ -214,7 +215,9 @@ function ProfileTab() {
 
 function SecurityTab() {
   const { t } = useTranslation('core');
-  const { api } = useAuth();
+  const { api, session } = useAuth();
+  // policies.step_up off: no action asks for the MFA code again, so neither the banner nor the lock is shown.
+  const stepUp = session?.is_step_up_required !== false;
   const qc = useQueryClient();
   const [pwErrors, setPwErrors] = useState<string[]>([]);
   const [showPwForm, setShowPwForm] = useState(false);
@@ -333,7 +336,7 @@ function SecurityTab() {
 
   return (
     <div className="space-y-4">
-      <Alert variant="info">{t('settings.mfaReauthBanner')}</Alert>
+      {stepUp && <Alert variant="info">{t('settings.mfaReauthBanner')}</Alert>}
 
       {/* Password section */}
       <Card>
@@ -483,7 +486,7 @@ function SecurityTab() {
             </p>
           </div>
           <Button variant="outline" size="sm" onClick={askRegenCodes}>
-            <Lock className="h-3 w-3" aria-hidden="true" />
+            {stepUp && <Lock className="h-3 w-3" aria-hidden="true" />}
             {t('settings.regenerateRecovery')}
           </Button>
         </CardHeader>
@@ -1000,7 +1003,11 @@ function ApiTokensTab({
           </FormField>
         </div>
         <FormField label={t('settings.tokenScope')} description={t('settings.tokenScopeHint')} error={form.formState.errors.scope?.message}>
-          <Input placeholder="module.type:id" {...form.register('scope')} />
+          <ScopePicker
+            value={form.watch('scope') ?? ''}
+            onChange={(v) => form.setValue('scope', v, { shouldDirty: true, shouldValidate: false })}
+            permissions={tokenPerms}
+          />
         </FormField>
         <div className="space-y-2">
           <div>

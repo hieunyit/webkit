@@ -22,6 +22,8 @@ type SessionView = coreapi.Session
 func (s *Service) View(r *http.Request, sess *Session) SessionView {
 	v := SessionView{Id: SessionPublicID(sess.IDHash), Status: coreapi.SessionStatus(sess.State), CsrfToken: s.CSRFToken(sess),
 		CreatedAt: sess.CreatedAt, ExpiresAt: sess.ExpiresAt, IdleExpiresAt: sess.LastSeenAt.Add(s.idleTimeout(r.Context()))}
+	stepUp := s.Cfg.StepUp
+	v.IsStepUpRequired = &stepUp
 	if sess.State == StateActive {
 		u, err := sess.user, error(nil)
 		if u == nil {
@@ -31,7 +33,7 @@ func (s *Service) View(r *http.Request, sess *Session) SessionView {
 			v.User = &coreapi.UserRef{Id: u.ID, Name: u.Name, Email: openapi_types.Email(u.Email)}
 		}
 	}
-	if sess.Elevated(s.now()) {
+	if sess.ElevatedUntil != nil && sess.ElevatedUntil.After(s.now()) { // the window itself, also with policies.step_up off
 		v.ElevatedUntil = sess.ElevatedUntil
 	}
 	if sess.State == StatePendingMFA {

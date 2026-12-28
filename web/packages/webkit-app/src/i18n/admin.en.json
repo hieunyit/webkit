@@ -1,6 +1,19 @@
 {
   "admin": {
+    "scopePicker": {
+      "selected": "Selected object",
+      "unnamed": "(no name)",
+      "kind": "Scope kind",
+      "global": "System-wide (no scope)",
+      "placeholder": "Search {{kind}} by name",
+      "useId": "Use ID {{id}}",
+      "clear": "Clear {{label}}",
+      "noResults": "Nothing found, or you have no permission there",
+      "needPermission": "Choose the token permissions first, then search",
+      "error": "Could not load the list. Please try again."
+    },
     "subjectPicker": {
+      "selected": "Selected by ID",
       "placeholder": {
         "user": "Search users by name or email",
         "group": "Search groups by name",

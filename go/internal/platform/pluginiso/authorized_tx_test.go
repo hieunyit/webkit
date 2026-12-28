@@ -119,7 +119,7 @@ func newGateWith(t *testing.T, o gateOpts) *gateEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(host.Close)
-	g.svc, err = auth.NewService(host, nil, auth.Config{BaseURL: "https://host", CSRFKey: []byte("test")}, nil)
+	g.svc, err = auth.NewService(host, nil, auth.Config{BaseURL: "https://host", CSRFKey: []byte("test"), StepUp: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,6 +169,29 @@ func (g *gateEnv) humanAs(t *testing.T, cookie string, session *auth.Session, fn
 		t.Fatalf("guard refused request %d", rec.Code)
 	}
 	return result
+}
+
+// policies.step_up off: an intent with RequireElevated passes on a session that never re-authenticated, on the host
+// and in core_api.human_require (the proof is written without require_elevated).
+func TestHumanTransactionStepUpOff(t *testing.T) {
+	g := newGate(t)
+	g.svc.Cfg.StepUp = false
+	g.exec(t, `UPDATE core.sessions SET elevated_until=NULL WHERE id_hash=$1`, g.session.IDHash)
+	err := g.human(t, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := g.deps.Human.RequireInTx(ctx, tx, g.intent.Human)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("RequireElevated with step-up off: %v", err)
+	}
+	g.svc.Cfg.StepUp = true
+	err = g.human(t, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := g.deps.Human.RequireInTx(ctx, tx, g.intent.Human)
+		return err
+	})
+	if !errors.Is(err, module.ErrReauthenticationRequired) {
+		t.Fatalf("RequireElevated with step-up on, session not elevated: %v", err)
+	}
 }
 
 func TestHumanTransactionGate(t *testing.T) {

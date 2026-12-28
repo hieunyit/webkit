@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { createApiClient, defineModule, Slot } from '@hieunyit/webkit-core';
@@ -274,6 +274,8 @@ describe('TestEXT_F5: API token cá nhân có chọn quyền', () => {
             })),
           }),
         'POST /me/api-tokens': () => json({ id: 't1', name: 'ci', token: 'wk_secret', permissions: [] }, 201),
+        'GET /scope-kinds': () => json({ items: [{ module: 'inv', type: 'project', label: { vi: 'Dự án', en: 'Project' } }] }),
+        'GET /scopes:search': () => json({ items: [{ module: 'inv', type: 'project', id: 'p1', name: 'Dự án Alpha' }] }),
       },
     });
     const u = userEvent.setup();
@@ -286,8 +288,15 @@ describe('TestEXT_F5: API token cá nhân có chọn quyền', () => {
     d.setDate(d.getDate() + 30);
     fireEvent.change(screen.getByLabelText(/Ngày hết hạn/), { target: { value: d.toISOString().slice(0, 10) } });
     await u.click(screen.getByLabelText('audit:read'));
-    fireEvent.change(screen.getByPlaceholderText('module.type:id'), { target: { value: 'inv.project:p1' } });
+    // Scope: choose the kind, then the object by name; the search is limited to the token's permissions.
     const dlg = screen.getByRole('dialog');
+    await within(dlg).findByRole('option', { name: 'Dự án' });
+    await u.selectOptions(within(dlg).getByRole('combobox', { name: /Loại phạm vi/ }), 'inv.project');
+    await u.type(within(dlg).getByRole('combobox', { name: /Phạm vi \(tuỳ chọn\)/ }), 'al');
+    await u.click(await within(dlg).findByRole('option', { name: /Dự án Alpha/ }));
+    expect(within(dlg).getByText('Dự án Alpha')).toBeInTheDocument();
+    expect(within(dlg).queryByText(/\bp1\b/)).not.toBeInTheDocument(); // the name, never the id
+    expect(calls.some((c) => c.path === '/scopes:search' && c.search.getAll('permission').includes('audit:read'))).toBe(true);
     await u.click(Array.from(dlg.querySelectorAll('button')).find((b) => b.getAttribute('type') === 'submit')!);
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/me/api-tokens')).toBe(true));
     const body = calls.find((c) => c.path === '/me/api-tokens' && c.method === 'POST')!.body as any;

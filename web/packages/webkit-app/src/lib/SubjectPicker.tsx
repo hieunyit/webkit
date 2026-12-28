@@ -92,10 +92,10 @@ export function SubjectPicker({
       }
       if (kind === 'group') {
         const res = await api.GET('/groups', { query: { q, page_size: LIMIT } });
-        return res.items.map((g) => ({ id: g.id, label: g.name, detail: g.description || g.id }));
+        return res.items.map((g) => ({ id: g.id, label: g.name, detail: g.description || undefined }));
       }
       const res = await api.GET('/service-accounts', { query: { page_size: 200 } });
-      return res.items.map((s) => ({ id: s.id, label: s.name, detail: s.description || s.id }));
+      return res.items.map((s) => ({ id: s.id, label: s.name, detail: s.description || undefined }));
     },
   });
 
@@ -110,7 +110,8 @@ export function SubjectPicker({
   useEffect(() => setActive(0), [options]);
 
   const choose = (opt: SubjectOption) => {
-    setPicked(opt);
+    // A pasted id has no name: show a plain label, not the id.
+    setPicked(UUID_RE.test(text.trim()) && opt.id === text.trim() ? { id: opt.id, label: t('admin.subjectPicker.selected') } : opt);
     setOpen(false);
     setText('');
     onChange(opt.id, opt);
@@ -120,7 +121,7 @@ export function SubjectPicker({
     onChange('');
   };
 
-  const shown = value ? (picked?.id === value ? picked : valueOption?.id === value ? valueOption : { id: value, label: value }) : null;
+  const shown = value ? (picked?.id === value ? picked : valueOption?.id === value ? valueOption : { id: value, label: t('admin.subjectPicker.selected') }) : null;
   if (shown) {
     const picked = shown;
     return (
@@ -131,7 +132,6 @@ export function SubjectPicker({
         <span className="min-w-0">
           <span className="font-semibold">{picked.label}</span>
           {picked.detail && <span className="ml-2 text-[var(--wk-muted-fg)]">{picked.detail}</span>}
-          <span className="block truncate font-mono text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{picked.id}</span>
         </span>
         <button
           type="button"

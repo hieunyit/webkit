@@ -99,7 +99,7 @@ func (c *Module) Init(ctx context.Context, d module.Deps) error {
 	sc := Config{BaseURL: cfg.App.BaseURL, SystemName: cfg.App.Name, TokenPrefix: cfg.App.TokenPrefix,
 		IdleTimeout: cfg.Policies.SessionIdle, AbsTimeout: cfg.Policies.SessionAbsolute, // policies.session_idle / session_absolute (initial values)
 		PersonalTokenMaxDays: cfg.Policies.PersonalTokenMaxDays, SATokenMaxDays: cfg.Policies.SATokenMaxDays,
-		MFARequired: cfg.Policies.MFARequired || !cfg.Loaded(), WebAuthn: cfg.Feature("webauthn"), APITokens: cfg.Feature("api_tokens"),
+		MFARequired: cfg.Policies.MFARequired || !cfg.Loaded(), StepUp: cfg.Bool("policies.step_up", false) || !cfg.Loaded(), WebAuthn: cfg.Feature("webauthn"), APITokens: cfg.Feature("api_tokens"),
 		TrustedProxies: proxies, SSOMode: c.SSOMode, TOTPKeys: keys, CSRFKey: csrf.Key(csrf.Current())}
 	for _, v := range csrf.Versions() {
 		if v != csrf.Current() {

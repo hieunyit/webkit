@@ -3288,6 +3288,13 @@ type ScopeInput struct {
 	Type   string `json:"type"`
 }
 
+// ScopeKind defines model for ScopeKind.
+type ScopeKind struct {
+	Label  I18n   `json:"label"`
+	Module string `json:"module"`
+	Type   string `json:"type"`
+}
+
 // ScopeRef defines model for ScopeRef.
 type ScopeRef struct {
 	Id     string  `json:"id"`
@@ -3355,6 +3362,9 @@ type Session struct {
 	IdleExpiresAt Timestamp `json:"idle_expires_at"`
 	Ip            *string   `json:"ip,omitempty"`
 	IsCurrent     *bool     `json:"is_current,omitempty"`
+
+	// IsStepUpRequired Whether admin changes ask for the MFA code again (policies.step_up). Set on the current session (GET /auth/session); when false, every active session may make them and `elevated_until` stays unset unless the user re-authenticated.
+	IsStepUpRequired *bool `json:"is_step_up_required,omitempty"`
 
 	// LastSeenAt RFC 3339 UTC with a Z suffix
 	LastSeenAt *Timestamp `json:"last_seen_at,omitempty"`
@@ -5087,6 +5097,28 @@ type PatchScimUserApplicationScimPlusJSONBody map[string]any
 
 // ReplaceScimUserApplicationScimPlusJSONBody defines body for ReplaceScimUser for application/scim+json ContentType.
 type ReplaceScimUserApplicationScimPlusJSONBody map[string]any
+
+// ListScopeKindsParams defines parameters for ListScopeKinds.
+type ListScopeKindsParams struct {
+	// PageSize Items per page (default 50, at most 200)
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// SearchScopesParams defines parameters for SearchScopes.
+type SearchScopesParams struct {
+	// Kind `<module>.<type>`, as listed by GET /scope-kinds.
+	Kind string `form:"kind" json:"kind"`
+
+	// Q Text the name contains; empty lists the first objects.
+	Q     *string `form:"q,omitempty" json:"q,omitempty"`
+	Limit *int    `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Permission Return the objects where the caller holds at least one of these permissions (the scope of a new API token). Without it, the objects where the caller holds member:manage (the scope of a role assignment); a caller who holds member:manage nowhere gets 403.
+	Permission *[]string `form:"permission,omitempty" json:"permission,omitempty"`
+}
 
 // GlobalSearchParams defines parameters for GlobalSearch.
 type GlobalSearchParams struct {

@@ -272,6 +272,7 @@ var configDocVIDesc = map[string]string{
 	"plugins.workspace.ttl":                   "tuổi của file bị xoá",
 	"policies.inactive_lock_days":             "khoá tài khoản không hoạt động; 0 là tắt",
 	"policies.mfa_required":                   "bắt buộc MFA",
+	"policies.step_up":                        "hỏi lại mã MFA trước thao tác quản trị (hiệu lực 15 phút)",
 	"policies.personal_token_max_days":        "hạn dài nhất của token cá nhân",
 	"policies.sa_token_max_days":              "hạn dài nhất của token service account",
 	"policies.session_absolute":               "thời hạn tuyệt đối của phiên",

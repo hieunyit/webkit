@@ -29,13 +29,16 @@ import (
 
 // Config holds static settings; dynamic ones (timeouts, mfa_required) come from module.Settings when available.
 type Config struct {
-	BaseURL        string
-	SystemName     string
-	TokenPrefix    string
-	CookieName     string // default "__Host-session"
-	IdleTimeout    time.Duration
-	AbsTimeout     time.Duration
-	MFARequired    bool
+	BaseURL     string
+	SystemName  string
+	TokenPrefix string
+	CookieName  string // default "__Host-session"
+	IdleTimeout time.Duration
+	AbsTimeout  time.Duration
+	MFARequired bool
+	// StepUp: admin changes need an elevated session (Reauthenticate). When false every active session counts as
+	// elevated (policies.step_up, off by default).
+	StepUp         bool
 	WebAuthn       bool
 	APITokens      bool
 	TrustedProxies []netip.Prefix
