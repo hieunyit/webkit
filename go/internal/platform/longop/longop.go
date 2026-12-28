@@ -40,16 +40,6 @@ type Operation struct {
 	ExpiresAt  *time.Time      `json:"expires_at,omitempty"`
 }
 
-// IsTerminal reports whether status is a final operation state (spec 5.3).
-func IsTerminal(status string) bool {
-	switch status {
-	case StatusSucceeded, StatusFailed, StatusCancelled, StatusExpired:
-		return true
-	default:
-		return false
-	}
-}
-
 // Accepted writes 202 Accepted with Location pointing to the status resource (/jobs/{id}, /imports/{id}, ...).
 func Accepted(w http.ResponseWriter, location string, op Operation) {
 	w.Header().Set("Location", location)
@@ -76,52 +66,10 @@ func PollInterval(attempt int) time.Duration {
 	return d
 }
 
-// ErrorProblem converts an error into a problem-shaped map suitable for Operation.Error (never leaking internal causes).
-func ErrorProblem(err error) map[string]any {
-	e := apierr.From(err)
-	m := map[string]any{
-		"code":   e.Code,
-		"status": e.Status,
-		"title":  e.Title,
-	}
-	if e.Status < 500 && e.Detail != "" {
-		m["detail"] = e.Detail
-	}
-	if len(e.Fields) > 0 {
-		m["errors"] = e.Fields
-	}
-	return m
-}
-
 // ValidateBatchSize enforces spec 5.3: batch mutations accept 1..200 items.
 func ValidateBatchSize(n int) error {
 	if n < 1 || n > MaxBatchSize {
 		return apierr.Validation(apierr.Field("/items", apierr.FieldOutOfRange, "Item count must be between 1 and "+strconv.Itoa(MaxBatchSize)))
 	}
 	return nil
-}
-
-// BatchFailure describes one failing element in an all-or-nothing :batchCreate/:batchUpdate request.
-type BatchFailure struct {
-	ID      string `json:"id,omitempty"`
-	Index   int    `json:"index"`
-	Code    string `json:"code"`
-	Message string `json:"message,omitempty"`
-}
-
-// BatchValidationError builds the 422 response with per-item pointers and failed_ids extension.
-func BatchValidationError(failures []BatchFailure) *apierr.Error {
-	fields := make([]apierr.FieldError, 0, len(failures))
-	var failedIDs []string
-	for _, f := range failures {
-		fields = append(fields, apierr.Field("/items/"+strconv.Itoa(f.Index), f.Code, f.Message))
-		if f.ID != "" {
-			failedIDs = append(failedIDs, f.ID)
-		}
-	}
-	e := apierr.Validation(fields...)
-	if len(failedIDs) > 0 {
-		e = e.With("failed_ids", failedIDs)
-	}
-	return e
 }

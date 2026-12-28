@@ -364,8 +364,6 @@ func New() *Module {
 	return &Module{svc: &Service{defs: map[string]module.SettingDef{}}}
 }
 
-func Component() module.Module { return New() }
-
 func (m *Module) Name() string      { return "settings" }
 func (m *Module) IsCore()           {}
 func (m *Module) Service() *Service { return m.svc }

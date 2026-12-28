@@ -219,13 +219,6 @@ func NotFoundHandler(w http.ResponseWriter, r *http.Request) {
 	apierr.Write(w, r, apierr.NotFound())
 }
 
-// MethodNotAllowedHandler renders 405 problem+json with Allow header.
-func MethodNotAllowedHandler(allow ...string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		apierr.Write(w, r, apierr.MethodNotAllowed(allow...))
-	}
-}
-
 // SetRouterFallbacks installs problem+json 404 and 405 handlers on mux (spec 6.1). The 405 response carries an
 // Allow header listing the methods registered for the requested path.
 func SetRouterFallbacks(mux *chi.Mux) {
