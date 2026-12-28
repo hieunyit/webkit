@@ -1,12 +1,12 @@
 name: CI image cache
 description: >-
-  Make the images of tools/ci/docker-images.txt available to `docker run`: restore them from the Actions cache, or pull
+  Make the images of tools/ci/docker-images.txt available to `docker run` (and to `docker build`, group `dockerfile`): restore them from the Actions cache, or pull
   them with bounded retries and save them. Run after actions/checkout. `services:` containers are pulled before any
   step and are not covered. A group with digest-pinned images may restart the Docker daemon, so do not use such a group
   in a job with `services:`.
 inputs:
   groups:
-    description: Space-separated groups from tools/ci/docker-images.txt
+    description: Space-separated groups from tools/ci/docker-images.txt, or "dockerfile" (the base images of deploy/Dockerfile)
     required: true
 runs:
   using: composite

@@ -10,16 +10,20 @@
 # runner's daemon to that store first. That restarts Docker, so it is skipped while containers run (services:); then,
 # or when the switch fails, the pinned images are simply pulled and nothing is saved.
 #
+# Group "dockerfile" is not in the list: it is the base images of deploy/Dockerfile, read from its FROM lines, so a digest
+# bump there needs no second edit. `docker build` then finds them in the containerd store and pulls nothing.
+#
 # Moving tags: the key carries the ISO week and restore_key matches an older week. The first run of a week outside a
 # pull request pulls the tag again and saves it; if the registry refuses, the old copy is used. Pull requests use what
 # is cached and save only when there was nothing, so they do not fill the repository's cache with copies.
 #
 # Environment: CACHE_HIT (restore's cache-hit), EVENT_NAME, CI_IMAGES_ATTEMPTS (per ref, default 5), CI_IMAGES_MAX_WAIT
 # (seconds, no retry starts after it, default 300), CI_IMAGES_DELAY (first backoff, default 5), CI_IMAGES_LIST,
-# CI_IMAGES_TARBALL, CI_IMAGES_ENABLE_CONTAINERD (default 1 on GitHub Actions), CI_IMAGES_DAEMON_JSON.
+# CI_IMAGES_DOCKERFILE, CI_IMAGES_TARBALL, CI_IMAGES_ENABLE_CONTAINERD (default 1 on GitHub Actions), CI_IMAGES_DAEMON_JSON.
 set -euo pipefail
 
 list="${CI_IMAGES_LIST:-$(dirname "${BASH_SOURCE[0]}")/docker-images.txt}"
+dockerfile="${CI_IMAGES_DOCKERFILE:-$(dirname "${BASH_SOURCE[0]}")/../../deploy/Dockerfile}"
 attempts="${CI_IMAGES_ATTEMPTS:-5}"
 max_wait="${CI_IMAGES_MAX_WAIT:-300}"
 first_delay="${CI_IMAGES_DELAY:-5}"
@@ -36,8 +40,13 @@ load_refs() {
   [[ $# -gt 0 ]] || die "no image group given"
   refs=()
   for g in "$@"; do
-    found=$(awk -v g="$g" '$1 == g { print $2 }' "$list")
-    [[ -n "$found" ]] || die "no image group '$g' in $list"
+    if [[ "$g" == dockerfile ]]; then
+      found=$(awk '$1 == "FROM" && $2 ~ /\// { print $2 }' "$dockerfile" | sort -u)
+      [[ -n "$found" ]] || die "no base image in $dockerfile"
+    else
+      found=$(awk -v g="$g" '$1 == g { print $2 }' "$list")
+      [[ -n "$found" ]] || die "no image group '$g' in $list"
+    fi
     mapfile -t -O "${#refs[@]}" refs <<<"$found"
   done
   local IFS=+

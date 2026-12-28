@@ -686,6 +686,13 @@ jobs:
             exit 1
           fi
 
+      # The base images from the Actions cache: public.ecr.aws limits anonymous pulls. Not for a tag: this switches Docker
+      # to the containerd image store, and the image that is pushed and signed keeps being built in the default one.
+      - uses: ./.github/actions/docker-images
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        with:
+          groups: dockerfile
+
       # Use BuildKit bundled with the runner's Docker daemon. The docker-container driver pulls
       # moby/buildkit from Docker Hub and can fail on anonymous pull-rate limits (429).
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
@@ -781,6 +788,9 @@ jobs:
       - uses: ./.github/actions/docker-images
         with:
           groups: postgres redis
+      - uses: ./.github/actions/docker-images
+        with:
+          groups: dockerfile
       - run: tools/ci/services.sh postgres redis
       - name: Build image and start the app against the test database
         run: |

@@ -110,6 +110,15 @@ fresh; job key go; grep -qE '^cache_key=ci-images-v1-go-[0-9a-f]{16}-[0-9]{4}-W[
 grep -qE '^restore_key=ci-images-v1-go-[0-9a-f]{16}-$' "$tmp/output" || fail "moving restore prefix"
 job key nope; [ "$got" = 1 ] || fail "unknown group accepted"
 
+# Group "dockerfile": the base images of the Dockerfile, without its own stages.
+printf 'FROM %s AS build\nRUN true\nFROM build AS again\nFROM reg.example/base:1@sha256:%s\n' "$db" "$a" >"$tmp/Dockerfile"
+rm -f "$tmp/images.tar"
+fresh; job CI_IMAGES_DOCKERFILE="$tmp/Dockerfile" prepare dockerfile; want "dockerfile miss" 0 1 2
+fresh; job CI_IMAGES_DOCKERFILE="$tmp/Dockerfile" CACHE_HIT=true prepare dockerfile; want "dockerfile hit" 0 0 0
+echo 'FROM scratch' >"$tmp/Dockerfile"
+fresh; job CI_IMAGES_DOCKERFILE="$tmp/Dockerfile" key dockerfile; [ "$got" = 1 ] || fail "Dockerfile without a base image accepted"
+rm -f "$tmp/images.tar"
+
 # check-images.sh
 ecr=public.ecr.aws/docker/library
 pg="$ecr/postgres:16@sha256:$a"
