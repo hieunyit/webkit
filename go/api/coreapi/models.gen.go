@@ -3363,6 +3363,9 @@ type Session struct {
 	Ip            *string   `json:"ip,omitempty"`
 	IsCurrent     *bool     `json:"is_current,omitempty"`
 
+	// IsStepUpRequired Whether admin changes ask for the MFA code again (policies.step_up). Set on the current session (GET /auth/session); when false, every active session may make them and `elevated_until` stays unset unless the user re-authenticated.
+	IsStepUpRequired *bool `json:"is_step_up_required,omitempty"`
+
 	// LastSeenAt RFC 3339 UTC with a Z suffix
 	LastSeenAt *Timestamp `json:"last_seen_at,omitempty"`
 
@@ -3372,11 +3375,8 @@ type Session struct {
 	// RecoveryCodes 10 recovery codes, returned only by :confirmMfa
 	RecoveryCodes *[]string     `json:"recovery_codes,omitempty"`
 	Status        SessionStatus `json:"status"`
-
-	// StepUp Whether admin changes ask for the MFA code again (policies.step_up). Set on the current session (GET /auth/session); when false, every active session may make them and `elevated_until` stays unset unless the user re-authenticated.
-	StepUp    *bool    `json:"step_up,omitempty"`
-	User      *UserRef `json:"user,omitempty"`
-	UserAgent *string  `json:"user_agent,omitempty"`
+	User          *UserRef      `json:"user,omitempty"`
+	UserAgent     *string       `json:"user_agent,omitempty"`
 }
 
 // SessionMfaTypes defines model for Session.MfaTypes.
@@ -5097,6 +5097,15 @@ type PatchScimUserApplicationScimPlusJSONBody map[string]any
 
 // ReplaceScimUserApplicationScimPlusJSONBody defines body for ReplaceScimUser for application/scim+json ContentType.
 type ReplaceScimUserApplicationScimPlusJSONBody map[string]any
+
+// ListScopeKindsParams defines parameters for ListScopeKinds.
+type ListScopeKindsParams struct {
+	// PageSize Items per page (default 50, at most 200)
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
 
 // SearchScopesParams defines parameters for SearchScopes.
 type SearchScopesParams struct {

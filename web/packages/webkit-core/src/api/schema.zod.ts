@@ -203,7 +203,7 @@ export const SessionSchema = /* @__PURE__ */ (() =>
     idle_expires_at: TimestampSchema,
     expires_at: TimestampSchema,
     elevated_until: TimestampSchema.optional(),
-    step_up: z.boolean().optional(),
+    is_step_up_required: z.boolean().optional(),
     is_current: z.boolean().optional(),
     ip: z.string().optional(),
     user_agent: z.string().optional(),

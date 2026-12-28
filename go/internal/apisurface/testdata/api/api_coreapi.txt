@@ -863,6 +863,8 @@ field ListScimTokensParams.PageToken *PageToken "form:\"page_token,omitempty\" j
 field ListScimUsersParams.Count *int "form:\"count,omitempty\" json:\"count,omitempty\""
 field ListScimUsersParams.Filter *string "form:\"filter,omitempty\" json:\"filter,omitempty\""
 field ListScimUsersParams.StartIndex *int "form:\"startIndex,omitempty\" json:\"startIndex,omitempty\""
+field ListScopeKindsParams.PageSize *PageSize "form:\"page_size,omitempty\" json:\"page_size,omitempty\""
+field ListScopeKindsParams.PageToken *PageToken "form:\"page_token,omitempty\" json:\"page_token,omitempty\""
 field ListServiceAccountHistoryParams.PageSize *PageSize "form:\"page_size,omitempty\" json:\"page_size,omitempty\""
 field ListServiceAccountHistoryParams.PageToken *PageToken "form:\"page_token,omitempty\" json:\"page_token,omitempty\""
 field ListServiceAccountTokensParams.PageSize *PageSize "form:\"page_size,omitempty\" json:\"page_size,omitempty\""
@@ -1288,11 +1290,11 @@ field Session.Id Id "json:\"id\""
 field Session.IdleExpiresAt Timestamp "json:\"idle_expires_at\""
 field Session.Ip *string "json:\"ip,omitempty\""
 field Session.IsCurrent *bool "json:\"is_current,omitempty\""
+field Session.IsStepUpRequired *bool "json:\"is_step_up_required,omitempty\""
 field Session.LastSeenAt *Timestamp "json:\"last_seen_at,omitempty\""
 field Session.MfaTypes *[]SessionMfaTypes "json:\"mfa_types,omitempty\""
 field Session.RecoveryCodes *[]string "json:\"recovery_codes,omitempty\""
 field Session.Status SessionStatus "json:\"status\""
-field Session.StepUp *bool "json:\"step_up,omitempty\""
 field Session.User *UserRef "json:\"user,omitempty\""
 field Session.UserAgent *string "json:\"user_agent,omitempty\""
 field SessionItem.AuthMethod *string "json:\"auth_method,omitempty\""
@@ -1987,6 +1989,7 @@ type ListRolesParams comparable struct
 type ListScimGroupsParams comparable struct
 type ListScimTokensParams comparable struct
 type ListScimUsersParams comparable struct
+type ListScopeKindsParams comparable struct
 type ListServiceAccountHistoryParams comparable struct
 type ListServiceAccountTokensParams comparable struct
 type ListServiceAccountsParams comparable struct

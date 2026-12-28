@@ -3369,6 +3369,9 @@ type Session struct {
 	Ip            *string   `json:"ip,omitempty"`
 	IsCurrent     *bool     `json:"is_current,omitempty"`
 
+	// IsStepUpRequired Whether admin changes ask for the MFA code again (policies.step_up). Set on the current session (GET /auth/session); when false, every active session may make them and `elevated_until` stays unset unless the user re-authenticated.
+	IsStepUpRequired *bool `json:"is_step_up_required,omitempty"`
+
 	// LastSeenAt RFC 3339 UTC with a Z suffix
 	LastSeenAt *Timestamp `json:"last_seen_at,omitempty"`
 
@@ -3378,11 +3381,8 @@ type Session struct {
 	// RecoveryCodes 10 recovery codes, returned only by :confirmMfa
 	RecoveryCodes *[]string     `json:"recovery_codes,omitempty"`
 	Status        SessionStatus `json:"status"`
-
-	// StepUp Whether admin changes ask for the MFA code again (policies.step_up). Set on the current session (GET /auth/session); when false, every active session may make them and `elevated_until` stays unset unless the user re-authenticated.
-	StepUp    *bool    `json:"step_up,omitempty"`
-	User      *UserRef `json:"user,omitempty"`
-	UserAgent *string  `json:"user_agent,omitempty"`
+	User          *UserRef      `json:"user,omitempty"`
+	UserAgent     *string       `json:"user_agent,omitempty"`
 }
 
 // SessionMfaTypes defines model for Session.MfaTypes.
@@ -5103,6 +5103,15 @@ type PatchScimUserApplicationScimPlusJSONBody map[string]any
 
 // ReplaceScimUserApplicationScimPlusJSONBody defines body for ReplaceScimUser for application/scim+json ContentType.
 type ReplaceScimUserApplicationScimPlusJSONBody map[string]any
+
+// ListScopeKindsParams defines parameters for ListScopeKinds.
+type ListScopeKindsParams struct {
+	// PageSize Items per page (default 50, at most 200)
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
 
 // SearchScopesParams defines parameters for SearchScopes.
 type SearchScopesParams struct {
@@ -7588,9 +7597,9 @@ type ServerInterface interface {
 	ReplaceScimUser(w http.ResponseWriter, r *http.Request, id string)
 	// ListScopeKinds List the kinds of scope a role can be assigned in
 	// (GET /scope-kinds)
-	ListScopeKinds(w http.ResponseWriter, r *http.Request)
+	ListScopeKinds(w http.ResponseWriter, r *http.Request, params ListScopeKindsParams)
 	// SearchScopes Find the objects of one scope kind by name, for assigning a role in them
-	// (GET /scopes)
+	// (GET /scopes:search)
 	SearchScopes(w http.ResponseWriter, r *http.Request, params SearchScopesParams)
 	// GlobalSearch Global search (merges core and modules, at most 20 results, permission filtered)
 	// (GET /search)
@@ -8595,12 +8604,12 @@ func (_ Unimplemented) ReplaceScimUser(w http.ResponseWriter, r *http.Request, i
 
 // ListScopeKinds List the kinds of scope a role can be assigned in
 // (GET /scope-kinds)
-func (_ Unimplemented) ListScopeKinds(w http.ResponseWriter, r *http.Request) {
+func (_ Unimplemented) ListScopeKinds(w http.ResponseWriter, r *http.Request, params ListScopeKindsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
 // SearchScopes Find the objects of one scope kind by name, for assigning a role in them
-// (GET /scopes)
+// (GET /scopes:search)
 func (_ Unimplemented) SearchScopes(w http.ResponseWriter, r *http.Request, params SearchScopesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
@@ -14462,8 +14471,40 @@ func (siw *ServerInterfaceWrapper) ReplaceScimUser(w http.ResponseWriter, r *htt
 // ListScopeKinds operation middleware
 func (siw *ServerInterfaceWrapper) ListScopeKinds(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListScopeKindsParams
+
+	// ------------- Optional query parameter "page_size" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_size", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_size"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_size", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListScopeKinds(w, r)
+		siw.Handler.ListScopeKinds(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -17414,7 +17455,7 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/scope-kinds", wrapper.ListScopeKinds)
 	})
 	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/scopes", wrapper.SearchScopes)
+		r.Get(options.BaseURL+"/scopes:search", wrapper.SearchScopes)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/role-bindings:batchDelete", wrapper.BatchDeleteRoleBindings)
@@ -19471,6 +19512,9 @@ type ConfirmSessionMfa200JSONResponse struct {
 	Ip            *string   `json:"ip,omitempty"`
 	IsCurrent     *bool     `json:"is_current,omitempty"`
 
+	// IsStepUpRequired Whether admin changes ask for the MFA code again (policies.step_up). Set on the current session (GET /auth/session); when false, every active session may make them and `elevated_until` stays unset unless the user re-authenticated.
+	IsStepUpRequired *bool `json:"is_step_up_required,omitempty"`
+
 	// LastSeenAt RFC 3339 UTC with a Z suffix
 	LastSeenAt *Timestamp `json:"last_seen_at,omitempty"`
 
@@ -19478,11 +19522,8 @@ type ConfirmSessionMfa200JSONResponse struct {
 	MfaTypes      *[]ConfirmSessionMfa200JSONResponseBodyMfaTypes `json:"mfa_types,omitempty"`
 	RecoveryCodes []string                                        `json:"recovery_codes"`
 	Status        ConfirmSessionMfa200JSONResponseBodyStatus      `json:"status"`
-
-	// StepUp Whether admin changes ask for the MFA code again (policies.step_up). Set on the current session (GET /auth/session); when false, every active session may make them and `elevated_until` stays unset unless the user re-authenticated.
-	StepUp    *bool    `json:"step_up,omitempty"`
-	User      *UserRef `json:"user,omitempty"`
-	UserAgent *string  `json:"user_agent,omitempty"`
+	User          *UserRef                                        `json:"user,omitempty"`
+	UserAgent     *string                                         `json:"user_agent,omitempty"`
 }
 
 func (response ConfirmSessionMfa200JSONResponse) VisitConfirmSessionMfaResponse(w http.ResponseWriter) error {
@@ -37006,6 +37047,7 @@ func (response ReplaceScimUser404ApplicationScimPlusJSONResponse) VisitReplaceSc
 }
 
 type ListScopeKindsRequestObject struct {
+	Params ListScopeKindsParams
 }
 
 type ListScopeKindsResponseObject interface {
@@ -37013,7 +37055,9 @@ type ListScopeKindsResponseObject interface {
 }
 
 type ListScopeKinds200JSONResponse struct {
-	Items []ScopeKind `json:"items"`
+	Items         []ScopeKind `json:"items"`
+	NextPageToken *string     `json:"next_page_token,omitempty"`
+	TotalSize     *int        `json:"total_size,omitempty"`
 }
 
 func (response ListScopeKinds200JSONResponse) VisitListScopeKindsResponse(w http.ResponseWriter) error {
@@ -37025,6 +37069,33 @@ func (response ListScopeKinds200JSONResponse) VisitListScopeKindsResponse(w http
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListScopeKinds400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListScopeKinds400ApplicationProblemPlusJSONResponse) VisitListScopeKindsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListScopeKinds400TextResponse BadRequestTextResponse
+
+func (response ListScopeKinds400TextResponse) VisitListScopeKindsResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(400)
+
+	_, err := w.Write([]byte(fmt.Sprint(response)))
 	return err
 }
 
@@ -37053,18 +37124,18 @@ func (response ListScopeKinds401ApplicationProblemPlusJSONResponse) VisitListSco
 	return err
 }
 
-type ListScopeKinds403ApplicationProblemPlusJSONResponse struct {
-	ForbiddenApplicationProblemPlusJSONResponse
+type ListScopeKinds422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
 }
 
-func (response ListScopeKinds403ApplicationProblemPlusJSONResponse) VisitListScopeKindsResponse(w http.ResponseWriter) error {
+func (response ListScopeKinds422ApplicationProblemPlusJSONResponse) VisitListScopeKindsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.ValidationFailedApplicationProblemPlusJSONResponse); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
+	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -45147,7 +45218,7 @@ type StrictServerInterface interface {
 	// (GET /scope-kinds)
 	ListScopeKinds(ctx context.Context, request ListScopeKindsRequestObject) (ListScopeKindsResponseObject, error)
 	// SearchScopes Find the objects of one scope kind by name, for assigning a role in them
-	// (GET /scopes)
+	// (GET /scopes:search)
 	SearchScopes(ctx context.Context, request SearchScopesRequestObject) (SearchScopesResponseObject, error)
 	// GlobalSearch Global search (merges core and modules, at most 20 results, permission filtered)
 	// (GET /search)
@@ -49484,8 +49555,10 @@ func (sh *strictHandler) ReplaceScimUser(w http.ResponseWriter, r *http.Request,
 }
 
 // ListScopeKinds operation middleware
-func (sh *strictHandler) ListScopeKinds(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) ListScopeKinds(w http.ResponseWriter, r *http.Request, params ListScopeKindsParams) {
 	var request ListScopeKindsRequestObject
+
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.ListScopeKinds(ctx, request.(ListScopeKindsRequestObject))

@@ -12,9 +12,10 @@ import (
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	"github.com/hieunyit/webkit/go/module"
+	"github.com/hieunyit/webkit/go/platform/pagination"
 )
 
-// GET /scope-kinds and GET /scopes back the scope picker of the role assignment and API token forms: the user chooses
+// GET /scope-kinds and GET /scopes:search back the scope picker of the role assignment and API token forms: the user chooses
 // the object by name instead of typing <module>.<type>:<id>. /scope-kinds returns labels only. /scopes returns the
 // objects where the caller holds member:manage (role assignment; 403 if held nowhere, as POST /role-bindings) or, with
 // permission=, at least one of the given permissions (token scope).
@@ -50,7 +51,7 @@ func (s *Service) handleListScopeKinds(w http.ResponseWriter, r *http.Request) {
 	slices.SortFunc(items, func(a, b ScopeKindView) int {
 		return cmp.Or(cmp.Compare(a.Module, b.Module), cmp.Compare(a.Type, b.Type))
 	})
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+	pagination.WriteSlice(w, r, "rbac", items)
 }
 
 func (s *Service) handleSearchScopes(w http.ResponseWriter, r *http.Request) {

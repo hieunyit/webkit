@@ -42,7 +42,7 @@ function useDebounced(value: string, ms: number) {
 }
 
 /**
- * Ô chọn phạm vi của một lần gán role: chọn loại (GET /scope-kinds) rồi tìm đối tượng theo tên (GET /scopes), chỉ
+ * Ô chọn phạm vi của một lần gán role: chọn loại (GET /scope-kinds) rồi tìm đối tượng theo tên (GET /scopes:search), chỉ
  * hiện những đối tượng người đang gán có member:manage. Để trống loại = toàn hệ thống. Dán thẳng một UUID vẫn dùng
  * được. Giá trị ra là `module.loại:id` như ô nhập cũ. Mẫu combobox ARIA 1.2: ↑/↓, Enter chọn, Esc đóng.
  */
@@ -70,7 +70,7 @@ export function ScopePicker({
   const kinds = useQuery({
     queryKey: ['scope-kinds'],
     staleTime: 5 * 60_000,
-    queryFn: async () => (await api.GET('/scope-kinds')).items,
+    queryFn: async () => (await api.GET('/scope-kinds', { query: { page_size: 200 } })).items,
   });
   const lang = i18n.language?.startsWith('en') ? 'en' : 'vi';
 
@@ -90,7 +90,7 @@ export function ScopePicker({
     enabled: !disabled && !value && kind !== '' && open && !needPermission && !UUID_RE.test(q),
     staleTime: 30_000,
     queryFn: async (): Promise<ScopeOption[]> => {
-      const res = await api.GET('/scopes', { query: { kind, q: q || undefined, limit: LIMIT, permission: permissions } });
+      const res = await api.GET('/scopes:search', { query: { kind, q: q || undefined, limit: LIMIT, permission: permissions } });
       return res.items.map((s) => ({ id: s.id, label: s.name || t('admin.scopePicker.unnamed') }));
     },
   });

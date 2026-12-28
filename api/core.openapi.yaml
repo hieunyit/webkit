@@ -4749,6 +4749,9 @@ paths:
       x-summary-en: List scope kinds
       tags: [rbac]
       x-permission: authenticated # labels only, no objects
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
       responses:
         '200':
           description: Scope kinds registered by the core and the plugins, sorted by module and type
@@ -4763,12 +4766,19 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/ScopeKind'
-        '403':
-          $ref: '#/components/responses/Forbidden'
+                  next_page_token:
+                    type: string
+                  total_size:
+                    type: integer
+                    minimum: 0
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
 
-  /scopes:
+  /scopes:search:
     get:
       operationId: searchScopes
       summary: Find the objects of one scope kind by name, for assigning a role in them
@@ -8726,7 +8736,7 @@ components:
         elevated_until:
           $ref: '#/components/schemas/Timestamp'
           readOnly: true
-        step_up:
+        is_step_up_required:
           type: boolean
           readOnly: true
           description: Whether admin changes ask for the MFA code again (policies.step_up). Set on the current session (GET /auth/session); when false, every active session may make them and `elevated_until` stays unset unless the user re-authenticated.

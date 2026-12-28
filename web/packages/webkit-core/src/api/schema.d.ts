@@ -1570,7 +1570,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/scopes": {
+    "/scopes:search": {
         parameters: {
             query?: never;
             header?: never;
@@ -2891,7 +2891,7 @@ export interface components {
             readonly expires_at: components["schemas"]["Timestamp"];
             readonly elevated_until?: components["schemas"]["Timestamp"];
             /** @description Whether admin changes ask for the MFA code again (policies.step_up). Set on the current session (GET /auth/session); when false, every active session may make them and `elevated_until` stays unset unless the user re-authenticated. */
-            readonly step_up?: boolean;
+            readonly is_step_up_required?: boolean;
             readonly is_current?: boolean;
             readonly ip?: string;
             readonly user_agent?: string;
@@ -8194,7 +8194,12 @@ export interface operations {
     };
     listScopeKinds: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Items per page (default 50, at most 200) */
+                page_size?: components["parameters"]["PageSize"];
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
+                page_token?: components["parameters"]["PageToken"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -8209,11 +8214,14 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["ScopeKind"][];
+                        next_page_token?: string;
+                        total_size?: number;
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
         };
     };
     searchScopes: {

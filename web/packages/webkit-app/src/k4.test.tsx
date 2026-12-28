@@ -275,7 +275,7 @@ describe('TestEXT_F5: API token cá nhân có chọn quyền', () => {
           }),
         'POST /me/api-tokens': () => json({ id: 't1', name: 'ci', token: 'wk_secret', permissions: [] }, 201),
         'GET /scope-kinds': () => json({ items: [{ module: 'inv', type: 'project', label: { vi: 'Dự án', en: 'Project' } }] }),
-        'GET /scopes': () => json({ items: [{ module: 'inv', type: 'project', id: 'p1', name: 'Dự án Alpha' }] }),
+        'GET /scopes:search': () => json({ items: [{ module: 'inv', type: 'project', id: 'p1', name: 'Dự án Alpha' }] }),
       },
     });
     const u = userEvent.setup();
@@ -296,7 +296,7 @@ describe('TestEXT_F5: API token cá nhân có chọn quyền', () => {
     await u.click(await within(dlg).findByRole('option', { name: /Dự án Alpha/ }));
     expect(within(dlg).getByText('Dự án Alpha')).toBeInTheDocument();
     expect(within(dlg).queryByText(/\bp1\b/)).not.toBeInTheDocument(); // the name, never the id
-    expect(calls.some((c) => c.path === '/scopes' && c.search.getAll('permission').includes('audit:read'))).toBe(true);
+    expect(calls.some((c) => c.path === '/scopes:search' && c.search.getAll('permission').includes('audit:read'))).toBe(true);
     await u.click(Array.from(dlg.querySelectorAll('button')).find((b) => b.getAttribute('type') === 'submit')!);
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/me/api-tokens')).toBe(true));
     const body = calls.find((c) => c.path === '/me/api-tokens' && c.method === 'POST')!.body as any;

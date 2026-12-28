@@ -23,7 +23,7 @@ func (s *Service) View(r *http.Request, sess *Session) SessionView {
 	v := SessionView{Id: SessionPublicID(sess.IDHash), Status: coreapi.SessionStatus(sess.State), CsrfToken: s.CSRFToken(sess),
 		CreatedAt: sess.CreatedAt, ExpiresAt: sess.ExpiresAt, IdleExpiresAt: sess.LastSeenAt.Add(s.idleTimeout(r.Context()))}
 	stepUp := s.Cfg.StepUp
-	v.StepUp = &stepUp
+	v.IsStepUpRequired = &stepUp
 	if sess.State == StateActive {
 		u, err := sess.user, error(nil)
 		if u == nil {

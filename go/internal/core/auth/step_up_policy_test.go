@@ -8,7 +8,7 @@ import (
 )
 
 // policies.step_up: on, an active session needs Reauthenticate before admin changes; off (the default of a loaded
-// config), every active session counts as elevated and GET /auth/session says step_up=false.
+// config), every active session counts as elevated and GET /auth/session says is_step_up_required=false.
 func TestStepUpPolicy(t *testing.T) {
 	for _, stepUp := range []bool{true, false} {
 		f := newFixture(t)
@@ -37,8 +37,8 @@ func TestStepUpPolicy(t *testing.T) {
 		if elevated == stepUp || (requireErr == nil) == stepUp {
 			t.Errorf("step_up=%v: elevated=%v require=%v", stepUp, elevated, requireErr)
 		}
-		if view.StepUp == nil || *view.StepUp != stepUp || view.ElevatedUntil != nil {
-			t.Errorf("step_up=%v: view step_up=%v elevated_until=%v", stepUp, view.StepUp, view.ElevatedUntil)
+		if view.IsStepUpRequired == nil || *view.IsStepUpRequired != stepUp || view.ElevatedUntil != nil {
+			t.Errorf("step_up=%v: view is_step_up_required=%v elevated_until=%v", stepUp, view.IsStepUpRequired, view.ElevatedUntil)
 		}
 	}
 }

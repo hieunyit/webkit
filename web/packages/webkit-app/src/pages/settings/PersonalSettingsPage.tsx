@@ -217,7 +217,7 @@ function SecurityTab() {
   const { t } = useTranslation('core');
   const { api, session } = useAuth();
   // policies.step_up off: no action asks for the MFA code again, so neither the banner nor the lock is shown.
-  const stepUp = session?.step_up !== false;
+  const stepUp = session?.is_step_up_required !== false;
   const qc = useQueryClient();
   const [pwErrors, setPwErrors] = useState<string[]>([]);
   const [showPwForm, setShowPwForm] = useState(false);

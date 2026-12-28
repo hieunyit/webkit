@@ -13,7 +13,7 @@ import (
 	"github.com/hieunyit/webkit/go/module"
 )
 
-// The scope picker: GET /scope-kinds lists the registered kinds (any signed-in user), GET /scopes finds objects of one
+// The scope picker: GET /scope-kinds lists the registered kinds (any signed-in user), GET /scopes:search finds objects of one
 // kind. Without permission= it needs member:manage at some scope and returns only the objects where the caller holds
 // it, inherited ones included; with permission= it returns the objects where the caller holds one of them.
 func TestScopePicker(t *testing.T) {
@@ -42,9 +42,9 @@ func TestScopePicker(t *testing.T) {
 
 	ids := func(actor *module.Actor, query string) []uuid.UUID {
 		t.Helper()
-		rec := e.doReq(t, actor, http.MethodGet, "/api/v1/scopes?"+query, nil, nil)
+		rec := e.doReq(t, actor, http.MethodGet, "/api/v1/scopes:search?"+query, nil, nil)
 		if rec.Code != 200 {
-			t.Fatalf("GET /scopes?%s: %d %s", query, rec.Code, rec.Body.String())
+			t.Fatalf("GET /scopes:search?%s: %d %s", query, rec.Code, rec.Body.String())
 		}
 		var page struct {
 			Items []rbac.ScopeRefView `json:"items"`
@@ -98,8 +98,8 @@ func TestScopePicker(t *testing.T) {
 		{owner, "kind=inventory.nothing", 404},
 		{owner, "kind=inventory.customer&permission=", 422},
 	} {
-		if rec := e.doReq(t, c.actor, http.MethodGet, "/api/v1/scopes?"+c.query, nil, nil); rec.Code != c.code {
-			t.Errorf("GET /scopes?%.40s: %d, want %d: %s", c.query, rec.Code, c.code, rec.Body.String())
+		if rec := e.doReq(t, c.actor, http.MethodGet, "/api/v1/scopes:search?"+c.query, nil, nil); rec.Code != c.code {
+			t.Errorf("GET /scopes:search?%.40s: %d, want %d: %s", c.query, rec.Code, c.code, rec.Body.String())
 		}
 	}
 	if rec := e.doReq(t, viewer, http.MethodGet, "/api/v1/scope-kinds", nil, nil); rec.Code != 200 {
