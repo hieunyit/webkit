@@ -68,6 +68,60 @@ spec:
             severity: warning
           annotations:
             summary: "Partition audit của tháng tới chưa được tạo trên {{ include "webkit.fullname" . }} (CronJob partitions)"
+{{- if .Values.auditVerify.enabled }}
+{{- $job := printf "namespace=%q, job_name=~\"%s-.+\"" .Release.Namespace (include "webkit.auditVerifyName" .) }}
+{{- $cron := printf "namespace=%q, cronjob=%q" .Release.Namespace (include "webkit.auditVerifyName" .) }}
+{{- $stale := int (.Values.auditVerify.staleAfterSeconds | default 176400) }}
+        # AUD-07: the audit-verify Jobs report nothing to the app, so these three need kube-state-metrics. The two kinds
+        # of failed Job differ in the reason label of kube_job_status_failed: exit status 3 (tampering evidence) fails
+        # the Job through podFailurePolicy, a reason kube-state-metrics does not name (no label, or PodFailurePolicy);
+        # every other failure ends in BackoffLimitExceeded or DeadlineExceeded. WebkitAuditChainInvalid fires until the
+        # failed Job is deleted or rotated out; WebkitAuditVerifyFailed also clears when a run succeeded after that Job
+        # started.
+        - alert: WebkitAuditChainInvalid
+          expr: |
+            max by (namespace, job_name) (kube_job_failed{ {{- $job }}, condition="true"}) > 0
+            and on (namespace, job_name)
+            max by (namespace, job_name) (kube_job_status_failed{ {{- $job }}, reason!~"BackoffLimitExceeded|DeadlineExceeded|Evicted"}) > 0
+          for: 0m
+          labels:
+            severity: critical
+            category: security
+          annotations:
+            summary: "Chuỗi hash audit SAI (dấu hiệu bị sửa): job {{ "{{ $labels.job_name }}" }} của {{ include "webkit.fullname" . }}"
+            runbook: "docs/vi/runbook.md#kiểm-chuỗi-hash-audit-thất-bại"
+        - alert: WebkitAuditVerifyFailed
+          expr: |
+            max by (namespace, job_name) (kube_job_failed{ {{- $job }}, condition="true"}) > 0
+            unless on (namespace, job_name)
+            max by (namespace, job_name) (kube_job_status_failed{ {{- $job }}, reason!~"BackoffLimitExceeded|DeadlineExceeded|Evicted"}) > 0
+            unless on (namespace, job_name)
+            (max by (namespace, job_name) (kube_job_status_start_time{ {{- $job }}})
+             < on (namespace) group_left ()
+             max by (namespace) (kube_cronjob_status_last_successful_time{ {{- $cron }}}))
+          for: 0m
+          labels:
+            severity: warning
+            category: security
+          annotations:
+            summary: "Chuỗi hash audit chưa kiểm được hoặc chưa chứng minh được: job {{ "{{ $labels.job_name }}" }} của {{ include "webkit.fullname" . }}"
+            runbook: "docs/vi/runbook.md#kiểm-chuỗi-hash-audit-thất-bại"
+        # No successful run for longer than two schedules (auditVerify.staleAfterSeconds): failing, suspended or not
+        # running. The second arm covers a CronJob that never succeeded.
+        - alert: WebkitAuditVerifyStale
+          expr: |
+            time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{ {{- $cron }}}) > {{ $stale }}
+            or
+            (time() - max by (namespace, cronjob) (kube_cronjob_created{ {{- $cron }}}) > {{ $stale }}
+             unless max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{ {{- $cron }}}))
+          for: 0m
+          labels:
+            severity: warning
+            category: security
+          annotations:
+            summary: "Lâu rồi chưa có lần kiểm chuỗi hash audit nào thành công trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/vi/runbook.md#kiểm-chuỗi-hash-audit-thất-bại"
+{{- end }}
         # Redis outage: requests still work (PostgreSQL answers), but slower, and a revoked session or permission may
         # be honoured by reads for up to 5s. Runbook: docs/en/guides/redis.md.
         - alert: WebkitRedisFailing

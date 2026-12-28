@@ -1,7 +1,7 @@
 {{- if and .Values.ingress.enabled (not .Values.config.server.trusted_proxies) }}
 {{- fail "config.server.trusted_proxies must not be empty when ingress.enabled=true (per-IP throttling would become global); set the ingress controller CIDR" }}
 {{- end }}
-{{- /* The config of the app pods and the partitions CronJob: a normal release resource, so `helm rollback`, `helm
+{{- /* The config of the app pods and the CronJobs (partitions, audit-verify): a normal release resource, so `helm rollback`, `helm
 uninstall` and ArgoCD/Flux manage it, and no upgrade deletes it under running pods. */}}
 apiVersion: v1
 kind: ConfigMap

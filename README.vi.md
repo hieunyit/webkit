@@ -115,7 +115,7 @@ go run ./cmd/server create-admin admin@example.test "Admin"   # in ra link mời
 go run ./cmd/server serve                                     # :8080 (API, SPA, /api/docs), ops :9090 (/metrics, /readyz)
 ```
 
-Lệnh CLI khác: `partitions`, `reset-mfa`, `anonymize-copy`, `rotate-keys`, `routes` (xem [docs/vi/runbook.md](docs/vi/runbook.md)).
+Lệnh CLI khác: `partitions`, `reset-mfa`, `anonymize-copy`, `rotate-keys`, `audit-verify`, `routes` (xem [docs/vi/runbook.md](docs/vi/runbook.md)).
 
 ### 4. Web
 
@@ -196,7 +196,7 @@ loạt dùng `r.Batch` + `go/platform/batch`. Bảng đối chiếu từng việ
 
 - Image: `deploy/Dockerfile` (multi-stage: build SPA bằng Node 24, binary Go tĩnh, runtime distroless non-root).
 - Helm chart: `deploy/helm/webkit` (Job migrate hook `pre-install,pre-upgrade` với role DDL riêng, Deployment ≥ 2 replica,
-  PDB, NetworkPolicy, Ingress, ServiceMonitor, PrometheusRule, dashboard Grafana, CronJob partitions).
+  PDB, NetworkPolicy, Ingress, ServiceMonitor, PrometheusRule, dashboard Grafana, CronJob partitions, tuỳ chọn CronJob kiểm chuỗi audit).
 
 ```sh
 helm lint deploy/helm/webkit --strict

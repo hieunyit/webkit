@@ -2,7 +2,7 @@
 
 [English](README.md) · **Tiếng Việt**
 
-Chart triển khai một ứng dụng webkit: Deployment, Job migrate (hook `pre-install,pre-upgrade`), CronJob tạo/tách partition audit, NetworkPolicy, PodDisruptionBudget, và tuỳ chọn Ingress, ServiceMonitor, PrometheusRule, dashboard Grafana.
+Chart triển khai một ứng dụng webkit: Deployment, Job migrate (hook `pre-install,pre-upgrade`), CronJob tạo/tách partition audit, NetworkPolicy, PodDisruptionBudget, và tuỳ chọn CronJob kiểm chuỗi hash audit, Ingress, ServiceMonitor, PrometheusRule, dashboard Grafana.
 
 > **Chưa publish** lên OCI registry. Cài từ checkout của repo. Image xem ở [phát hành](../../../docs/vi/RELEASING.md).
 
@@ -21,6 +21,20 @@ helm upgrade --install webkit deploy/helm/webkit -n <ns> -f my-values.yaml
 ```
 
 Đặt ít nhất `config.app.base_url`, `image.tag` hoặc `image.digest`, `ingress`, và CIDR trong `networkPolicy.egress` (mặc định chặn mọi egress ngoài danh sách).
+
+## Kiểm chuỗi hash audit
+
+| Khoá | Mặc định | Ý nghĩa |
+|---|---|---|
+| `auditVerify.enabled` | `false` | CronJob chạy `audit-verify` (chỉ đọc) bằng Secret và ConfigMap của app. Bật cùng `config.audit.tamper_evidence: hash_chain`. |
+| `auditVerify.schedule` | `47 3 * * *` | Đặt lệch `partitions.schedule`: trong lúc kiểm, DDL trên partition phải chờ. |
+| `auditVerify.args` | `["audit-verify","--json"]` | Thêm `--anchor`, `<seq>:<hash>` để đối chiếu với neo giữ ngoài database (neo cố định hết tác dụng khi retention xoá sự kiện của nó), `--legacy-before`, `<seq>` nếu chuỗi có sự kiện từ trước khi dùng hash có khoá, và `--first-seq`, `<seq>` hoặc `--accept-gap`, `<prev>:<next>` cho [phần đầu bị thiếu](../../../docs/vi/guides/audit-hash-chain.md#thiếu-phần-đầu) hay [lỗ](../../../docs/vi/guides/audit-hash-chain.md#chấp-nhận-một-lỗ) bạn đã giải thích được. |
+| `auditVerify.staleAfterSeconds` | `176400` | `WebkitAuditVerifyStale` phát khi không lần chạy nào thành công trong khoảng này. Đặt lớn hơn hai chu kỳ của schedule. |
+| `auditVerify.activeDeadlineSeconds` | `3600` | Chuỗi lớn kiểm không kịp thì Job thất bại. |
+
+**Không có `--anchor` thì CronJob không phát hiện được chuỗi bị xoá sạch hay bị cắt đuôi** ([vì sao](../../../docs/vi/guides/audit-hash-chain.md#neo-ngoài-database)). Khi tắt chuỗi, đặt `auditVerify.enabled=false`.
+
+Chỉ kết quả `valid` là thành công. Mã thoát 3 (chuỗi sai) làm Job thất bại ngay, lỗi khác được chạy lại hai lần ([kết quả và cách xử lý](../../../docs/vi/guides/audit-hash-chain.md#kết-quả)). Khi có `metrics.prometheusRule.enabled` và **kube-state-metrics** trong cluster: `WebkitAuditChainInvalid`, `WebkitAuditVerifyFailed` và `WebkitAuditVerifyStale` ([khi nào phát và cách tắt](../../../docs/vi/guides/audit-hash-chain.md#lập-lịch)).
 
 ## Tham chiếu
 

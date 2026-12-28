@@ -53,7 +53,7 @@ Call these before `Run`/`Build`. They return `*App` so they can be chained.
 
 ## CLI commands
 
-`serve` (default), `migrate` (`--plugin-sql <file|->`), `partitions`, `create-admin EMAIL [NAME]`, `reset-mfa EMAIL`, `anonymize-copy`, `rotate-keys`, `maintenance`, `routes`. The `routes` command prints the method, path, module and permission of every `/api/v1` route.
+`serve` (default), `migrate` (`--plugin-sql <file|->`), `partitions`, `create-admin EMAIL [NAME]`, `reset-mfa EMAIL`, `anonymize-copy`, `rotate-keys`, `maintenance`, `audit-verify` (`--json`, `--anchor SEQ:HASH`, `--legacy-before SEQ`, `--first-seq SEQ`, `--accept-gap PREV:NEXT`; exit status 3 when the [audit hash chain](../../guides/audit-hash-chain.md#checking-the-chain) is invalid, 1 when it is not verified or not proven), `routes`. The `routes` command prints the method, path, module and permission of every `/api/v1` route.
 
 ## In-process tests
 

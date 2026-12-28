@@ -52,20 +52,6 @@ RETURNING seq;
 INSERT INTO core.audit_pii (audit_event_id, occurred_at, ip, user_agent, actor_name, actor_email)
 VALUES ($1,$2,$3,$4,$5,$6);
 
--- name: AnonymizedUsers :many
-SELECT DISTINCT target_id FROM core.audit_events WHERE action = 'privacy.anonymize' AND result = 'success' AND target_id IS NOT NULL;
-
--- name: ChainForVerifyPage :many
-SELECT e.id, e.seq, e.occurred_at, e.actor_type, e.actor_id, e.session_id_hash, e.action, e.module,
-       e.target_type, e.target_id, e.scope_module, e.scope_kind, e.scope_id,
-       e.result, e.changes, e.reason, e.batch_id, e.request_id, e.pii_digest, e.prev_hash, e.event_hash,
-       p.ip, p.user_agent, p.actor_name, p.actor_email, p.anonymized_at
-FROM core.audit_events e
-JOIN core.audit_pii p ON p.audit_event_id = e.id AND p.occurred_at = e.occurred_at
-WHERE e.event_hash IS NOT NULL AND e.seq > sqlc.arg(after_seq)::bigint
-ORDER BY e.seq ASC
-LIMIT sqlc.arg(page_size)::int;
-
 -- name: GetEvent :one
 SELECT e.id, e.seq, e.occurred_at, e.actor_type, e.actor_id, e.action, e.module,
        e.target_type, e.target_id, e.scope_module, e.scope_kind, e.scope_id,

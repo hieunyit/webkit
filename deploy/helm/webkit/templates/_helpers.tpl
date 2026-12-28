@@ -50,6 +50,11 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- end -}}
 
+{{/* A CronJob name may have at most 52 characters. */}}
+{{- define "webkit.auditVerifyName" -}}
+{{- printf "%s-audit-verify" (include "webkit.fullname" . | trunc 39 | trimSuffix "-") -}}
+{{- end -}}
+
 {{- define "webkit.webSelectorLabels" -}}
 {{ include "webkit.selectorLabels" . }}
 app.kubernetes.io/component: web

@@ -118,7 +118,7 @@ go run ./cmd/server create-admin admin@example.test "Admin"   # prints the invit
 go run ./cmd/server serve                                     # :8080 (API, SPA, /api/docs), ops :9090 (/metrics, /readyz)
 ```
 
-Other CLI commands: `partitions`, `reset-mfa`, `anonymize-copy`, `rotate-keys`, `routes` (see the [runbook](docs/en/runbook.md)).
+Other CLI commands: `partitions`, `reset-mfa`, `anonymize-copy`, `rotate-keys`, `audit-verify`, `routes` (see the [runbook](docs/en/runbook.md)).
 
 ### 4. Web
 
@@ -199,7 +199,7 @@ transaction), PATCH uses `crud.Apply` with `module.MergePatch()` and `module.Req
 
 - Image: `deploy/Dockerfile` (multi-stage: SPA built with Node, static Go binary, distroless non-root runtime).
 - Helm chart: `deploy/helm/webkit` (a `pre-install,pre-upgrade` migrate Job hook with its own DDL role, a Deployment with ≥ 2 replicas,
-  PDB, NetworkPolicy, Ingress, ServiceMonitor, PrometheusRule, Grafana dashboard, partitions CronJob).
+  PDB, NetworkPolicy, Ingress, ServiceMonitor, PrometheusRule, Grafana dashboard, partitions CronJob, optional CronJob that checks the audit chain).
 
 ```sh
 helm lint deploy/helm/webkit --strict

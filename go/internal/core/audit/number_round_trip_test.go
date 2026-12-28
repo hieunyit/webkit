@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hieunyit/webkit/go/internal/core/audit"
-	"github.com/hieunyit/webkit/go/internal/core/audit/store"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -107,11 +106,11 @@ func TestLegacyHashedNumberEventStillVerifies(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rows, err := store.New(pool).ChainForVerifyPage(ctx, store.ChainForVerifyPageParams{AfterSeq: 0, PageSize: 10})
+	rows, err := audit.ReadChain(ctx, pool)
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("rows %d: %v", len(rows), err)
 	}
-	hash := func(r store.ChainForVerifyPageRow, prev []byte, changes string) []byte {
+	hash := func(r audit.ChainRow, prev []byte, changes string) []byte {
 		return audit.ComputeEventHashV2(svc.HMACKey, audit.EventHashInput{
 			PrevHash: prev, Seq: r.Seq, OccurredAt: r.OccurredAt, ActorType: r.ActorType, ActorID: r.ActorID,
 			SessionIDHash: r.SessionIDHash, Action: r.Action, Module: r.Module, TargetType: r.TargetType, TargetID: r.TargetID,

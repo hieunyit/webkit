@@ -16,9 +16,9 @@ import (
 	"github.com/hieunyit/webkit/go/webkit"
 )
 
-// TestEXT_S1: concurrent writers keep one valid chain, and VerifyChain pages through history (page size 7 here)
-// instead of loading it all, still catching a tampered row on a later page.
-func TestEXT_S1_ConcurrentChainAndPagedVerify(t *testing.T) {
+// TestEXT_S1: concurrent writers keep one valid chain, and VerifyChain reads all of it, still catching a tampered
+// last row.
+func TestEXT_S1_ConcurrentChainAndVerify(t *testing.T) {
 	pool := testPool(t)
 	resetAuditTables(t, pool)
 	ctx := context.Background()
@@ -44,17 +44,15 @@ func TestEXT_S1_ConcurrentChainAndPagedVerify(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	audit.SetVerifyPageSize(7)
-	defer audit.SetVerifyPageSize(2000)
 	vr, err := svc.VerifyChain(ctx)
 	if err != nil || !vr.Valid || vr.Checked != 40 {
-		t.Fatalf("paged verify: %+v err=%v", vr, err)
+		t.Fatalf("verify: %+v err=%v", vr, err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE core.audit_pii SET ip='9.9.9.9' WHERE audit_event_id = (SELECT id FROM core.audit_events ORDER BY seq DESC LIMIT 1)`); err != nil {
 		t.Fatal(err)
 	}
 	vr, _ = svc.VerifyChain(ctx)
 	if vr.Valid {
-		t.Fatalf("tamper on last page not detected: %+v", vr)
+		t.Fatalf("tamper on the last row not detected: %+v", vr)
 	}
 }

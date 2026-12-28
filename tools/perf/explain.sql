@@ -170,10 +170,10 @@ EXPLAIN (ANALYZE, BUFFERS) SELECT e.id FROM core.audit_events e WHERE e.occurred
 EXPLAIN (ANALYZE, BUFFERS) SELECT e.id FROM core.audit_events e WHERE e.occurred_at>=now()-interval '92 days' AND e.occurred_at<=now() AND e.result='denied' ORDER BY e.occurred_at DESC,e.id DESC LIMIT 51;
 \echo @@ Q-A19 audit GetEvent by id only (no occurred_at)
 EXPLAIN (ANALYZE, BUFFERS) SELECT e.id,p.ip FROM core.audit_events e LEFT JOIN core.audit_pii p ON p.audit_event_id=e.id AND p.occurred_at=e.occurred_at WHERE e.id=(SELECT id FROM core.audit_events_2026_09 LIMIT 1);
-\echo @@ Q-A20 audit ChainForVerifyPage from seq 0
-EXPLAIN (ANALYZE, BUFFERS) SELECT e.id,e.seq FROM core.audit_events e JOIN core.audit_pii p ON p.audit_event_id=e.id AND p.occurred_at=e.occurred_at WHERE e.event_hash IS NOT NULL AND e.seq>0 ORDER BY e.seq LIMIT 2000;
-\echo @@ Q-A21 audit AnonymizedUsers
-EXPLAIN (ANALYZE, BUFFERS) SELECT DISTINCT target_id FROM core.audit_events WHERE action='privacy.anonymize' AND result='success' AND target_id IS NOT NULL;
+\echo @@ Q-A20 audit verify: the whole chain in one query
+EXPLAIN (ANALYZE, BUFFERS) SELECT e.id,e.seq,p.ip FROM core.audit_events e LEFT JOIN core.audit_pii p ON p.audit_event_id=e.id AND p.occurred_at=e.occurred_at WHERE e.event_hash IS NOT NULL ORDER BY e.seq,e.occurred_at,e.id;
+\echo @@ Q-A21 audit verify: anonymize markers
+EXPLAIN (ANALYZE, BUFFERS) SELECT target_id, bool_or(event_hash IS NOT NULL) FROM core.audit_events WHERE action='privacy.anonymize' AND result='success' AND target_id IS NOT NULL GROUP BY target_id;
 \echo @@ Q-A22 rbac ServiceAccountControlledBy (heavy actor, ~2000 events)
 EXPLAIN (ANALYZE, BUFFERS) SELECT (EXISTS(SELECT 1 FROM core.service_accounts sa WHERE sa.id=:a AND sa.owner_user_id=(SELECT actor_id FROM core.audit_events_2026_12 LIMIT 1)) OR EXISTS(SELECT 1 FROM core.audit_events ae WHERE ae.actor_type='user' AND ae.actor_id=(SELECT actor_id FROM core.audit_events_2026_12 LIMIT 1) AND ((ae.action='service_account.created' AND ae.target_type='service_account' AND ae.target_id=:a) OR (ae.action='service_account.token_created' AND ae.changes->>'service_account_id'=(:a::uuid)::text))));
 \echo @@ Q-A23 audit retention DeletePIIRange (rolled back)

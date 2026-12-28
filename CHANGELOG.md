@@ -9,6 +9,12 @@ How to upgrade and roll back for each breaking change: [upgrading](docs/en/guide
 
 ## [Unreleased]
 
+### Added
+
+- CLI command `audit-verify [--json] [--anchor SEQ:HASH]... [--legacy-before SEQ] [--first-seq SEQ] [--accept-gap PREV:NEXT]...`: verifies the audit hash chain, which until now only tests did. It reads only (no migration, no workers). Exit status 0: the result is `valid`; 3: `invalid`, evidence of tampering; 1: not verified or not proven (`empty`, `prefix_missing`, `unexplained_gap`, `legacy_unconfirmed`, `anchor_retired`, `error`). Every chained row is read in one streamed query (1,000,000 events in about 10 s). `--anchor` compares the chain with a head recorded outside the database. Chains with events from before the keyed hash need `--legacy-before`. It allows for partition retention; a missing start or a hole that you have explained is accepted with `--first-seq` or `--accept-gap`, and still listed. A row that links to the one before it but skips a number is `seq_gap`. Without `--anchor` it cannot detect a wiped chain or a cut end. No API change. See `docs/en/guides/audit-hash-chain.md`.
+- Helm chart: optional CronJob `auditVerify.enabled` (default off) that runs `audit-verify` with the app Secret and ConfigMap, never retries an invalid chain and retries other failures twice, and the alerts `WebkitAuditChainInvalid` (critical), `WebkitAuditVerifyFailed` (cleared by a later successful run) and `WebkitAuditVerifyStale` (warning). The alerts need `metrics.prometheusRule.enabled` and kube-state-metrics.
+- Audit chain verification is stricter than the check the tests used before: chained events without an `audit_pii` row or with a sequence number below 1 are mismatches, and PII that differs from its digest is accepted only in the form the anonymization writes.
+
 ### Changed
 
 - Audit: an `audit.tamper_evidence` that is set but empty (`""` or null in `webkit.yaml`, or `WEBKIT_AUDIT_TAMPER_EVIDENCE=""`) now refuses the start; before, an empty string turned the hash chain on (or the start failed for the missing HMAC key). Use `none` or `hash_chain`, or remove the key and the variable. An absent key still means `none`.

@@ -18,11 +18,15 @@ case "$1" in
   info) if store; then echo '[[driver-type io.containerd.snapshotter.v1]]'; else echo '[[Backing Filesystem extfs]]'; fi ;;
   ps) cat "$FAKE/running" 2>/dev/null || true ;;
   pull)
+    if [[ "$3" == public.ecr.aws/* && -e "$FAKE/ecr-down" ]]; then echo 'Data limit exceeded' >&2; exit 1; fi
     n=$(cat "$FAKE/failures" 2>/dev/null || echo 0)
     if [ "$n" -gt 0 ]; then echo $((n - 1)) >"$FAKE/failures"; echo 'Data limit exceeded' >&2; exit 1; fi
     echo "$3" >>"$FAKE/images" ;;
   image) grep -Fxq -- "$3" "$FAKE/images" ;;
-  tag) echo "$3" >>"$FAKE/images"; echo "$2" >>"$FAKE/digests.${3//\//_}" ;;
+  tag)
+    echo "$3" >>"$FAKE/images"
+    if store && [[ "$2" == *@sha256:* ]]; then echo "$3@${2##*@}" >>"$FAKE/images"; fi
+    echo "$2" >>"$FAKE/digests.${3//\//_}" ;;
   save)
     shift 2; out=$1; shift
     for name; do grep -Fxq -- "$name" "$FAKE/images" || exit 1; echo "$name"; cat "$FAKE/digests.${name//\//_}" 2>/dev/null || true; done >"$out" ;;
@@ -109,6 +113,25 @@ grep -qE '^cache_key=ci-images-v1-db-[0-9a-f]{16}$' "$tmp/output" || fail "pinne
 fresh; job key go; grep -qE '^cache_key=ci-images-v1-go-[0-9a-f]{16}-[0-9]{4}-W[0-9]{2}$' "$tmp/output" || fail "moving key"
 grep -qE '^restore_key=ci-images-v1-go-[0-9a-f]{16}-$' "$tmp/output" || fail "moving restore prefix"
 job key nope; [ "$got" = 1 ] || fail "unknown group accepted"
+
+# Group "dockerfile": the base images of the Dockerfile, without its own stages.
+printf 'FROM %s AS build\nRUN true\nFROM build AS again\nFROM reg.example/base:1@sha256:%s\n' "$db" "$a" >"$tmp/Dockerfile"
+rm -f "$tmp/images.tar"
+fresh; job CI_IMAGES_DOCKERFILE="$tmp/Dockerfile" prepare dockerfile; want "dockerfile miss" 0 1 2
+fresh; job CI_IMAGES_DOCKERFILE="$tmp/Dockerfile" CACHE_HIT=true prepare dockerfile; want "dockerfile hit" 0 0 0
+echo 'FROM scratch' >"$tmp/Dockerfile"
+fresh; job CI_IMAGES_DOCKERFILE="$tmp/Dockerfile" key dockerfile; [ "$got" = 1 ] || fail "Dockerfile without a base image accepted"
+rm -f "$tmp/images.tar"
+
+# Mirror: a pinned official image comes from mirror.gcr.io when public.ecr.aws refuses it; a moving tag does not, and
+# neither does a pinned one without the containerd store, where its digest would be lost.
+printf 'pin public.ecr.aws/docker/library/pg:1@sha256:%s\nmove public.ecr.aws/docker/library/go:1\n' "$a" >>"$tmp/list"
+fresh; touch "$FAKE/ecr-down"; job prepare pin; want "mirror" 0 1 2
+grep -Fxq "pull --quiet mirror.gcr.io/library/pg:1@sha256:$a" "$FAKE/calls" || fail "mirror ref: $(cat "$FAKE/calls")"
+rm -f "$tmp/images.tar"
+fresh; touch "$FAKE/ecr-down"; job prepare move; want "no mirror for a moving tag" 1 "" 5
+fresh; touch "$FAKE/ecr-down" "$FAKE/no-store"; job prepare pin; want "no mirror without the containerd store" 1 "" 5
+rm -f "$tmp/images.tar"
 
 # check-images.sh
 ecr=public.ecr.aws/docker/library

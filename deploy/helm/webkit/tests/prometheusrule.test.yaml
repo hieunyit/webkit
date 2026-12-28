@@ -616,3 +616,149 @@ tests:
         exp_alerts:
           - exp_labels: {namespace: webkit-test, name: broken, condition: "False", severity: warning}
             exp_annotations: {summary: "Chứng chỉ TLS broken không ở trạng thái Ready"}
+  # audit chain check. An invalid chain (exit status 3: a reason kube-state-metrics does not name) and every other
+  # failure (BackoffLimitExceeded, DeadlineExceeded) raise different alerts; a Job that is retrying or succeeded after
+  # a retry, other CronJobs, releases and namespaces raise none.
+  - interval: 1m
+    input_series:
+      - series: 'kube_job_failed{namespace="webkit-test",job_name="w-webkit-audit-verify-1",condition="true"}'
+        values: '0 0 1x10'
+      - series: 'kube_job_status_failed{namespace="webkit-test",job_name="w-webkit-audit-verify-1",reason="BackoffLimitExceeded"}'
+        values: '0x12'
+      - series: 'kube_job_status_failed{namespace="webkit-test",job_name="w-webkit-audit-verify-1"}'
+        values: '0 0 1x10'
+      - series: 'kube_job_failed{namespace="webkit-test",job_name="w-webkit-audit-verify-2",condition="true"}'
+        values: '0 0 1x10'
+      - series: 'kube_job_status_failed{namespace="webkit-test",job_name="w-webkit-audit-verify-2",reason="BackoffLimitExceeded"}'
+        values: '0 0 1x10'
+      - series: 'kube_job_failed{namespace="webkit-test",job_name="w-webkit-audit-verify-3",condition="true"}'
+        values: '0 0 1x10'
+      - series: 'kube_job_status_failed{namespace="webkit-test",job_name="w-webkit-audit-verify-3",reason="DeadlineExceeded"}'
+        values: '0 0 1x10'
+      # retrying, then succeeded: failed pods, no Failed condition
+      - series: 'kube_job_status_failed{namespace="webkit-test",job_name="w-webkit-audit-verify-4"}'
+        values: '1x12'
+      - series: 'kube_job_failed{namespace="webkit-test",job_name="w-webkit-partitions-1",condition="true"}'
+        values: '1x12'
+      - series: 'kube_job_status_failed{namespace="webkit-test",job_name="w-webkit-partitions-1"}'
+        values: '1x12'
+      - series: 'kube_job_failed{namespace="other",job_name="w-webkit-audit-verify-1",condition="true"}'
+        values: '1x12'
+      - series: 'kube_job_status_failed{namespace="other",job_name="w-webkit-audit-verify-1"}'
+        values: '1x12'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: WebkitAuditChainInvalid
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: WebkitAuditVerifyFailed
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: WebkitAuditChainInvalid
+        exp_alerts:
+          - exp_labels: {namespace: webkit-test, job_name: w-webkit-audit-verify-1, severity: critical, category: security}
+            exp_annotations:
+              summary: "Chuỗi hash audit SAI (dấu hiệu bị sửa): job w-webkit-audit-verify-1 của w-webkit"
+              runbook: "docs/vi/runbook.md#kiểm-chuỗi-hash-audit-thất-bại"
+      - eval_time: 3m
+        alertname: WebkitAuditVerifyFailed
+        exp_alerts:
+          - exp_labels: {namespace: webkit-test, job_name: w-webkit-audit-verify-2, severity: warning, category: security}
+            exp_annotations:
+              summary: "Chuỗi hash audit chưa kiểm được hoặc chưa chứng minh được: job w-webkit-audit-verify-2 của w-webkit"
+              runbook: "docs/vi/runbook.md#kiểm-chuỗi-hash-audit-thất-bại"
+          - exp_labels: {namespace: webkit-test, job_name: w-webkit-audit-verify-3, severity: warning, category: security}
+            exp_annotations:
+              summary: "Chuỗi hash audit chưa kiểm được hoặc chưa chứng minh được: job w-webkit-audit-verify-3 của w-webkit"
+              runbook: "docs/vi/runbook.md#kiểm-chuỗi-hash-audit-thất-bại"
+  # a later successful run clears the warning of a failed Job, not the critical alert. Job 1 (invalid) and job 2 (not
+  # verified) start at 60s; job 3 starts at 600s. The CronJob last succeeded at 30s until minute 5, then at 300s; a
+  # success of another CronJob or namespace clears nothing.
+  - interval: 1m
+    input_series:
+      - series: 'kube_job_failed{namespace="webkit-test",job_name="w-webkit-audit-verify-1",condition="true"}'
+        values: '1x20'
+      - series: 'kube_job_status_failed{namespace="webkit-test",job_name="w-webkit-audit-verify-1"}'
+        values: '1x20'
+      - series: 'kube_job_status_start_time{namespace="webkit-test",job_name="w-webkit-audit-verify-1"}'
+        values: '60x20'
+      - series: 'kube_job_failed{namespace="webkit-test",job_name="w-webkit-audit-verify-2",condition="true"}'
+        values: '1x20'
+      - series: 'kube_job_status_failed{namespace="webkit-test",job_name="w-webkit-audit-verify-2",reason="BackoffLimitExceeded"}'
+        values: '1x20'
+      - series: 'kube_job_status_start_time{namespace="webkit-test",job_name="w-webkit-audit-verify-2"}'
+        values: '60x20'
+      - series: 'kube_job_failed{namespace="webkit-test",job_name="w-webkit-audit-verify-3",condition="true"}'
+        values: '1x20'
+      - series: 'kube_job_status_failed{namespace="webkit-test",job_name="w-webkit-audit-verify-3",reason="DeadlineExceeded"}'
+        values: '1x20'
+      - series: 'kube_job_status_start_time{namespace="webkit-test",job_name="w-webkit-audit-verify-3"}'
+        values: '600x20'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="webkit-test",cronjob="w-webkit-audit-verify"}'
+        values: '30x4 300x15'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="webkit-test",cronjob="w-webkit-partitions"}'
+        values: '900x20'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="other",cronjob="w-webkit-audit-verify"}'
+        values: '900x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: WebkitAuditVerifyFailed
+        exp_alerts:
+          - exp_labels: {namespace: webkit-test, job_name: w-webkit-audit-verify-2, severity: warning, category: security}
+            exp_annotations:
+              summary: "Chuỗi hash audit chưa kiểm được hoặc chưa chứng minh được: job w-webkit-audit-verify-2 của w-webkit"
+              runbook: "docs/vi/runbook.md#kiểm-chuỗi-hash-audit-thất-bại"
+          - exp_labels: {namespace: webkit-test, job_name: w-webkit-audit-verify-3, severity: warning, category: security}
+            exp_annotations:
+              summary: "Chuỗi hash audit chưa kiểm được hoặc chưa chứng minh được: job w-webkit-audit-verify-3 của w-webkit"
+              runbook: "docs/vi/runbook.md#kiểm-chuỗi-hash-audit-thất-bại"
+      - eval_time: 10m
+        alertname: WebkitAuditVerifyFailed
+        exp_alerts:
+          - exp_labels: {namespace: webkit-test, job_name: w-webkit-audit-verify-3, severity: warning, category: security}
+            exp_annotations:
+              summary: "Chuỗi hash audit chưa kiểm được hoặc chưa chứng minh được: job w-webkit-audit-verify-3 của w-webkit"
+              runbook: "docs/vi/runbook.md#kiểm-chuỗi-hash-audit-thất-bại"
+      - eval_time: 10m
+        alertname: WebkitAuditChainInvalid
+        exp_alerts:
+          - exp_labels: {namespace: webkit-test, job_name: w-webkit-audit-verify-1, severity: critical, category: security}
+            exp_annotations:
+              summary: "Chuỗi hash audit SAI (dấu hiệu bị sửa): job w-webkit-audit-verify-1 của w-webkit"
+              runbook: "docs/vi/runbook.md#kiểm-chuỗi-hash-audit-thất-bại"
+  # the last success is too old (49h): fires; a recent one, another CronJob, or a CronJob younger than that do not
+  - interval: 1h
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="webkit-test",cronjob="w-webkit-audit-verify"}'
+        values: '3600x60'
+      - series: 'kube_cronjob_created{namespace="webkit-test",cronjob="w-webkit-audit-verify"}'
+        values: '0x60'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="webkit-test",cronjob="w-webkit-partitions"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 50h
+        alertname: WebkitAuditVerifyStale
+        exp_alerts: []
+      - eval_time: 51h
+        alertname: WebkitAuditVerifyStale
+        exp_alerts:
+          - exp_labels: {namespace: webkit-test, cronjob: w-webkit-audit-verify, severity: warning, category: security}
+            exp_annotations:
+              summary: "Lâu rồi chưa có lần kiểm chuỗi hash audit nào thành công trên w-webkit"
+              runbook: "docs/vi/runbook.md#kiểm-chuỗi-hash-audit-thất-bại"
+  # never succeeded: fires once the CronJob is older than the threshold
+  - interval: 1h
+    input_series:
+      - series: 'kube_cronjob_created{namespace="webkit-test",cronjob="w-webkit-audit-verify"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 49h
+        alertname: WebkitAuditVerifyStale
+        exp_alerts: []
+      - eval_time: 50h
+        alertname: WebkitAuditVerifyStale
+        exp_alerts:
+          - exp_labels: {namespace: webkit-test, cronjob: w-webkit-audit-verify, severity: warning, category: security}
+            exp_annotations:
+              summary: "Lâu rồi chưa có lần kiểm chuỗi hash audit nào thành công trên w-webkit"
+              runbook: "docs/vi/runbook.md#kiểm-chuỗi-hash-audit-thất-bại"

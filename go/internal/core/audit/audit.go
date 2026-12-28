@@ -3,7 +3,6 @@
 package audit
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -313,23 +312,6 @@ type ActionCatalogItem struct {
 	Code   string      `json:"code"`
 	Label  module.I18n `json:"label"`
 	Module string      `json:"module"`
-}
-
-type VerifyMismatch struct {
-	Seq     int64     `json:"seq"`
-	EventID uuid.UUID `json:"event_id"`
-	Reason  string    `json:"reason"`
-}
-
-type VerifyResult struct {
-	Checked            int              `json:"checked"`
-	Valid              bool             `json:"valid"`
-	AcceptedAnonymized int              `json:"accepted_anonymized"`
-	Mismatches         []VerifyMismatch `json:"mismatches,omitempty"`
-	// HeadSeq / HeadHash are the chain head recorded in the database; publish them to an external anchor (SIEM,
-	// object lock) so a later rewrite of both the tail and the head table is still detectable (AUD-07, SECREV M5).
-	HeadSeq  int64  `json:"head_seq"`
-	HeadHash string `json:"head_hash,omitempty"`
 }
 
 // scopeKeyRef names a scope kind: two modules may use the same kind, so it is always {module, kind}.
@@ -738,149 +720,6 @@ func (s *Service) publishRecorded(ctx context.Context, tx pgx.Tx, items []prepar
 		}
 		return nil
 	}, "records", len(events))
-}
-
-// VerifyChain validates the hash chain and pii_digest consistency (AUD-07).
-// A pii_digest mismatch is accepted ONLY when audit_pii.anonymized_at IS NOT NULL
-// and a corresponding privacy.anonymize event exists for that user in the chain.
-// Runs in a REPEATABLE READ read-only transaction so live writes during pagination
-// cannot cause false-positive chain_head_mismatch errors.
-func (s *Service) VerifyChain(ctx context.Context) (*VerifyResult, error) {
-	tx, err := s.DB.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		_ = tx.Rollback(rctx)
-		cancel()
-	}()
-	q := store.New(tx)
-	anon, err := q.AnonymizedUsers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	anonymizedUsers := map[uuid.UUID]bool{}
-	for _, id := range anon {
-		if id != nil {
-			anonymizedUsers[*id] = true
-		}
-	}
-	epoch, err := q.GetHMACEpoch(ctx)
-	if err != nil {
-		return nil, err
-	}
-	head, err := q.GetChainHead(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	res := &VerifyResult{Valid: true, HeadSeq: head.LastSeq, HeadHash: hex.EncodeToString(head.LastHash)}
-	var expectedPrev []byte
-	var lastID uuid.UUID
-	var lastSeq int64
-	var lastHash []byte
-	// S1: keyset pages of verifyPageSize rows (by seq), O(page) memory instead of loading the whole history.
-	var after int64
-	for {
-		page, err := q.ChainForVerifyPage(ctx, store.ChainForVerifyPageParams{AfterSeq: after, PageSize: int32(verifyPageSize)})
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range page {
-			if res.Checked > 0 && !bytes.Equal(r.PrevHash, expectedPrev) {
-				res.Valid = false
-				res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: r.Seq, EventID: r.ID, Reason: "prev_hash_mismatch"})
-			}
-			res.Checked++
-			s.verifyRow(r, epoch, anonymizedUsers, res)
-			expectedPrev = r.EventHash
-			lastID, lastSeq, lastHash = r.ID, r.Seq, r.EventHash
-		}
-		if len(page) < verifyPageSize {
-			break
-		}
-		after = page[len(page)-1].Seq
-	}
-	// Chain head: the last row must be exactly what the head says. A deleted tail leaves head ahead of the rows; a
-	// forged tail leaves the head behind or different.
-	if res.Checked > 0 {
-		if lastSeq != head.LastSeq || !bytes.Equal(lastHash, head.LastHash) {
-			res.Valid = false
-			res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: head.LastSeq, EventID: lastID, Reason: "chain_head_mismatch"})
-		}
-	} else if head.LastSeq != 0 {
-		res.Valid = false
-		res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: head.LastSeq, Reason: "chain_head_mismatch"})
-	}
-	return res, nil
-}
-
-var verifyPageSize = 2000
-
-// verifyKeys are the keys a stored row may have been hashed with: the current one, then the retired ones.
-func (s *Service) verifyKeys() [][]byte {
-	keys := make([][]byte, 0, 1+len(s.PrevHMACKeys))
-	if k := s.hmacKey(); len(k) > 0 {
-		keys = append(keys, k)
-	}
-	for _, k := range s.PrevHMACKeys {
-		if len(k) > 0 {
-			keys = append(keys, k)
-		}
-	}
-	return keys
-}
-
-func (s *Service) verifyRow(r store.ChainForVerifyPageRow, epoch int64, anonymizedUsers map[uuid.UUID]bool, res *VerifyResult) {
-	// Changes that cannot be decoded cannot be checked against the hash: they are a mismatch. A row is hashed over the
-	// canonical form of its changes or, written before the canonical number form, over the exact legacy one
-	// (legacyChanges), tried only when the canonical one fails.
-	keys := s.verifyKeys()
-	matches := func(changes []byte) bool {
-		if r.Seq < epoch { // unkeyed hash of the rows before the keyed one; the epoch is fixed by migration
-			return bytes.Equal(ComputeEventHash(r.PrevHash, r.Seq, r.OccurredAt, r.ActorType, r.ActorID, r.Action, r.TargetType,
-				r.TargetID, r.Result, changes, r.PiiDigest), r.EventHash)
-		}
-		in := EventHashInput{
-			PrevHash: r.PrevHash, Seq: r.Seq, OccurredAt: r.OccurredAt, ActorType: r.ActorType, ActorID: r.ActorID,
-			SessionIDHash: r.SessionIDHash, Action: r.Action, Module: r.Module, TargetType: r.TargetType, TargetID: r.TargetID,
-			ScopeModule: r.ScopeModule, ScopeKind: r.ScopeKind, ScopeID: r.ScopeID, Result: r.Result, CanonicalChanges: changes,
-			Reason: r.Reason, BatchID: r.BatchID, RequestID: r.RequestID, PIIDigest: r.PiiDigest,
-		}
-		for _, k := range keys {
-			if bytes.Equal(ComputeEventHashV2(k, in), r.EventHash) {
-				return true
-			}
-		}
-		return false
-	}
-	canon, readable := canonicalChanges(r.Changes)
-	hashMatched := readable && matches(canon)
-	if readable && !hashMatched {
-		if legacy, ok := legacyChanges(r.Changes, canon); ok {
-			hashMatched = matches(legacy)
-		}
-	}
-	if !hashMatched || !readable {
-		res.Valid = false
-		res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: r.Seq, EventID: r.ID, Reason: "event_hash_mismatch"})
-	}
-	piiMatched := false
-	for _, k := range keys {
-		if bytes.Equal(ComputePIIDigest(k, r.Ip, r.UserAgent, r.ActorName, r.ActorEmail), r.PiiDigest) {
-			piiMatched = true
-			break
-		}
-	}
-	if !piiMatched {
-		if r.AnonymizedAt != nil && r.ActorID != nil && anonymizedUsers[*r.ActorID] {
-			res.AcceptedAnonymized++
-		} else {
-			res.Valid = false
-			res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: r.Seq, EventID: r.ID, Reason: "pii_digest_mismatch"})
-		}
-	}
 }
 
 var (

@@ -12,30 +12,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const anonymizedUsers = `-- name: AnonymizedUsers :many
-SELECT DISTINCT target_id FROM core.audit_events WHERE action = 'privacy.anonymize' AND result = 'success' AND target_id IS NOT NULL
-`
-
-func (q *Queries) AnonymizedUsers(ctx context.Context) ([]*uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, anonymizedUsers)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []*uuid.UUID{}
-	for rows.Next() {
-		var target_id *uuid.UUID
-		if err := rows.Scan(&target_id); err != nil {
-			return nil, err
-		}
-		items = append(items, target_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const appendChainedEvent = `-- name: AppendChainedEvent :exec
 WITH ins AS (
 INSERT INTO core.audit_events
@@ -109,99 +85,6 @@ func (q *Queries) AppendChainedEvent(ctx context.Context, arg AppendChainedEvent
 		arg.ActorEmail,
 	)
 	return err
-}
-
-const chainForVerifyPage = `-- name: ChainForVerifyPage :many
-SELECT e.id, e.seq, e.occurred_at, e.actor_type, e.actor_id, e.session_id_hash, e.action, e.module,
-       e.target_type, e.target_id, e.scope_module, e.scope_kind, e.scope_id,
-       e.result, e.changes, e.reason, e.batch_id, e.request_id, e.pii_digest, e.prev_hash, e.event_hash,
-       p.ip, p.user_agent, p.actor_name, p.actor_email, p.anonymized_at
-FROM core.audit_events e
-JOIN core.audit_pii p ON p.audit_event_id = e.id AND p.occurred_at = e.occurred_at
-WHERE e.event_hash IS NOT NULL AND e.seq > $1::bigint
-ORDER BY e.seq ASC
-LIMIT $2::int
-`
-
-type ChainForVerifyPageParams struct {
-	AfterSeq int64
-	PageSize int32
-}
-
-type ChainForVerifyPageRow struct {
-	ID            uuid.UUID
-	Seq           int64
-	OccurredAt    time.Time
-	ActorType     string
-	ActorID       *uuid.UUID
-	SessionIDHash []byte
-	Action        string
-	Module        string
-	TargetType    string
-	TargetID      *uuid.UUID
-	ScopeModule   *string
-	ScopeKind     *string
-	ScopeID       *uuid.UUID
-	Result        string
-	Changes       []byte
-	Reason        string
-	BatchID       *uuid.UUID
-	RequestID     string
-	PiiDigest     []byte
-	PrevHash      []byte
-	EventHash     []byte
-	Ip            string
-	UserAgent     string
-	ActorName     string
-	ActorEmail    string
-	AnonymizedAt  *time.Time
-}
-
-func (q *Queries) ChainForVerifyPage(ctx context.Context, arg ChainForVerifyPageParams) ([]ChainForVerifyPageRow, error) {
-	rows, err := q.db.Query(ctx, chainForVerifyPage, arg.AfterSeq, arg.PageSize)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ChainForVerifyPageRow{}
-	for rows.Next() {
-		var i ChainForVerifyPageRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Seq,
-			&i.OccurredAt,
-			&i.ActorType,
-			&i.ActorID,
-			&i.SessionIDHash,
-			&i.Action,
-			&i.Module,
-			&i.TargetType,
-			&i.TargetID,
-			&i.ScopeModule,
-			&i.ScopeKind,
-			&i.ScopeID,
-			&i.Result,
-			&i.Changes,
-			&i.Reason,
-			&i.BatchID,
-			&i.RequestID,
-			&i.PiiDigest,
-			&i.PrevHash,
-			&i.EventHash,
-			&i.Ip,
-			&i.UserAgent,
-			&i.ActorName,
-			&i.ActorEmail,
-			&i.AnonymizedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const deletePIIRange = `-- name: DeletePIIRange :execrows

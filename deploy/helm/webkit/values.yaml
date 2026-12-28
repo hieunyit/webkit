@@ -148,6 +148,34 @@ partitions:
       cpu: 250m
       memory: 128Mi
 
+# AUD-07: CronJob running `audit-verify`, which checks the audit hash chain (read-only, as the app: app Secret and
+# ConfigMap). Off by default; turn it on with config.audit.tamper_evidence: hash_chain (with the chain off and nothing in
+# it, every run fails). Only a "valid" check succeeds. Exit status 3 (broken chain) fails the Job
+# at once; every other failure (1: not checked or not proven) is retried twice. With metrics.prometheusRule.enabled and
+# kube-state-metrics: WebkitAuditChainInvalid (3), WebkitAuditVerifyFailed (the rest), WebkitAuditVerifyStale.
+# The check reads the whole chain and blocks the partition DDL while it runs: keep it away from partitions.schedule.
+# Without --anchor in args the CronJob CANNOT detect a wiped chain (valid again once the app writes) or a cut end.
+# Set enabled: false when you turn the chain off.
+# See docs/en/guides/audit-hash-chain.md.
+auditVerify:
+  enabled: false
+  schedule: "47 3 * * *"
+  # Add "--anchor", "<seq>:<hash>" (kept outside the database) to detect a rewrite or a cut of the chain. A fixed
+  # --anchor stops working once retention removes its event (the check then fails with anchor_retired): replace it.
+  # Add "--legacy-before", "<seq>" if the chain holds events from before the keyed hash (legacy_unconfirmed).
+  # Add "--first-seq", "<seq>" (prefix_missing) or "--accept-gap", "<prev>:<next>" (a hole) once you have explained it.
+  args: ["audit-verify", "--json"]
+  # WebkitAuditVerifyStale: alert when no run has succeeded for this long. Keep it above two periods of schedule.
+  staleAfterSeconds: 176400 # 49h, two daily runs
+  activeDeadlineSeconds: 3600
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
 # P2 (PLATFORM-EXT-PLAN 1.9.2, docs/en/guides/plugin-isolation.md): every compiled plugin logs in to Postgres as its own
 # role webkit_plugin_<id> (no privilege on core.*, its own pool). The migrate Job creates/updates the roles and grants,
 # so the migrate role (secrets.migrateSecret) needs CREATEROLE (or superuser); app pods never get DDL.
@@ -194,7 +222,7 @@ secrets:
 
 extraEnv: []
 
-# Extra volumes of every pod that opens a database connection (app, migrate Job, partitions CronJob). Production requires
+# Extra volumes of every pod that opens a database connection (app, migrate Job, partitions and audit-verify CronJobs). Production requires
 # sslmode=verify-full: when Postgres has a certificate of a private CA (CloudNativePG, RDS...), mount the CA here and
 # add &sslrootcert=/etc/webkit-db-ca/ca.crt to WEBKIT_DB_URL and WEBKIT_DB_MIGRATE_URL. The Secret must exist before
 # `helm install` (the migrate Job is a hook):
