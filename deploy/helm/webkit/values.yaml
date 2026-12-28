@@ -163,7 +163,8 @@ auditVerify:
   # Add "--anchor", "<seq>:<hash>" (kept outside the database) to detect a rewrite or a cut of the chain. A fixed
   # --anchor stops working once retention removes its event (the check then fails with anchor_retired): replace it.
   # Add "--legacy-before", "<seq>" if the chain holds events from before the keyed hash (legacy_unconfirmed).
-  # Add "--first-seq", "<seq>" (prefix_missing) or "--accept-gap", "<prev>:<next>" (a hole) once you have explained it.
+  # Add "--first-seq", "<seq>" (prefix_missing) or "--accept-gap", "<prev>:<next>" (a hole) once you have explained it,
+  # and "--accept-unchained", "<n>" (unchained_unconfirmed) once you have confirmed the events written with the chain off.
   args: ["audit-verify", "--json"]
   # WebkitAuditVerifyStale: alert when no run has succeeded for this long. Keep it above two periods of schedule.
   staleAfterSeconds: 176400 # 49h, two daily runs

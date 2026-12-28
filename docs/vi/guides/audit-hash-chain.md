@@ -21,7 +21,7 @@ Không thay khoá một mình; xem [xoay khoá](#xoay-khoá). Bật chuỗi mà 
 
 ```sh
 webkit audit-verify [--json] [--anchor <seq>:<hash>]... [--legacy-before <seq>]
-                    [--first-seq <seq>] [--accept-gap <prev>:<next>]...
+                    [--first-seq <seq>] [--accept-gap <prev>:<next>]... [--accept-unchained <n>]
 ```
 
 Chạy với cùng cấu hình và env như pod app (`WEBKIT_DB_URL`, `WEBKIT_KEYS_AUDIT_HMAC`, `WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS`...), ví dụ `kubectl exec deploy/<release> -- /webkit audit-verify`. Lệnh chỉ đọc: không migrate, không chạy worker, không ghi gì. Log ra stderr, kết quả ra stdout.
@@ -33,6 +33,7 @@ Chạy với cùng cấu hình và env như pod app (`WEBKIT_DB_URL`, `WEBKIT_KE
 | `--legacy-before <seq>` | Bạn xác nhận, từ nguồn ngoài database, rằng sự kiện có số thứ tự nhỏ hơn được phép mang [hash cũ không khoá](#sự-kiện-hash-không-có-khoá). |
 | `--first-seq <seq>` | Bạn xác nhận, từ nguồn ngoài database, rằng các sự kiện trước số thứ tự này mất vì lý do hợp lệ: xem [thiếu phần đầu](#thiếu-phần-đầu). |
 | `--accept-gap <prev>:<next>` | Bạn đã điều tra lỗ giữa hai sự kiện `prev` và `next`: xem [chấp nhận một lỗ](#chấp-nhận-một-lỗ). Lặp lại được. |
+| `--accept-unchained <n>` | Bạn xác nhận, từ nguồn ngoài database, rằng các sự kiện không có `event_hash` được ghi lúc chuỗi tắt: chấp nhận tối đa `n` sự kiện như vậy. Xem [sự kiện ngoài chuỗi](#sự-kiện-ngoài-chuỗi). |
 
 ### Kết quả
 
@@ -46,17 +47,18 @@ Lệnh chỉ thành công với `valid`. Mọi kết quả khác đều là ki�
 | `prefix_missing` | 1 | Sự kiện cũ nhất đã mất (`first_seq` lớn hơn 1) và sự kiện cũ nhất còn lại (`oldest_occurred_at`) còn quá mới để retention giải thích được. | Xem các nguyên nhân hợp lệ ở [thiếu phần đầu](#thiếu-phần-đầu). Nếu không phải, coi là bị sửa. |
 | `unexplained_gap` | 1 | Có lỗ trong tháng cũ nhất mà retention có thể đã để lại, cũng có thể không (`unexplained_gaps`). | So `occurred_at` của sự kiện hai bên, tìm lệnh xoá trong log database, rồi [chấp nhận lỗ](#chấp-nhận-một-lỗ). |
 | `legacy_unconfirmed` | 1 | Có sự kiện được chấp nhận bằng hash không khoá mà bạn chưa truyền `--legacy-before`. | [Xác nhận epoch](#sự-kiện-hash-không-có-khoá). |
+| `unchained_unconfirmed` | 1 | Số sự kiện không có `event_hash` (`unchained_total`) nhiều hơn mức `--accept-unchained` cho phép. | Xem [sự kiện ngoài chuỗi](#sự-kiện-ngoài-chuỗi). Nếu chuỗi chưa từng tắt, coi là dấu hiệu bị sửa. |
 | `anchor_retired` | 1 | Sự kiện được neo đã bị retention xoá, nên neo đó chưa được kiểm. Phần còn lại của chuỗi hợp lệ. | Thay bằng neo mới hơn (`next_anchor`). |
 | `error` | 1 | Chưa kiểm được: sai cấu hình, không nối được database, chưa migrate, thiếu khoá HMAC. | Đọc `error`, sửa nguyên nhân, chạy lại. |
 
 Sai tham số cũng thoát 1. Khi có nhiều lý do, `not_proven` liệt kê tất cả và `result` là lý do đầu tiên (`invalid` đứng trên mọi lý do).
 
-Đầu ra cho người đọc có cùng thông tin. `--json` in: `result`, `not_proven`, `hint` (có khi nguyên nhân có thể là sai khoá), `tamper_evidence`, `checked`, `accepted_anonymized`, `accepted_anonymized_unchained`, `pii_removed_by_retention`, `retention_gaps`, `gaps[]` và `unexplained_gaps[]` (`prev_seq`, `next_seq`, `missing`), `accepted_gaps[]` (cùng các trường), `prefix_accepted`, `first_seq_confirmed`, `retention_months`, `retention_source`, `first_seq`, `oldest_occurred_at`, `hmac_from_seq`, `legacy_unkeyed`, `legacy_before`, `unchained_after_start`, `unchained_newest`, `head_seq`, `head_hash`, `next_anchor` (chỉ với `valid` và `anchor_retired`), `anchors[]` (`seq`, `status`), `mismatch_count`, `mismatches[]` (`seq`, `event_id`, `reason`, và `prev_seq` khi liên kết đứt hoặc số thứ tự nhảy cóc; 20 dòng đầu, đếm đủ tất cả), `error`.
+Đầu ra cho người đọc có cùng thông tin. `--json` in: `result`, `not_proven`, `hint` (có khi nguyên nhân có thể là sai khoá), `tamper_evidence`, `checked`, `accepted_anonymized`, `accepted_anonymized_unchained`, `pii_removed_by_retention`, `retention_gaps`, `gaps[]` và `unexplained_gaps[]` (`prev_seq`, `next_seq`, `missing`), `accepted_gaps[]` (cùng các trường), `prefix_accepted`, `first_seq_confirmed`, `retention_months`, `retention_source`, `first_seq`, `oldest_occurred_at`, `hmac_from_seq`, `legacy_unkeyed`, `legacy_before`, `unchained_total`, `unchained_accepted`, `unchained_after_start`, `unchained_newest`, `head_seq`, `head_hash`, `next_anchor` (chỉ với `valid` và `anchor_retired`), `anchors[]` (`seq`, `status`), `mismatch_count`, `mismatches[]` (`seq`, `event_id`, `reason`, và `prev_seq` khi liên kết đứt hoặc số thứ tự nhảy cóc; 20 dòng đầu, đếm đủ tất cả), `error`.
 
-Hai số đếm chỉ để biết, không làm kiểm thất bại:
+Hai số đếm chỉ để biết, tự chúng không làm kiểm thất bại:
 
-- `unchained_after_start`: sự kiện không có `event_hash` xảy ra sau khi chuỗi bắt đầu, kèm thời điểm mới nhất ở `unchained_newest`. Chúng **không được kiểm**. Chúng đến từ lúc chuỗi tắt, nhưng ai có quyền `INSERT` (kể cả login của app) cũng thêm được dòng như vậy. Nếu chuỗi chưa từng tắt, hãy điều tra.
-- `accepted_anonymized_unchained`: dòng được chấp nhận là đã ẩn danh mà sự kiện `privacy.anonymize` duy nhất không nằm trong chuỗi (chuỗi tắt lúc ẩn danh, hoặc ai đó chèn sự kiện vào).
+- `unchained_after_start`: phần của `unchained_total` có thời điểm sau khi chuỗi bắt đầu, kèm thời điểm mới nhất ở `unchained_newest`. Thời điểm do người chèn dòng tự ghi, nên không chứng minh được gì.
+- `accepted_anonymized_unchained`: dòng được chấp nhận là đã ẩn danh mà sự kiện `privacy.anonymize` duy nhất không nằm trong chuỗi (chuỗi tắt lúc ẩn danh, hoặc ai đó chèn sự kiện vào). Sự kiện đó cũng được tính vào `unchained_total`.
 
 Sự kiện đã ghi từ trước khi tắt chuỗi vẫn được kiểm khi `tamper_evidence: none`.
 
@@ -104,6 +106,16 @@ Login của app chỉ đọc được dòng đó, nhưng chủ bảng nâng đư
 - Số này phải bằng hoặc lớn hơn epoch. Epoch lớn hơn nó là sai lệch `epoch_above_confirmed` (mã thoát 3).
 
 Kể cả khi đã xác nhận, các sự kiện đó vẫn yếu hơn: hash không khoá không phủ `module`, scope, `reason`, session, `batch_id`, `request_id`, và nếu sau chúng không có sự kiện hash có khoá nào thì viết lại được toàn bộ.
+
+### Sự kiện ngoài chuỗi
+
+Sự kiện không có `event_hash` hoàn toàn không được kiểm: app chỉ ghi loại này khi chuỗi tắt, nhưng ai có quyền `INSERT` (kể cả login của app) cũng chèn được, với thời điểm tuỳ ý. Nó vẫn hiện trong truy vấn audit. Vì vậy lệnh đếm mọi sự kiện như vậy (`unchained_total`), bất kể thời điểm, và kết quả là `unchained_unconfirmed` khi số này lớn hơn `--accept-unchained` (mặc định 0).
+
+- **Bật chuỗi** trên hệ thống đã có sự kiện cũ: các sự kiện đó không có hash. Kiểm rằng `unchained_total` khớp với số sự kiện ghi trước lúc bật (ví dụ số đếm trên bản sao database của ngày hôm trước), rồi truyền `--accept-unchained <unchained_total>`.
+- **Một giai đoạn tắt chuỗi**: tương tự, với các sự kiện của giai đoạn đó. Lấy mốc thời gian từ lần đổi `tamper_evidence` (values, log triển khai), không lấy từ chính các sự kiện.
+- Retention xoá sự kiện cũ nên số này chỉ giảm: không cần hạ cờ xuống. Số tăng lên nghĩa là có sự kiện mới nằm ngoài chuỗi: nếu chuỗi không tắt, coi là dấu hiệu bị sửa.
+
+Cờ chỉ chặn số lượng: ai xoá một sự kiện ngoài chuỗi rồi chèn sự kiện khác thế chỗ thì không bị phát hiện.
 
 ### Retention
 
@@ -181,7 +193,7 @@ config:
 auditVerify:
   enabled: true
   schedule: "47 3 * * *"   # lệch giờ partitions.schedule
-  args: ["audit-verify", "--json"]   # thêm "--anchor", "<seq>:<hash>", "--legacy-before", "<seq>", "--first-seq", "<seq>" hoặc "--accept-gap", "<prev>:<next>"
+  args: ["audit-verify", "--json"]   # thêm "--anchor", "<seq>:<hash>", "--legacy-before", "<seq>", "--first-seq", "<seq>" "--accept-gap", "<prev>:<next>" hoặc "--accept-unchained", "<n>"
   staleAfterSeconds: 176400   # lớn hơn hai chu kỳ của schedule
 metrics:
   prometheusRule:
@@ -228,14 +240,14 @@ Mã thoát 3:
 
 ## Kiểm chuỗi không chứng minh được gì
 
-- Sự kiện không có `event_hash`: ghi lúc chuỗi tắt, hoặc do ai đó có quyền `INSERT` (kể cả login của app) chèn vào. Chúng hiện trong truy vấn audit nhưng chỉ được đếm.
+- Sự kiện không có `event_hash`: ghi lúc chuỗi tắt, hoặc do ai đó có quyền `INSERT` (kể cả login của app) chèn vào. Chúng hiện trong truy vấn audit nhưng chỉ được đếm: một sự kiện bị thay bằng sự kiện khác vẫn nằm trong mức `--accept-unchained`.
 - `id` của sự kiện: HMAC không phủ cột này.
 - Xoá các sự kiện **mới nhất** kèm đặt lại đầu chuỗi, khi không có [neo](#neo-ngoài-database) mới hơn chúng. Việc này không cần khoá. Xoá sạch mọi sự kiện thì kết quả là `empty` (mã thoát 1) chỉ cho tới khi app ghi tiếp, sau đó là `valid`.
 - Xoá trong tháng cũ nhất còn lại, khi tháng trước đó đã hết hạn, được báo là `unexplained_gap` (mã thoát 1, cảnh báo warning), không phải `invalid`: nó giống thứ retention có thể để lại. Đừng bỏ qua.
 - Những gì bạn chấp nhận bằng `--first-seq` hoặc `--accept-gap`: lệnh tin lời bạn.
 - Xoá các sự kiện **cũ nhất** khi phần còn lại đã cũ hơn thời hạn lưu trữ: không phân biệt được với retention.
 - Các sự kiện nằm giữa hai sự kiện đóng dấu trong giờ đầu của tháng cũ nhất còn lại, và PII của sự kiện ở tháng đã hết hạn lưu trữ.
-- PII bị cắt về dạng ẩn danh của người dùng đã có sự kiện `privacy.anonymize`. Với các role của `deploy/db-roles.sql`, **chỉ riêng login của app đã làm được**: nó được `SET ROLE webkit_privacy` để xoá trắng PII, và chèn được sự kiện `privacy.anonymize` không có hash. Kết quả là `valid` với `accepted_anonymized_unchained` lớn hơn 0. Hãy điều tra khi số này khác 0: nó chỉ bình thường với các lần ẩn danh chạy lúc chuỗi tắt.
+- PII bị cắt về dạng ẩn danh của người dùng đã có sự kiện `privacy.anonymize`. Với các role của `deploy/db-roles.sql`, **chỉ riêng login của app đã làm được**: nó được `SET ROLE webkit_privacy` để xoá trắng PII, và chèn được sự kiện `privacy.anonymize` không có hash. Sự kiện đó làm tăng `unchained_total` (`unchained_unconfirmed`) trừ khi `--accept-unchained` đã tính cả nó; `accepted_anonymized_unchained` lớn hơn 0 chỉ bình thường với các lần ẩn danh chạy lúc chuỗi tắt.
 - [Sự kiện hash không có khoá](#sự-kiện-hash-không-có-khoá).
 - Người có khoá, khi không có neo ngoài: viết lại lịch sử.
 

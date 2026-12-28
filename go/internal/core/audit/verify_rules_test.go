@@ -325,7 +325,8 @@ func TestVerifyChainAnonymizedShape(t *testing.T) {
 	}
 }
 
-// Events without a hash that are newer than the start of the chain are counted, not failed.
+// Events without a hash are counted, not failed: all of them, and apart those newer than the start of the chain. The
+// command weighs the total (--accept-unchained).
 func TestVerifyChainUnchainedAfterStart(t *testing.T) {
 	pool := testPool(t)
 	svc := newSvc(t, pool)
@@ -340,7 +341,8 @@ func TestVerifyChainUnchainedAfterStart(t *testing.T) {
 	add(now.Add(-time.Minute))
 	add(now.Add(time.Minute))
 	vr := verifyWith(t, svc, audit.VerifyOptions{})
-	if !vr.Valid || vr.Checked != 2 || vr.UnchainedAfterStart != 2 || vr.UnchainedNewest == nil || !vr.UnchainedNewest.Equal(now.Add(time.Minute)) {
+	if !vr.Valid || vr.Checked != 2 || vr.UnchainedAfterStart != 2 || vr.UnchainedTotal != 3 || vr.UnchainedNewest == nil ||
+		!vr.UnchainedNewest.Equal(now.Add(time.Minute)) {
 		t.Fatalf("%+v", vr)
 	}
 }

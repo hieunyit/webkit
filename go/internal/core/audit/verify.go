@@ -75,6 +75,9 @@ type VerifyResult struct {
 	// UnchainedAfterStart counts the events without event_hash that occurred after the oldest-numbered chained event.
 	UnchainedAfterStart int64      `json:"unchained_after_start,omitempty"`
 	UnchainedNewest     *time.Time `json:"unchained_newest,omitempty"`
+	// UnchainedTotal counts every event without event_hash, older than the chain too: none of them is verified, and
+	// their occurred_at proves nothing.
+	UnchainedTotal int64 `json:"unchained_total,omitempty"`
 
 	limit int // VerifyOptions.MaxMismatches
 }
@@ -450,10 +453,17 @@ func (s *Service) VerifyChainWith(ctx context.Context, opts VerifyOptions) (*Ver
 			res.PrefixAccepted = res.FirstSeq <= opts.ConfirmedFirstSeq && opts.ConfirmedFirstSeq <= head.LastSeq
 			res.PrefixMissing = !res.PrefixAccepted
 		}
-		if err := tx.QueryRow(ctx, `SELECT count(*), max(occurred_at) FROM core.audit_events
-			WHERE event_hash IS NULL AND occurred_at > $1`, firstAt).Scan(&res.UnchainedAfterStart, &res.UnchainedNewest); err != nil {
-			return nil, err
-		}
+	}
+	// Every event without event_hash, wherever its occurred_at (which the writer sets): the app writes one only while the
+	// chain is off, and anyone who can insert into the table can add one.
+	if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE occurred_at > $1),
+			max(occurred_at) FILTER (WHERE occurred_at > $1)
+		FROM core.audit_events WHERE event_hash IS NULL`, firstAt).Scan(&res.UnchainedTotal, &res.UnchainedAfterStart,
+		&res.UnchainedNewest); err != nil {
+		return nil, err
+	}
+	if res.Checked == 0 {
+		res.UnchainedAfterStart, res.UnchainedNewest = 0, nil
 	}
 	// An anchored row that is gone counts as retired only when it lies before the remaining rows (or in an accepted
 	// hole) and retention explains that: deleting up to a recent anchor does not pass as that.

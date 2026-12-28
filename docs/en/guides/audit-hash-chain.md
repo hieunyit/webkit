@@ -21,7 +21,7 @@ Do not replace the key on its own; see [rotating the key](#rotating-the-key). Wi
 
 ```sh
 webkit audit-verify [--json] [--anchor <seq>:<hash>]... [--legacy-before <seq>]
-                    [--first-seq <seq>] [--accept-gap <prev>:<next>]...
+                    [--first-seq <seq>] [--accept-gap <prev>:<next>]... [--accept-unchained <n>]
 ```
 
 Run it with the same configuration and env as the app pods (`WEBKIT_DB_URL`, `WEBKIT_KEYS_AUDIT_HMAC`, `WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS`...), for example `kubectl exec deploy/<release> -- /webkit audit-verify`. The command only reads: it does not migrate, does not run workers and writes nothing. Logs go to stderr, the result to stdout.
@@ -33,6 +33,7 @@ Run it with the same configuration and env as the app pods (`WEBKIT_DB_URL`, `WE
 | `--legacy-before <seq>` | You confirm, from outside the database, that events with a lower sequence number may carry the [old unkeyed hash](#events-hashed-without-a-key). |
 | `--first-seq <seq>` | You confirm, from outside the database, that the events before this sequence number are gone for a legitimate reason: see [a missing start](#a-missing-start). |
 | `--accept-gap <prev>:<next>` | You investigated the hole between the events `prev` and `next`: see [accepting a hole](#accepting-a-hole). Can be repeated. |
+| `--accept-unchained <n>` | You confirmed, from outside the database, that the events without `event_hash` were written while the chain was off: accept at most `n` of them. See [events outside the chain](#events-outside-the-chain). |
 
 ### Results
 
@@ -46,17 +47,18 @@ The command succeeds only for `valid`. Treat every other result as a failed chec
 | `prefix_missing` | 1 | The oldest events are gone (`first_seq` is above 1) and the oldest remaining one (`oldest_occurred_at`) is too young for retention to explain it. | See [a missing start](#a-missing-start) for the legitimate causes. If none applies, treat it as tampering. |
 | `unexplained_gap` | 1 | A hole in the oldest month that retention may or may not have left (`unexplained_gaps`). | Compare `occurred_at` of the events on both sides, look in the database logs for deletes, then [accept it](#accepting-a-hole). |
 | `legacy_unconfirmed` | 1 | Events were accepted by the unkeyed hash and you gave no `--legacy-before`. | [Confirm the epoch](#events-hashed-without-a-key). |
+| `unchained_unconfirmed` | 1 | There are more events without `event_hash` (`unchained_total`) than `--accept-unchained` allows. | See [events outside the chain](#events-outside-the-chain). If the chain was never off, treat it as tampering. |
 | `anchor_retired` | 1 | An anchored event was removed by retention, so that anchor was not checked. The rest of the chain is valid. | Replace the anchor with a newer one (`next_anchor`). |
 | `error` | 1 | Not checked: a wrong configuration, no connection to the database, not migrated, a missing HMAC key. | Read `error`, fix the cause, run again. |
 
 A wrong argument also exits with 1. When more than one reason applies, `not_proven` lists them all and `result` is the first of them (`invalid` wins over all).
 
-The output for people has the same information. `--json` prints: `result`, `not_proven`, `hint` (set when the wrong key could be the cause), `tamper_evidence`, `checked`, `accepted_anonymized`, `accepted_anonymized_unchained`, `pii_removed_by_retention`, `retention_gaps`, `gaps[]` and `unexplained_gaps[]` (`prev_seq`, `next_seq`, `missing`), `accepted_gaps[]` (the same fields), `prefix_accepted`, `first_seq_confirmed`, `retention_months`, `retention_source`, `first_seq`, `oldest_occurred_at`, `hmac_from_seq`, `legacy_unkeyed`, `legacy_before`, `unchained_after_start`, `unchained_newest`, `head_seq`, `head_hash`, `next_anchor` (only for `valid` and `anchor_retired`), `anchors[]` (`seq`, `status`), `mismatch_count`, `mismatches[]` (`seq`, `event_id`, `reason`, and `prev_seq` for a broken link or a jump in the numbers; the first 20, all are counted), `error`.
+The output for people has the same information. `--json` prints: `result`, `not_proven`, `hint` (set when the wrong key could be the cause), `tamper_evidence`, `checked`, `accepted_anonymized`, `accepted_anonymized_unchained`, `pii_removed_by_retention`, `retention_gaps`, `gaps[]` and `unexplained_gaps[]` (`prev_seq`, `next_seq`, `missing`), `accepted_gaps[]` (the same fields), `prefix_accepted`, `first_seq_confirmed`, `retention_months`, `retention_source`, `first_seq`, `oldest_occurred_at`, `hmac_from_seq`, `legacy_unkeyed`, `legacy_before`, `unchained_total`, `unchained_accepted`, `unchained_after_start`, `unchained_newest`, `head_seq`, `head_hash`, `next_anchor` (only for `valid` and `anchor_retired`), `anchors[]` (`seq`, `status`), `mismatch_count`, `mismatches[]` (`seq`, `event_id`, `reason`, and `prev_seq` for a broken link or a jump in the numbers; the first 20, all are counted), `error`.
 
-Two counts are information only and never fail the check:
+Two counts are information only and never fail the check on their own:
 
-- `unchained_after_start`: events without `event_hash` that happened after the start of the chain, with the newest time in `unchained_newest`. They are **not verified**. They come from periods with the chain off, but anyone with `INSERT` rights (including the app's login) can also add such rows. If the chain was never turned off, investigate them.
-- `accepted_anonymized_unchained`: rows accepted as anonymized whose only `privacy.anonymize` event is not in the chain (the chain was off during the anonymization, or someone inserted the event).
+- `unchained_after_start`: the part of `unchained_total` that is dated after the start of the chain, with the newest time in `unchained_newest`. The date is written by whoever inserts the row, so it proves nothing.
+- `accepted_anonymized_unchained`: rows accepted as anonymized whose only `privacy.anonymize` event is not in the chain (the chain was off during the anonymization, or someone inserted the event). Such an event is counted in `unchained_total` too.
 
 Events that were written before the chain was turned off are still checked with `tamper_evidence: none`.
 
@@ -104,6 +106,16 @@ The app login can only read that row, but the table owner can raise it and rebui
 - It must be equal to or above the epoch. An epoch above it is the mismatch `epoch_above_confirmed` (exit status 3).
 
 Even when confirmed, those events are weaker: the unkeyed hash does not cover `module`, the scope, `reason`, the session, `batch_id` or `request_id`, and if no keyed event follows them, all of them can be rewritten.
+
+### Events outside the chain
+
+An event without `event_hash` is not verified at all: the app writes one only while the chain is off, but anyone with `INSERT` rights (the app's login too) can add one, with any date. It still shows up in audit queries. So the command counts every such event (`unchained_total`), whatever its date, and the result is `unchained_unconfirmed` while that number is above `--accept-unchained` (0 by default).
+
+- **Turning the chain on** in an installation with older events: those events have no hash. Check that `unchained_total` matches the events written before the switch (for example the count you get on a copy of the database from the day before), then pass `--accept-unchained <unchained_total>`.
+- **A period with the chain off**: the same, with the events of that period. Take the dates from the change of `tamper_evidence` (values, a deployment log), not from the events.
+- Retention removes old events, so the number only goes down: you do not have to lower the flag. A higher number means a new event outside the chain: if the chain was not off, treat it as tampering.
+
+The flag only bounds the number: someone who deletes an event outside the chain and inserts another one in its place is not detected.
 
 ### Retention
 
@@ -181,7 +193,7 @@ config:
 auditVerify:
   enabled: true
   schedule: "47 3 * * *"   # away from partitions.schedule
-  args: ["audit-verify", "--json"]   # add "--anchor", "<seq>:<hash>", "--legacy-before", "<seq>", "--first-seq", "<seq>" or "--accept-gap", "<prev>:<next>"
+  args: ["audit-verify", "--json"]   # add "--anchor", "<seq>:<hash>", "--legacy-before", "<seq>", "--first-seq", "<seq>", "--accept-gap", "<prev>:<next>" or "--accept-unchained", "<n>"
   staleAfterSeconds: 176400   # above two periods of schedule
 metrics:
   prometheusRule:
@@ -228,14 +240,14 @@ Exit status 3:
 
 ## What checking the chain does not prove
 
-- Events without `event_hash`: written while the chain was off, or inserted by anyone with `INSERT` rights (including the app's login). They show up in audit queries but are only counted.
+- Events without `event_hash`: written while the chain was off, or inserted by anyone with `INSERT` rights (including the app's login). They show up in audit queries but are only counted: an event replaced by another one stays within `--accept-unchained`.
 - The `id` of an event: the HMAC does not cover this column.
 - Deletion of the **newest** events together with a reset of the chain head, without an [anchor](#anchors-outside-the-database) newer than them. No key is needed for this. With every event deleted the result is `empty` (exit status 1) only until the app writes again, then `valid`.
 - Deletion inside the oldest remaining month after the month before it has expired is reported as `unexplained_gap` (exit status 1, warning alert), not `invalid`: it looks like what retention can leave. Do not ignore it.
 - What you accept with `--first-seq` or `--accept-gap`: the check takes your word for it.
 - Deletion of the **oldest** events once the rest is older than the retention period: it cannot be told apart from retention.
 - Events between two events that are stamped within the first hour of the oldest remaining month, and the PII of events in a month past retention.
-- PII cut to the anonymized form for a user who has a `privacy.anonymize` event. With the roles of `deploy/db-roles.sql`, **the app login alone can do this**: it may `SET ROLE webkit_privacy` to blank the PII, and it can insert the `privacy.anonymize` event without a hash. The result is `valid` with `accepted_anonymized_unchained` above 0. Investigate a non-zero count: it is expected only for anonymizations that ran while the chain was off.
+- PII cut to the anonymized form for a user who has a `privacy.anonymize` event. With the roles of `deploy/db-roles.sql`, **the app login alone can do this**: it may `SET ROLE webkit_privacy` to blank the PII, and it can insert the `privacy.anonymize` event without a hash. That event raises `unchained_total` (`unchained_unconfirmed`) unless `--accept-unchained` already covers it; `accepted_anonymized_unchained` above 0 is expected only for anonymizations that ran while the chain was off.
 - [Events hashed without a key](#events-hashed-without-a-key).
 - Someone who has the key, when there is no external anchor: they can rewrite history.
 
