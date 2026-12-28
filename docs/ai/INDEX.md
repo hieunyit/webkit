@@ -20,4 +20,6 @@ Chọn hướng dẫn ngắn ở cột giữa. Mở ví dụ hoặc nguồn ở 
 | Tạo, sửa, xác thực | [Form và dialog](frontend/form-dialog.md) | [vi/en](frontend/i18n.md) |
 | MCP, token cá nhân | [MCP](../guides/mcp.md) | [Extensions](../../go/module/ext.go) |
 
+**Đề xuất chưa triển khai** · [CronHub và phân công CH00–CH15](../plans/plugin-cronhub.md), [UI](../plans/cronhub-ui.md), [nghiệm thu](../plans/cronhub-acceptance.md). Agent chỉ đọc mục được giao.
+
 **Khi bị kẹt** dùng [tra cứu symbol](LOOKUP.md) hoặc [lệnh kiểm tra](TASKS.md). Khi sửa chính framework, xem [kiến trúc](ARCHITECTURE.md), [quy tắc](RULES.md) và [quyết định đã ghi nhận](../DECISIONS.md).
