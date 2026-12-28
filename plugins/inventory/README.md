@@ -2,8 +2,8 @@
 
 Reference plugin of webkit: resources with customer scopes, CRUD with ETag/If-Match and audit, keyset list with
 filters/sort/CSV, Ctrl+K search, CSV import (upsert) and export, bulk update/delete, DSAR export, ownership transfer,
-a service for other modules, a dashboard widget, a context switcher and a bulk action. Guide: docs/guides/plugins.md;
-module API: docs/guides/module-authoring.md (section "Worked example: inventory").
+a service for other modules, a dashboard widget, a context switcher and a bulk action. Guide: docs/en/guides/plugins.md;
+module API: docs/vi/guides/module-authoring.md (section "Worked example: inventory").
 
 | Path | What |
 |---|---|

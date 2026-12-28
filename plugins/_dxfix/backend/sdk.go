@@ -1,6 +1,6 @@
 package backend
 
-// SDK checklist of the DX fixture (docs/guides/plugin-dx-verification.md): one small function per v2 SDK surface a new
+// SDK checklist of the DX fixture (docs/en/guides/plugin-dx-verification.md): one small function per v2 SDK surface a new
 // plugin author reaches for, written the way the guides tell them to. They are plain functions of module.Deps so a
 // unit test can hand them the fakes of go/module/moduletest.
 

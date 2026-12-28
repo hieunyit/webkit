@@ -38,4 +38,4 @@ Thư mục là `<dir>/webkit-workspaces/<deployment>/<plugin>`, quyền 0700. Đ
 
 ## Nguồn
 
-[`workspace.go`](../../../go/module/workspace.go), [hướng dẫn](../../guides/plugins.md#scratch-files-depsworkspace).
+[`workspace.go`](../../../go/module/workspace.go), [hướng dẫn](../../vi/guides/plugins.md#file-tạm-depsworkspace).

@@ -1,4 +1,4 @@
-// Package dataset builds and runs the SQL of a module.DatasetProvider (R2, docs/guides/reporting.md).
+// Package dataset builds and runs the SQL of a module.DatasetProvider (R2, docs/en/guides/reporting.md).
 //
 // A provider maps every metric, dimension and filter of its module.DatasetSpec to a trusted SQL expression (Source);
 // Run turns a normalized module.DatasetQuery into one parameterized GROUP BY query: only names the spec allowlists

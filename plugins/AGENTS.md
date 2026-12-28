@@ -34,7 +34,7 @@ plugins/<id>/
 | Chữ hiển thị có cả `vi` và `en` | CI kiểm |
 | Không import plugin khác | Plugin phải bật/tắt độc lập |
 
-Đọc thêm: [hướng dẫn plugin](../docs/guides/plugins.md), [API module](../docs/guides/module-authoring.md), [cách ly](../docs/guides/plugin-isolation.md).
+Đọc thêm: [hướng dẫn plugin](../docs/vi/guides/plugins.md), [API module](../docs/vi/guides/module-authoring.md), [cách ly](../docs/vi/guides/plugin-isolation.md).
 
 ## Test
 

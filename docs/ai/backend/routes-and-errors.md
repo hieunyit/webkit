@@ -108,7 +108,7 @@ Lỗi database: `db.NotFound(err)` đổi "no rows" thành 404, `db.IsUniqueViol
 
 ## OpenAPI
 
-Plugin cài `OpenAPI() []byte` để spec của mình vào `/api/docs`. Trùng path hoặc `operationId` thì không khởi động. Xem [hướng dẫn module](../../guides/module-authoring.md#openapi-của-module-trong-apidocs).
+Plugin cài `OpenAPI() []byte` để spec của mình vào `/api/docs`. Trùng path hoặc `operationId` thì không khởi động. Xem [hướng dẫn module](../../vi/guides/module-authoring.md#openapi-của-module-trong-apidocs).
 
 ## Test
 

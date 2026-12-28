@@ -69,8 +69,8 @@ Event được phát tới các subscription mà bản build đang chạy đã �
 ## Hành vi
 
 - Lỗi hoặc panic thì thử lại, backoff tăng dần (2s, gấp đôi, tối đa 10 phút), tối đa 5 lần; sau đó delivery ở trạng thái `failed`.
-- `Timeout`: xem [timeout cho job và subscriber](../../guides/module-authoring.md#timeout-cho-job-và-subscriber).
-- `events.concurrency` (mặc định 1) tăng số dispatcher. Subscription không đặt `Unordered` thì một tiến trình chạy một delivery có thứ tự tại một thời điểm; thử lại vẫn có thể làm lệch thứ tự, nên đừng dựa vào thứ tự. Xem [nhiều dispatcher](../../guides/module-authoring.md#nhiều-dispatcher-event).
+- `Timeout`: xem [timeout cho job và subscriber](../../vi/guides/module-authoring.md#timeout-cho-job-và-subscriber).
+- `events.concurrency` (mặc định 1) tăng số dispatcher. Subscription không đặt `Unordered` thì một tiến trình chạy một delivery có thứ tự tại một thời điểm; thử lại vẫn có thể làm lệch thứ tự, nên đừng dựa vào thứ tự. Xem [nhiều dispatcher](../../vi/guides/module-authoring.md#nhiều-dispatcher-event).
 - Plugin bị tắt thì delivery của nó chờ, không mất.
 
 ## Lỗi
@@ -93,4 +93,4 @@ Gọi handler trực tiếp với `module.Event{Data: ...}`, chạy hai lần đ
 
 ## Nguồn
 
-[`module.go`](../../../go/module/module.go), [`jobs.go`](../../../go/internal/core/jobs/jobs.go), [ví dụ saga xoá tệp](../../guides/module-authoring.md#saga-qua-event-xoá-tệp-đính-kèm-inventory).
+[`module.go`](../../../go/module/module.go), [`jobs.go`](../../../go/internal/core/jobs/jobs.go), [ví dụ saga xoá tệp](../../vi/guides/module-authoring.md#saga-qua-event-xoá-tệp-đính-kèm-inventory).

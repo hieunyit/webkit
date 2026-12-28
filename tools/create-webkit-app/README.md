@@ -1,23 +1,25 @@
 # @hieunyit/create-webkit-app
 
-Sinh repo dự án mới dùng webkit (backend Go, web, module đầu tiên, CI).
+**English** · [Tiếng Việt](https://github.com/hieunyit/webkit/blob/master/tools/create-webkit-app/README.vi.md)
 
-> **Chưa publish** (npm đang tạm dừng, kể cả sau khi có git tag). Chạy từ checkout, kèm `--webkit-path`. Không có cờ này
-> công cụ từ chối (mã thoát 2) vì `web/package.json` cần gói npm chưa có, trừ khi thêm `--allow-unpublished` (khi đó bạn
-> tự cung cấp bản phát hành).
+Generates the repository of a new project that uses webkit (Go backend, web, a first module, CI).
+
+> **Not published yet** (npm publishing is on hold, git tag or not). Run it from a checkout with `--webkit-path`. Without that flag
+> the tool refuses (exit code 2), because `web/package.json` needs npm packages that do not exist yet, unless you add `--allow-unpublished` (you then
+> provide the packages yourself).
 
 ```sh
 node tools/create-webkit-app/index.mjs my-app --webkit-path . --dir ../my-app
 node tools/create-webkit-app/index.mjs --help
 ```
 
-| Cờ | Ý nghĩa |
+| Flag | Meaning |
 |---|---|
-| `--module <tên>` | module đầu tiên (mặc định `items`) |
-| `--dir`, `--go-module`, `--base-url`, `--primary`, `--owner` | thư mục đích, Go module path, URL, màu thương hiệu, chủ sở hữu trong CODEOWNERS |
-| `--webkit-path <dir>` | dùng checkout local (`replace` trong `go.mod`, dependency `file:`); `--absolute-paths` ghi đường dẫn tuyệt đối |
-| `--webkit-ref <commit>` | dùng một commit chưa gắn tag (chỉ ghim `go.mod`; phần web vẫn cần gói npm, nên hiện phải kèm `--allow-unpublished`) |
-| `--webkit-version <tag>` | tag webkit cần dùng (mặc định `v1.0.0`) |
-| `--allow-unpublished` | vẫn sinh khi tag hoặc gói npm chưa tồn tại |
+| `--module <name>` | the first module (default `items`) |
+| `--dir`, `--go-module`, `--base-url`, `--primary`, `--owner` | target directory, Go module path, URL, brand color, owner in CODEOWNERS |
+| `--webkit-path <dir>` | use a local checkout (`replace` in `go.mod`, `file:` dependencies); `--absolute-paths` writes absolute paths |
+| `--webkit-ref <commit>` | use a commit without a tag (pins `go.mod` only; the web part still needs the npm packages, so for now add `--allow-unpublished`) |
+| `--webkit-version <tag>` | the webkit tag to use (default `v1.0.0`) |
+| `--allow-unpublished` | generate even when the tag or the npm packages do not exist |
 
-Yêu cầu Node >= 20. Test: `node --test tools/create-webkit-app/test.mjs`.
+Requires Node >= 20. Tests: `node --test tools/create-webkit-app/test.mjs`.

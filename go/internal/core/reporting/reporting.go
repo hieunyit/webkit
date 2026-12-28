@@ -1,4 +1,4 @@
-// Package reporting is the dataset registry (R2, docs/guides/reporting.md): it collects the module.DatasetProvider
+// Package reporting is the dataset registry (R2, docs/en/guides/reporting.md): it collects the module.DatasetProvider
 // of every component (Extensions.Datasets), serves them in-process (Deps.Datasets) and over HTTP (GET /datasets,
 // POST /datasets/{dataset_id}:query), and contributes the core datasets (core.users_by_status, core.logins_daily,
 // core.audit_daily, core.jobs, core.plugins).

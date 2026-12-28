@@ -71,4 +71,4 @@ HTTP: `GET /datasets`, `POST /datasets/{dataset_id}:query`. Tối đa 20 bộ l�
 
 ## Nguồn
 
-[`dataset.go`](../../../go/module/dataset.go), [`platform/dataset`](../../../go/platform/dataset), [hướng dẫn báo cáo](../../guides/reporting.md), [ví dụ](../examples/reporting.md).
+[`dataset.go`](../../../go/module/dataset.go), [`platform/dataset`](../../../go/platform/dataset), [hướng dẫn báo cáo](../../vi/guides/reporting.md), [ví dụ](../examples/reporting.md).

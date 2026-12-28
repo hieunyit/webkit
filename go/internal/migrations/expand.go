@@ -1,6 +1,6 @@
 package migrations
 
-// Expand-only lint (TST-04, docs/runbook.md 2.0b). A MINOR release may only widen the `core` schema, so that the
+// Expand-only lint (TST-04, docs/en/runbook.md 2.0b). A MINOR release may only widen the `core` schema, so that the
 // previous image keeps working on the new schema after `helm rollback`. checkExpandOnly looks at the Up section of
 // one core migration and reports the statements that would break that binary. It is a static check on the tokens of
 // lexSQL (comments and ordinary strings are ignored; DO blocks and function bodies are read as SQL), run by the

@@ -3,7 +3,7 @@ package module
 import "errors"
 
 // Integrations gives a plugin the outbound clients of the integration profiles it declares in
-// capabilities.integrations (A4, docs/guides/plugin-security-rules.md "Integration profiles"). A profile is
+// capabilities.integrations (A4, docs/en/guides/plugin-security-rules.md "Integration profiles"). A profile is
 // infrastructure configuration (webkit.yaml plugins.integrations.<id>: hosts and ports, allow_private with allowed_cidrs, auth, timeout,
 // max_response_mb), owned by the operator and approved separately from the plugin (integration policy approval).
 //

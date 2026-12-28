@@ -2,7 +2,7 @@
 
 Ví dụ nối tiếp plugin `tickets` của [CRUD](simple-crud.md) và [phê duyệt](approval.md): đếm phiếu theo trạng thái. Mã dưới đã chạy trên một plugin sinh bằng generator. Mẫu có scope theo khách hàng: [provider của Inventory](../../../plugins/inventory/backend/ext.go).
 
-Dataset được kiểm quyền cho **từng người xem**, có sẵn API `POST /datasets/{dataset_id}:query` và dùng được trong trang báo cáo. Plugin khác cần đọc số liệu bằng SQL thì dùng [exported view](../../guides/reporting.md).
+Dataset được kiểm quyền cho **từng người xem**, có sẵn API `POST /datasets/{dataset_id}:query` và dùng được trong trang báo cáo. Plugin khác cần đọc số liệu bằng SQL thì dùng [exported view](../../vi/guides/reporting.md).
 
 ## 1. Chốt trước
 

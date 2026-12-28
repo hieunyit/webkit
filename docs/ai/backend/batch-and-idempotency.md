@@ -55,4 +55,4 @@ Một mục ngoài scope (kết quả `not_found`), một mục sai trạng thá
 
 ## Nguồn
 
-[`batch`](../../../go/platform/batch), [`idempotency`](../../../go/platform/idempotency), [hợp đồng HTTP](../../guides/bulk-actions.md), [`batch.go`](../../../plugins/inventory/backend/batch.go).
+[`batch`](../../../go/platform/batch), [`idempotency`](../../../go/platform/idempotency), [hợp đồng HTTP](../../vi/guides/bulk-actions.md), [`batch.go`](../../../plugins/inventory/backend/batch.go).

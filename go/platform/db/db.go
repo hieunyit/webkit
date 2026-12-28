@@ -29,7 +29,7 @@ type Options struct {
 	// Tracer, when set, observes every query (tests count statements per request: testkit.QueryCounter).
 	Tracer pgx.QueryTracer
 	// QueryExecMode is the pgx exec mode (zero = the URL's or pgx's default cache_statement, see ParseQueryExecMode). Q2: behind PgBouncer in
-	// transaction mode use exec or simple_protocol (docs/guides/pgbouncer.md).
+	// transaction mode use exec or simple_protocol (docs/en/guides/pgbouncer.md).
 	QueryExecMode pgx.QueryExecMode
 	// LifetimeJitter overrides the 10% default jitter of MaxConnLifetime when > 0.
 	LifetimeJitter time.Duration

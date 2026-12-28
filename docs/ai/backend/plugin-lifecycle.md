@@ -29,7 +29,7 @@ Thiếu dòng approval nghĩa là quyền rỗng.
 
 Đổi tập capability làm đổi approval hash: `pending_approval`. Quyền hiệu lực là giao của approval cũ và manifest mới, nên quyền mới chưa dùng được và quyền đã bỏ mất hiệu lực. Duyệt với hash không còn khớp trả 409 `capability_hash_mismatch`.
 
-Sau khi sửa manifest: chạy `node tools/webkit-plugin/bin/webkit-plugin.mjs sync` và `check`, rồi cập nhật approval theo [hướng dẫn](../../guides/plugins.md#isolation-levels-tiers-and-approval).
+Sau khi sửa manifest: chạy `node tools/webkit-plugin/bin/webkit-plugin.mjs sync` và `check`, rồi cập nhật approval theo [hướng dẫn](../../vi/guides/plugins.md#mức-cách-ly-tier-và-phê-duyệt).
 
 ## Phụ thuộc giữa plugin
 
@@ -48,7 +48,7 @@ View của plugin đích nằm trong schema `<id>_api`. `SELECT` chỉ được 
 
 ## Workspace
 
-Mỗi plugin có một thư mục tạm trên máy chủ: xem [Workspace](workspace.md). Đặt `plugins.workspace.dir` là thư mục rỗng hoặc đã có `webkit-workspaces`; ứng dụng từ chối khởi động nếu thư mục có dữ liệu khác. Nên một volume cho mỗi pod ([runbook](../../runbook.md)).
+Mỗi plugin có một thư mục tạm trên máy chủ: xem [Workspace](workspace.md). Đặt `plugins.workspace.dir` là thư mục rỗng hoặc đã có `webkit-workspaces`; ứng dụng từ chối khởi động nếu thư mục có dữ liệu khác. Nên một volume cho mỗi pod ([runbook](../../vi/runbook.md)).
 
 ## Gỡ lỗi
 
@@ -63,4 +63,4 @@ Mỗi plugin có một thư mục tạm trên máy chủ: xem [Workspace](worksp
 
 ## Nguồn
 
-[`plugins.go`](../../../go/internal/plugins/plugins.go), [`caps.go`](../../../go/internal/plugins/caps.go), [`api.go`](../../../go/internal/plugins/api.go), [hướng dẫn plugin](../../guides/plugins.md), [cách ly](../../guides/plugin-isolation.md).
+[`plugins.go`](../../../go/internal/plugins/plugins.go), [`caps.go`](../../../go/internal/plugins/caps.go), [`api.go`](../../../go/internal/plugins/api.go), [hướng dẫn plugin](../../vi/guides/plugins.md), [cách ly](../../vi/guides/plugin-isolation.md).

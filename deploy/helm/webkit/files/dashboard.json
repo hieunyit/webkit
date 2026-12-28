@@ -1813,7 +1813,7 @@
           "mode": "multi"
         }
       },
-      "description": "Cần postgres_exporter (>= 0.15) với --collector.stat_statements và extension pg_stat_statements (docs/guides/pgbouncer.md, mục Quan sát). Mỗi plugin đăng nhập bằng role riêng webkit_plugin_<id>, nên tải DB của từng plugin tách khỏi core (role của app). Đơn vị: giây DB mỗi giây (≈ số lõi CPU DB bận)."
+      "description": "Cần postgres_exporter (>= 0.15) với --collector.stat_statements và extension pg_stat_statements (docs/en/guides/pgbouncer.md, mục Quan sát). Mỗi plugin đăng nhập bằng role riêng webkit_plugin_<id>, nên tải DB của từng plugin tách khỏi core (role của app). Đơn vị: giây DB mỗi giây (≈ số lõi CPU DB bận)."
     },
     {
       "id": 40,

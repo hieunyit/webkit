@@ -10,7 +10,7 @@
 //   - Deps.HTTP is an egress-allowlisted client that checks the IP at dial time; Deps.Secrets reads only the declared
 //     WEBKIT_PLUGIN_<ID>_* variables.
 //
-// docs/guides/plugin-isolation.md explains the model and its residual risks.
+// docs/en/guides/plugin-isolation.md explains the model and its residual risks.
 package pluginiso
 
 import (

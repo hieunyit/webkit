@@ -1,5 +1,5 @@
 # Core migrations that predate the expand-only lint (unreleased 1.0 chain, up to 202612290505). FROZEN: a new
-# migration is never added here; it uses "-- expand-exception: <reason>" instead (docs/runbook.md 2.0b).
+# migration is never added here; it uses "-- expand-exception: <reason>" instead (docs/en/runbook.md 2.0b).
 202612010000_init.sql
 202612010001_platform.sql
 202612010002_auth.sql

@@ -21,7 +21,7 @@ function PluginAuthScope({ children }: { children: React.ReactNode }) {
 /**
  * T4: giao diện của plugin chạy với QueryClient riêng và `useAuth().api` đã thu hẹp (không đổi được hook hay CSRF của client
  * chung). Module của ứng dụng, hoặc không có PluginScopeContext, thì render nguyên. Đây là chặn ở tầng API công khai, không
- * phải sandbox: plugin vẫn chạy cùng JavaScript realm với trang (docs/guides/plugin-isolation.md).
+ * phải sandbox: plugin vẫn chạy cùng JavaScript realm với trang (docs/en/guides/plugin-isolation.md).
  */
 export function PluginScope({ pluginId, children }: { pluginId: string; children: React.ReactNode }) {
   const scope = useContext(PluginScopeContext);

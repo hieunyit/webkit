@@ -12,7 +12,7 @@ import (
 // Directory SDK (plan v2 §5.2, PR-10): typed access to the core_api directory functions and views of
 // contracts/core-api/catalog.yaml for an isolated plugin. Every call runs on the plugin's own pool as its own login
 // role, so the database grants and core.plugin_may_read decide; the SDK adds nothing the role cannot do with raw SQL
-// on core_api (docs/guides/core-api/directory.md, section "Go SDK").
+// on core_api (docs/en/guides/core-api/directory.md, section "Go SDK").
 //
 // Capabilities (capabilities.core_read, approved):
 //
@@ -274,11 +274,11 @@ type LoginDayCount struct {
 }
 
 // CoreStats reads system-wide statistics for code without a viewer (jobs, stored computations). Numbers shown to a
-// person go through Deps.Datasets with the request's actor instead (docs/guides/reporting.md §3). Needs the approved
+// person go through Deps.Datasets with the request's actor instead (docs/en/guides/reporting.md §3). Needs the approved
 // core_read stats_audit_daily / stats_logins_daily and an active plugin; nil outside isolated plugins (the
 // functions refuse a core role).
 //
-// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
+// Experimental: may change or be removed in a MINOR release (docs/en/guides/public-api.md, section Experimental).
 type CoreStats interface {
 	AuditRange(ctx context.Context, r StatsRange) ([]AuditDayCount, error)
 	LoginsRange(ctx context.Context, r StatsRange) ([]LoginDayCount, error)

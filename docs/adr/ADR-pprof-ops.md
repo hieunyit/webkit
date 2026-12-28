@@ -20,5 +20,5 @@ Soak test thấy goroutine tăng mà không xác nhận được nguyên nhân v
 ## Hệ quả
 
 - Khi bật, mọi thứ tới được cổng ops đều lấy được profile. Mặc định `networkPolicy.prometheus.podSelector: {}` cho **mọi pod** trong namespace `monitoring` tới cổng ops; khuyến nghị đặt podSelector chỉ chọn Prometheus, ví dụ `matchLabels: {app.kubernetes.io/name: prometheus}` (kiểm nhãn thật của cụm). Cài không qua Helm (docker-compose, máy trần) phải tự giới hạn cổng ops, ví dụ `server.ops_addr: 127.0.0.1:9090`.
-- Vì vậy chỉ bật theo cửa sổ ngắn khi chẩn đoán ([runbook](../runbook.md)).
+- Vì vậy chỉ bật theo cửa sổ ngắn khi chẩn đoán ([runbook](../vi/runbook.md)).
 - Không có `/debug/pprof/symbol` và profile delta (`?seconds` trên heap): binary Go đã có symbol trong profile.

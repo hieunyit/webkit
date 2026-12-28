@@ -1,15 +1,17 @@
 # webkit-plugin
 
-CLI quản lý plugin: tạo, đồng bộ, kiểm tra và giải thích quyền; kèm MCP server tra cứu cho coding agent. Gói `private`, chạy từ checkout.
+**English** · [Tiếng Việt](README.vi.md)
+
+The CLI for plugins: create, synchronize, check and explain their rights; it also contains the MCP server that coding agents use for lookups. The package is `private` and runs from a checkout.
 
 ```sh
 npm ci --prefix tools/webkit-plugin
 node tools/webkit-plugin/bin/webkit-plugin.mjs --help
 ```
 
-Lệnh chính: `new`, `sync`, `add`, `check`, `capabilities`, `explain`, `doctor`, `preflight`, `dev`, `context`, `developer-mcp`.
+Main commands: `new`, `sync`, `add`, `check`, `capabilities`, `explain`, `doctor`, `preflight`, `dev`, `context`, `developer-mcp`.
 
-- [Hướng dẫn plugin](../../docs/guides/plugins.md), [Developer MCP](../../docs/ai/DEVELOPER-MCP.md).
-- Thư mục: `lib/` (lệnh), `analyzer/` (phân tích Go), `eslint/` (luật frontend), `test/`.
+- [Plugin guide](../../docs/en/guides/plugins.md), [Developer MCP](../../docs/ai/DEVELOPER-MCP.md) (Vietnamese).
+- Directories: `lib/` (commands), `analyzer/` (Go analysis), `eslint/` (frontend rules), `test/`.
 
-Test: `npm test --prefix tools/webkit-plugin`.
+Tests: `npm test --prefix tools/webkit-plugin`.

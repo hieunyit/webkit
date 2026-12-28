@@ -2,7 +2,7 @@
 
 ## Đọc theo việc
 
-[CRUD](../docs/ai/backend/crud.md) · [PostgreSQL](../docs/ai/backend/database.md) · [Directory](../docs/ai/backend/directory.md) · [Quyền](../docs/ai/backend/permissions.md) · [Audit](../docs/ai/backend/audit.md) · [Jobs](../docs/ai/backend/jobs.md) · [Notify](../docs/ai/backend/notifications.md) · [Events](../docs/ai/backend/events.md) · [Storage](../docs/ai/backend/storage.md) · [Datasets](../docs/ai/backend/datasets.md) · [Duyệt plugin và plugin_read](../docs/ai/backend/plugin-lifecycle.md) · [Route và lỗi](../docs/ai/backend/routes-and-errors.md) · [Batch và idempotency](../docs/ai/backend/batch-and-idempotency.md) · [Config](../docs/ai/backend/config.md) · [HTTP ra ngoài](../docs/ai/backend/http-egress.md) · [Workspace](../docs/ai/backend/workspace.md) · [Extensions](../docs/ai/backend/extensions.md) · [Kiểm thử](../docs/ai/backend/testing.md) · [SDK Go](../docs/reference/go/README.md)
+[CRUD](../docs/ai/backend/crud.md) · [PostgreSQL](../docs/ai/backend/database.md) · [Directory](../docs/ai/backend/directory.md) · [Quyền](../docs/ai/backend/permissions.md) · [Audit](../docs/ai/backend/audit.md) · [Jobs](../docs/ai/backend/jobs.md) · [Notify](../docs/ai/backend/notifications.md) · [Events](../docs/ai/backend/events.md) · [Storage](../docs/ai/backend/storage.md) · [Datasets](../docs/ai/backend/datasets.md) · [Duyệt plugin và plugin_read](../docs/ai/backend/plugin-lifecycle.md) · [Route và lỗi](../docs/ai/backend/routes-and-errors.md) · [Batch và idempotency](../docs/ai/backend/batch-and-idempotency.md) · [Config](../docs/ai/backend/config.md) · [HTTP ra ngoài](../docs/ai/backend/http-egress.md) · [Workspace](../docs/ai/backend/workspace.md) · [Extensions](../docs/ai/backend/extensions.md) · [Kiểm thử](../docs/ai/backend/testing.md) · [SDK Go](../docs/vi/reference/go/README.md)
 
 ## Bản đồ
 
@@ -14,7 +14,7 @@
 | `testkit`, `module/moduletest` | Test có DB thật, và bản giả không cần DB |
 | `webkit` | Dựng app |
 
-Danh sách gói công khai và mức ổn định: [public-api](../docs/guides/public-api.md). Đổi symbol công khai là đổi hợp đồng với người dùng khung.
+Danh sách gói công khai và mức ổn định: [public-api](../docs/vi/guides/public-api.md). Đổi symbol công khai là đổi hợp đồng với người dùng khung.
 
 ## Luật (và vì sao)
 

@@ -21,7 +21,7 @@ Derived from the catalog:
   `module.PluginManifest.Validate` (an unknown `core_read` name is refused when the manifest is parsed).
 - Generated (`make core-api-gen`): `compatibility.yaml`, `$defs.coreApiView` in
   `tools/webkit-plugin/plugin.schema.json` (enum of `capabilities.core_read`, so `webkit-plugin check` and IDEs know
-  the views), the table between the `core-api-catalog` markers in `docs/guides/plugin-isolation.md`.
+  the views), the table between the `core-api-catalog` markers in `docs/en/guides/plugin-isolation.md` and `docs/vi/guides/plugin-isolation.md`.
 
 ## Checks
 

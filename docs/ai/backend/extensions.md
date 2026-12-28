@@ -82,7 +82,7 @@ crud.ImportKind(crud.ImportSpec[Resource]{
 })
 ```
 
-Mode `create_only` hoặc `upsert`. Lỗi của dòng hiện theo cột ở bản preview. Chi tiết: [hướng dẫn](../../guides/module-authoring.md#importkindv2-mode-scope-params).
+Mode `create_only` hoặc `upsert`. Lỗi của dòng hiện theo cột ở bản preview. Chi tiết: [hướng dẫn](../../vi/guides/module-authoring.md#importkindv2-mode-scope-params).
 
 Ô CSV bắt đầu bằng ký tự công thức do framework xử lý khi xuất; đừng tự ghép CSV.
 
@@ -108,4 +108,4 @@ Plugin khai `provides_services` và `requires_services`. Resolve trong handler, 
 
 ## Nguồn
 
-[`ext.go`](../../../go/module/ext.go), [`platform/crud`](../../../go/platform/crud), [service registry](../../guides/module-authoring.md#gọi-đồng-bộ-giữa-các-module-service-registry).
+[`ext.go`](../../../go/module/ext.go), [`platform/crud`](../../../go/platform/crud), [service registry](../../vi/guides/module-authoring.md#gọi-đồng-bộ-giữa-các-module-service-registry).

@@ -9,7 +9,7 @@ SELECT 'CREATE ROLE webkit_app NOLOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles
 SELECT 'CREATE ROLE webkit_privacy NOLOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'webkit_privacy') \gexec
 SELECT 'CREATE ROLE webkit_migrate' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'webkit_migrate') \gexec
 SELECT 'CREATE ROLE webkit_login' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'webkit_login') \gexec
--- CREATEROLE: `migrate` creates one login role per compiled plugin (docs/guides/plugin-isolation.md).
+-- CREATEROLE: `migrate` creates one login role per compiled plugin (docs/en/guides/plugin-isolation.md).
 ALTER ROLE webkit_migrate LOGIN CREATEROLE PASSWORD :'migrate_password';
 ALTER ROLE webkit_login LOGIN PASSWORD :'app_password';
 GRANT webkit_app TO webkit_login;

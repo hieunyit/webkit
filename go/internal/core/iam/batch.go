@@ -17,7 +17,7 @@ import (
 	"github.com/hieunyit/webkit/go/platform/batch"
 )
 
-// Bulk actions of the IAM component (J1, docs/guides/bulk-actions.md). Each object runs the same service function as
+// Bulk actions of the IAM component (J1, docs/en/guides/bulk-actions.md). Each object runs the same service function as
 // the single-object endpoint (disableUserIn, enableUserIn, resendInvitationIn, checkAddGroupMember +
 // addGroupMemberIn, removeGroupMemberIn), so the guards (self, super admin, anonymized, IdP-managed, anti-escalation)
 // are the single endpoint's own. The routes keep the single endpoints' Require (system-wide user:manage /

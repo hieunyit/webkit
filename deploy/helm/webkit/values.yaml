@@ -153,7 +153,7 @@ partitions:
 # it, every run fails). A failed Job = broken chain (exit status 3) or not checked (1); with
 # metrics.prometheusRule.enabled it raises WebkitAuditVerifyFailed, which needs kube-state-metrics.
 # The check reads the whole chain and blocks the partition DDL while it runs: keep it away from partitions.schedule.
-# See docs/guides/audit-hash-chain.md.
+# See docs/en/guides/audit-hash-chain.md.
 auditVerify:
   enabled: false
   schedule: "47 3 * * *"
@@ -168,7 +168,7 @@ auditVerify:
       cpu: 500m
       memory: 256Mi
 
-# P2 (PLATFORM-EXT-PLAN 1.9.2, docs/guides/plugin-isolation.md): every compiled plugin logs in to Postgres as its own
+# P2 (PLATFORM-EXT-PLAN 1.9.2, docs/en/guides/plugin-isolation.md): every compiled plugin logs in to Postgres as its own
 # role webkit_plugin_<id> (no privilege on core.*, its own pool). The migrate Job creates/updates the roles and grants,
 # so the migrate role (secrets.migrateSecret) needs CREATEROLE (or superuser); app pods never get DDL.
 # Non-superuser migrate role (tested, P5): LOGIN CREATEROLE + owner of the database is enough. On PostgreSQL 16+ a
@@ -198,7 +198,7 @@ secrets:
   # Add WEBKIT_SSO_<ID>_CLIENT_KEY for each IdP here or via extraEnv.
   appKeys:
     - WEBKIT_DB_URL
-    - WEBKIT_REDIS_URL                     # required: the app does not start without it, rediss://user:pass@host:6379/0 (docs/guides/redis.md)
+    - WEBKIT_REDIS_URL                     # required: the app does not start without it, rediss://user:pass@host:6379/0 (docs/en/guides/redis.md)
     - WEBKIT_SMTP_URL
     - WEBKIT_KEYS_PAGE_TOKEN
     - WEBKIT_KEYS_TOTP
@@ -317,7 +317,7 @@ metrics:
       jobQueueAgeSeconds: 900
       failedLoginsPer5m: 50
       # P4a: average number of requests waiting for a DB connection per pod (seconds waited per second, 10m).
-      # 0.05 = 50 ms of waiting every second; raise db.max_conns or add replicas (docs/runbook.md "Pool DB chờ kết nối").
+      # 0.05 = 50 ms of waiting every second; raise db.max_conns or add replicas (docs/en/runbook.md "The DB pool is waiting for connections").
       dbPoolWaitSecondsPerSecond: 0.05
       # Q2: planned / usable Postgres connections (webkit_db_connection_budget_ratio, 15m). > 1 refuses to start.
       dbConnectionBudgetRatio: 0.8
@@ -327,7 +327,7 @@ metrics:
       # writes are refused at core.plugin_grants.audit_max_pending (10000 by default); keep this well below it.
       auditPluginPending: 2000
     # SEC-27 / spec 9.4: security alerts over webkit_security_events_total{action} (for: 0m, fire on the event itself)
-    # and the audit forwarder (gap #3). Runbook: docs/runbook.md section 10; SIEM equivalents: docs/guides/siem.md.
+    # and the audit forwarder (gap #3). Runbook: docs/en/runbook.md section 10; SIEM equivalents: docs/en/guides/siem.md.
     securityAlerts:
       enabled: true
       eventWindow: 10m             # how long a single-event alert (break-glass, super admin, MFA, bulk read) stays firing
@@ -384,7 +384,7 @@ config:
   audit:
     retention_months: 12
     # AUD-05: copy of every audit event, delivered from the outbox (at-least-once, idempotency_key = event id).
-    # "" = off | "stdout" (JSON lines for the node log agent) | "https://..." (batched NDJSON POST). docs/guides/audit-forward.md
+    # "" = off | "stdout" (JSON lines for the node log agent) | "https://..." (batched NDJSON POST). docs/en/guides/audit-forward.md
     # For an http(s) destination also open networkPolicy.egress.siem.
     forward: ""
     forward_include_pii: false       # add audit_pii (actor name/email, IP, user agent) to forwarded events
@@ -395,7 +395,7 @@ config:
     forward_ca_file: ""              # extra PEM CA bundle (mount it via extraVolumes)
     forward_auth_header: Authorization
     forward_auth_env: WEBKIT_AUDIT_FORWARD_AUTH   # env var (secret, see secrets.appKeys) holding the header value
-    # Audit hash chain (docs/guides/audit-hash-chain.md). "" = not chosen: the key is left out of webkit.yaml, the chain is
+    # Audit hash chain (docs/en/guides/audit-hash-chain.md). "" = not chosen: the key is left out of webkit.yaml, the chain is
     # off and production logs a startup warning. "hash_chain" turns it on (key WEBKIT_KEYS_AUDIT_HMAC, see
     # secrets.auditHmacKey); "none" keeps it off on purpose and silences the warning.
     tamper_evidence: ""
@@ -431,7 +431,7 @@ config:
     health_check_period: 1m    # idle-connection check and min_conns top-up; <= max_conn_lifetime
     statement_timeout: 10s     # SEC-20 / spec 8.4
     migrate_lock_timeout: 5s   # migrate/partitions: DDL waits this long for a lock, then fails (the Job retries) instead of blocking the app
-    # Q2 PgBouncer (docs/guides/pgbouncer.md): transaction pooling needs exec or simple_protocol (or PgBouncer >= 1.21
+    # Q2 PgBouncer (docs/en/guides/pgbouncer.md): transaction pooling needs exec or simple_protocol (or PgBouncer >= 1.21
     # with max_prepared_statements > 0); the LISTEN connections then need WEBKIT_DB_LISTEN_URL (direct Postgres).
     query_exec_mode: cache_statement   # cache_statement | cache_describe | describe_exec | exec | simple_protocol
     reserved_conns: 3          # budget for the migrate Job, partitions CronJob and an operator psql
@@ -455,7 +455,7 @@ config:
   observability:
     # /debug/pprof on the ops port (never the application port): stacks, allocation sizes and argument values in hex,
     # not memory contents. Switch it on only while diagnosing. Needs service.type ClusterIP and networkPolicy.enabled;
-    # narrow networkPolicy.prometheus.podSelector to Prometheus first. See docs/runbook.md.
+    # narrow networkPolicy.prometheus.podSelector to Prometheus first. See docs/en/runbook.md.
     pprof: false
     # OpenTelemetry traces over OTLP/HTTP (not gRPC). Written to webkit.yaml as observability.tracing and
     # observability.otlp_endpoint. To switch it on, also open networkPolicy.egress.otel (cidrs of the collector).
@@ -505,8 +505,8 @@ config:
       max_transaction_age: 5m
     # P7 re-review: queued audit entries per plugin before core_api.audit_append refuses (54000).
     audit_max_pending: 10000
-  # R3: Deps.Storage (object store of modules and plugins). docs/guides/module-authoring.md › Storage,
-  # docs/guides/plugin-sidecars.md (ClamAV). backend: db (core.storage_chunks) | s3 (any S3-compatible bucket; the core
+  # R3: Deps.Storage (object store of modules and plugins). docs/en/guides/module-authoring.md › Storage,
+  # docs/en/guides/plugin-sidecars.md (ClamAV). backend: db (core.storage_chunks) | s3 (any S3-compatible bucket; the core
   # signs with SigV4, credentials from env WEBKIT_STORAGE_S3_ACCESS_KEY_ID / _SECRET_ACCESS_KEY, see secrets.appKeys;
   # open networkPolicy.egress.objectStorage). Plugins never see the bucket or the credentials.
   storage:
@@ -527,7 +527,7 @@ config:
       timeout: 2m                  # per collector and run
     scan:
       # clamd must run with AlertExceedsMax yes and AlertEncrypted yes, and StreamMaxLength/MaxFileSize above
-      # max_object_mb; its defaults answer OK for what it did not scan (docs/guides/plugin-sidecars.md).
+      # max_object_mb; its defaults answer OK for what it did not scan (docs/en/guides/plugin-sidecars.md).
       clamav_addr: ""              # host:port of a clamd sidecar/service; set = PutOptions.Scan is enforced, fail-closed
       timeout: 60s
   modules: {}

@@ -275,7 +275,7 @@ test('CQ-07: the release state follows a tag lookup, no tag lookup (installed pa
 });
 
 test('R4-OPS-01: a git tag alone does not make the npm packages published', () => {
-  assert.equal(WEB_PUBLISHED, false, 'set by the release that runs "changeset publish" (docs/RELEASING.md)');
+  assert.equal(WEB_PUBLISHED, false, 'set by the release that runs "changeset publish" (docs/en/RELEASING.md)');
   // the tag v1.0.0 exists (published = true), npm publish is on hold: the default app could not "npm install"
   const tagged = releaseGate(parseArgs(['a-app']), true);
   assert.equal(tagged.ok, false);

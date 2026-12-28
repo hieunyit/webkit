@@ -2,7 +2,7 @@ name: Perf large (pre-release)
 
 # R-09 layer 3: the Large profile (500,000 users, 50,000 groups, 2,000,000 memberships, 5,000,000 plugin records,
 # 10,000,000 audit events) with the product budgets of tools/core-api-bench/budgets/large.txt. Manual only: run it
-# before every release (docs/RELEASING.md, "Kiểm hiệu năng Large") and attach the run to the release checklist.
+# before every release (docs/en/RELEASING.md, "Large performance check") and attach the run to the release checklist.
 # It never runs on a tag and publishes nothing. A GitHub-hosted runner (4 vCPU, 16 GB) is slower than the dev host
 # of the baselines: a breach that is within about 30% of the budget needs a rerun on the reference host
 # (tools/core-api-bench/README.md) before it is called a regression, but is never fixed by raising the budget.

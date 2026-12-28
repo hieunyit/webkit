@@ -6,7 +6,7 @@
 // extension hooks (search, export, import with upsert, ownership transfer, personal data, notification, saved
 // filter), a service other modules can call, env-only config and its OpenAPI spec merged into /api/docs.
 //
-// As a plugin it runs on isolated Deps (docs/guides/plugin-isolation.md): its own login role webkit_plugin_inventory
+// As a plugin it runs on isolated Deps (docs/en/guides/plugin-isolation.md): its own login role webkit_plugin_inventory
 // and pool, owner names through core_api.users_public (capabilities.core_read), audit/events through core_api. It
 // never reads core.* directly.
 package backend

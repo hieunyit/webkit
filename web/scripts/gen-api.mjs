@@ -1,5 +1,5 @@
 // Sinh type TS từ api/core.openapi.yaml và từ spec của module (examples/<mod>/api/*.openapi.yaml và api/<mod>.openapi.yaml).
-// Module dùng type sinh ra qua `createTypedClient<paths>(api)` (xem docs/guides/module-authoring.md).
+// Module dùng type sinh ra qua `createTypedClient<paths>(api)` (xem docs/vi/guides/module-authoring.md).
 // `--check`: sinh vào file tạm và so với bản đã commit.
 // Đích của module: examples/<mod>/web/api/schema.d.ts (bản chuẩn đi kèm module) và
 // apps/demo/src/modules/<mod>/api/schema.d.ts (bản dùng trong workspace web để typecheck; chỉ khi thư mục module tồn tại).

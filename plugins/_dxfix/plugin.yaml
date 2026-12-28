@@ -1,4 +1,4 @@
-# DX verification fixture (PR-16C, docs/guides/plugin-dx-verification.md): made with `webkit-plugin new dxfix --crud --profile internal@2`,
+# DX verification fixture (PR-16C, docs/en/guides/plugin-dx-verification.md): made with `webkit-plugin new dxfix --crud --profile internal@2`,
 # then extended by hand. Test-only: the leading "_" keeps it out of `webkit-plugin sync`, the server and the web build.
 # tools/webkit-plugin/test/dx-verification.test.mjs copies it to plugins/dxfix of a temp repo and runs doctor/check on it.
 # Plugin manifest (docs/plans/plugin-contract.md §2; schema: tools/webkit-plugin/plugin.schema.json).
@@ -32,7 +32,7 @@ openapi: api/dxfix.openapi.yaml
 # (light: pool 2, 200 req/s; standard: pool 4, 500 req/s; heavy: up to the core ceilings).
 isolation: isolated
 tier: standard
-# Capability profile (docs/guides/plugin-profiles.md): capabilities.use names its bundles, expanded into explicit
+# Capability profile (docs/en/guides/plugin-profiles.md): capabilities.use names its bundles, expanded into explicit
 # capabilities before anything else reads the manifest. A profile grants nothing by itself and never auto-approves.
 # Add a bundle: webkit-plugin add capability <bundle>; see them: webkit-plugin capabilities list.
 profile: internal@2

@@ -35,7 +35,7 @@ const ForwardSubscription = "audit.forward"
 // ForwardSchema is the "schema" member of every forwarded line.
 const ForwardSchema = "webkit.audit.v1"
 
-// ForwardConfig is the audit.forward* configuration (AUD-05). See docs/guides/audit-forward.md.
+// ForwardConfig is the audit.forward* configuration (AUD-05). See docs/en/guides/audit-forward.md.
 type ForwardConfig struct {
 	Destination string        // audit.forward: "" (off) | "stdout" | "http://..." | "https://..."
 	IncludePII  bool          // audit.forward_include_pii: add actor name/email, IP, user agent (audit_pii)

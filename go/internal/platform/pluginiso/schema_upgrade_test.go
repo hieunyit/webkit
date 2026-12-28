@@ -18,7 +18,7 @@ import (
 	"github.com/hieunyit/webkit/go/platform/db"
 )
 
-// Review R-10. docs/COMPATIBILITY.md promises the upgrade from the schema at tag v1.0.0. This test starts from an older
+// Review R-10. docs/en/COMPATIBILITY.md promises the upgrade from the schema at tag v1.0.0. This test starts from an older
 // one, never released: tag v1.0.0 already holds the plugin migrations. The sets are cut from the embedded migrations
 // by file name:
 //
@@ -230,7 +230,7 @@ func TestR10_UpgradeFromFirstRelease(t *testing.T) {
 
 	// Rollback of the image (helm rollback re-runs the migrate Job of the OLDER build against the NEWER schema): the
 	// older migration set finds the database ahead of it. It must neither fail nor change anything; goose down is not
-	// part of the supported rollback (docs/runbook.md, section 2.0b).
+	// part of the supported rollback (docs/en/runbook.md, section 2.0b).
 	if err := migrations.Up(ctx, sdb, "core", r10Before(t, r10Mid)); err != nil {
 		t.Fatalf("older build's migrate against the newer schema: %v", err)
 	}

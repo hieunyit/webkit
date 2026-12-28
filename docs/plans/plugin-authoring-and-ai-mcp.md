@@ -14,7 +14,7 @@ capability, API-contract, permission, audit, or isolation guarantees.
 - **Implemented:** Storybook's `Golden patterns/Enterprise pages` documents list with filters, detail with history,
   hub with a form, and a large dialog with a table.
 - **Implemented:** the core MCP endpoint is deployment-configured, disabled by default, stateless, OAuth resource
-  audience-bound, permission-checked and audited. See [the operator guide](../guides/mcp.md).
+  audience-bound, permission-checked and audited. See [the operator guide](../en/guides/mcp.md).
 - **Implemented (2026-12-17):** the generated CRUD resource uses the platform list contract (keyset pages, `order_by`,
   `q`, status/date and `attrs.<field>` filters) with URL state on the web side, opens a record as `?item=<id>` in an
   edit dialog, and passes gofmt, Spectral, the migration guard and its own contract-checked DB tests as generated

@@ -42,7 +42,7 @@ Route upload đặt `module.WithTimeout(2*time.Minute)`. Nội dung chủ độn
 
 Put xong rồi commit dòng là hai bước: tiến trình chết ở giữa sẽ để lại tệp mồ côi hoặc dòng trỏ tệp không có. Hai cách:
 
-- `platform/twophase` (thử nghiệm): dòng `pending` và thao tác trong một tx, Put, rồi commit; job reconciler hoàn tất hoặc hoàn tác. Xem [`attachments.go`](../../../plugins/inventory/backend/attachments.go) và [hướng dẫn](../../guides/module-authoring.md#nhất-quán-qua-nhiều-bước-platformtwophase-pending--committed).
+- `platform/twophase` (thử nghiệm): dòng `pending` và thao tác trong một tx, Put, rồi commit; job reconciler hoàn tất hoặc hoàn tác. Xem [`attachments.go`](../../../plugins/inventory/backend/attachments.go) và [hướng dẫn](../../vi/guides/module-authoring.md#nhất-quán-qua-nhiều-bước-platformtwophase-pending--committed).
 - Xoá: đánh dấu `deleting` và phát event trong một tx, subscriber xoá đối tượng rồi xoá dòng.
 
 Lưới an toàn: `Extensions.OrphanCollectors` (tên bắt đầu `<id>.`, `MinAge` mặc định 1h), chạy theo `storage.orphan_gc` mỗi 15 phút. Sealed key (`module.SealAndDelete`) chặn ghi lại key đã xoá.
@@ -73,4 +73,4 @@ Fake `ObjectStorage` qua `app.SetDeps`, hoặc DB và storage thật như test i
 
 ## Nguồn
 
-[`upload`](../../../go/platform/upload), [`twophase`](../../../go/platform/twophase), [hướng dẫn](../../guides/module-authoring.md#lưu-trữ-file-depsstorage), [UploadField](../../../web/packages/webkit-ui/src/components/UploadField.tsx).
+[`upload`](../../../go/platform/upload), [`twophase`](../../../go/platform/twophase), [hướng dẫn](../../vi/guides/module-authoring.md#lưu-trữ-file-depsstorage), [UploadField](../../../web/packages/webkit-ui/src/components/UploadField.tsx).
