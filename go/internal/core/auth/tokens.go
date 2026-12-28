@@ -17,9 +17,11 @@ import (
 const (
 	OwnerUser           = "user"
 	OwnerServiceAccount = "service_account"
-	MaxUserTokenDays    = 90
-	MaxSATokenDays      = 365
-	tokenRandLen        = 32
+	// SubjectMachine is the actor of a runner request (MachineRoute): the core-managed runner identity, ID = runner id.
+	SubjectMachine   = "machine"
+	MaxUserTokenDays = 90
+	MaxSATokenDays   = 365
+	tokenRandLen     = 32
 )
 
 // IssueTokenParams: Permissions are the *write-side* permissions stored on the token; the effective set is the

@@ -21,6 +21,7 @@ import (
 
 // Defines values for AuditActorType.
 const (
+	AuditActorTypeMachine        AuditActorType = "machine"
 	AuditActorTypeServiceAccount AuditActorType = "service_account"
 	AuditActorTypeSystem         AuditActorType = "system"
 	AuditActorTypeUser           AuditActorType = "user"
@@ -29,6 +30,8 @@ const (
 // Valid indicates whether the value is a known member of the AuditActorType enum.
 func (e AuditActorType) Valid() bool {
 	switch e {
+	case AuditActorTypeMachine:
+		return true
 	case AuditActorTypeServiceAccount:
 		return true
 	case AuditActorTypeSystem:
@@ -1972,12 +1975,14 @@ type AuditActor struct {
 	Email *string `json:"email,omitempty"`
 
 	// Id UUIDv7 string
-	Id   *Id            `json:"id,omitempty"`
-	Name string         `json:"name"`
+	Id   *Id    `json:"id,omitempty"`
+	Name string `json:"name"`
+
+	// Type `machine`: a runner of a plugin (machine_tx); `id` is the runner id.
 	Type AuditActorType `json:"type"`
 }
 
-// AuditActorType defines model for AuditActor.Type.
+// AuditActorType `machine`: a runner of a plugin (machine_tx); `id` is the runner id.
 type AuditActorType string
 
 // AuditChange defines model for AuditChange.

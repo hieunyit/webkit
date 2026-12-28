@@ -52,25 +52,19 @@ func restoreShared(t *testing.T, m *machineHarness, c machineCondition) {
 
 const machineRequireSQL = `SELECT core_api.machine_require($1)`
 
-// lockConditions adds, for the two lock tests only, the changes that cannot be undone within one harness: deletions
-// (ON DELETE CASCADE removes the credential) and a new service account owner (core.machine_retire revokes). The owner
-// itself cannot be deleted while it owns the service account (service_accounts_owner_user_id_fkey).
+// lockConditions adds, for the two lock tests only, the change that cannot be undone within one harness: deleting the
+// plugin (ON DELETE CASCADE removes the credential).
 func lockConditions() []machineCondition {
-	sa := func(g *gateEnv) []any { return []any{g.intent.ServiceAccountID} }
 	return append(machineConditions(),
 		machineCondition{name: "plugin deleted", breakSQL: `DELETE FROM core.plugins WHERE id=$1`,
 			args: func(*gateEnv) []any { return []any{pid} }, keepRevoked: true},
-		machineCondition{name: "service account deleted", breakSQL: `DELETE FROM core.service_accounts WHERE id=$1`, args: sa, keepRevoked: true},
-		machineCondition{name: "service account owner changed", breakSQL: `WITH u AS (INSERT INTO core.users(id,email,name)
- VALUES (gen_random_uuid(), gen_random_uuid()::text||'@example.com', 'T') RETURNING id)
- UPDATE core.service_accounts SET owner_user_id=(SELECT id FROM u) WHERE id=$1`, args: sa},
 	)
 }
 
 // A change that revokes or narrows a machine credential, committed while a runner transaction that passed
 // core_api.machine_require is still open, waits for that transaction to end (it is ordered after the runner's write),
 // and the next request is refused. machine_require locks only the credential row; each case reaches it through the
-// row itself, a retirement trigger, ON DELETE CASCADE or a fence trigger (migration 202612290930).
+// row itself, a retirement trigger, ON DELETE CASCADE or a fence trigger (migrations 202612290930, 202612291601).
 func TestMachineChangeWaitsForOpenMachineTransaction(t *testing.T) {
 	const run = "p2iso/claim"
 	for _, c := range lockConditions() {
@@ -148,7 +142,7 @@ func TestMachineRequireWaitsForUncommittedChange(t *testing.T) {
 			}
 			if !c.keepRevoked {
 				if _, err := tx.Exec(ctx, `UPDATE core.machine_credentials SET revoked_at = NULL
-					WHERE service_account_id = $1 AND revoked_at IS NOT NULL`, m.g.intent.ServiceAccountID); err != nil {
+					WHERE runner_id = $1 AND revoked_at IS NOT NULL`, m.g.intent.RunnerID); err != nil {
 					t.Fatal(err)
 				}
 			}

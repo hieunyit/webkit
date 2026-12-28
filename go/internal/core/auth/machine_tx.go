@@ -75,12 +75,12 @@ func MachineRoute(r *http.Request, id, permission string) (*http.Request, *modul
 	if !ok || m.Scope.Module != id || actorctx.Plugin(ctx) != id || permission != id+":runner" || r.Method != http.MethodPost {
 		return nil, nil, module.ErrPermissionDenied
 	}
-	ctx = actorctx.With(ctx, module.Actor{SubjectType: OwnerServiceAccount, ID: m.ServiceAccountID, IP: m.meta.IP, RequestID: m.meta.RequestID})
+	ctx = actorctx.With(ctx, module.Actor{SubjectType: SubjectMachine, ID: m.RunnerID, IP: m.meta.IP, RequestID: m.meta.RequestID})
 	ctx = actorctx.WithMachineRequest(ctx)
 	// Restrict all subsequent RBAC calls to this permission and scope. MachineScope: the authentication of this request
-	// (machineAuthSQL) found the exact binding of the service account with this permission on this scope.
+	// (machineAuthSQL) found the live credential, which holds exactly this permission on this scope.
 	scope := m.Scope
-	ctx = WithToken(ctx, &TokenInfo{OwnerType: OwnerServiceAccount, OwnerID: m.ServiceAccountID, Permissions: []string{permission}, ScopeModule: id, ScopeID: &m.Scope.ID,
+	ctx = WithToken(ctx, &TokenInfo{OwnerType: SubjectMachine, OwnerID: m.RunnerID, Permissions: []string{permission}, ScopeModule: id, ScopeID: &m.Scope.ID,
 		MachineScope: &scope})
 	return r.WithContext(ctx), &m.Scope, nil
 }
@@ -90,7 +90,7 @@ func (a machineAdapter) RequireInTx(ctx context.Context, tx pgx.Tx, i module.Mac
 	actor, trusted := actorctx.From(ctx)
 	public, _ := module.ActorFrom(ctx)
 	req, live := requestFrom(ctx)
-	if !ok || !trusted || !live || req.ctx.Err() != nil || actor != public || actor.SubjectType != OwnerServiceAccount || actor.ID != m.ServiceAccountID ||
+	if !ok || !trusted || !live || req.ctx.Err() != nil || actor != public || actor.SubjectType != SubjectMachine || actor.ID != m.RunnerID ||
 		req.method != http.MethodPost || actorctx.Plugin(ctx) != a.plugin || i.Permission != a.plugin+":runner" || i.Scope.Module != a.plugin ||
 		m.Scope != i.Scope || m.RunnerID != i.RunnerID || m.Env != i.Env || m.Protocol != i.Protocol {
 		// Not audited: no identified actor yet, and an audit row inside the plugin transaction would roll back with it.
@@ -115,22 +115,15 @@ func (a machineAdapter) RevokeInTx(ctx context.Context, tx pgx.Tx, i module.Enro
 }
 func (a machineAdapter) manage(ctx context.Context, tx pgx.Tx, i module.EnrollmentIntent, revoke bool) (module.EnrollmentRef, error) {
 	if i.Human.Scope == nil || !i.Human.RequireElevated || i.Human.Permission != a.plugin+":manage" ||
-		i.RunnerID == uuid.Nil || i.ServiceAccountID == uuid.Nil || i.Env == "" || i.Protocol == "" || (!revoke && (a.s.machineCA == nil || !actorctx.TransactionalReplay(ctx))) {
+		i.RunnerID == uuid.Nil || i.Env == "" || i.Protocol == "" || (!revoke && (a.s.machineCA == nil || !actorctx.TransactionalReplay(ctx))) {
 		return module.EnrollmentRef{}, module.ErrPermissionDenied
-	}
-	// H-A: an enrollment binds a runner only to a service account the enrolling user owns. The SQL gate repeats the
-	// check against the consumed human proof; this host check refuses before any proof row is written.
-	if !revoke {
-		if err := a.ownsServiceAccount(ctx, i.ServiceAccountID); err != nil {
-			return module.EnrollmentRef{}, err
-		}
 	}
 	human, err := a.s.humanProof(ctx, tx, a.plugin, a.authz, i.Human)
 	if err != nil {
 		return module.EnrollmentRef{}, err
 	}
 	proof := human.id
-	m := machineRequest{MachineRef: module.MachineRef{RunnerID: i.RunnerID, ServiceAccountID: i.ServiceAccountID, Scope: *i.Human.Scope, Env: i.Env}, Protocol: i.Protocol}
+	m := machineRequest{MachineRef: module.MachineRef{RunnerID: i.RunnerID, Scope: *i.Human.Scope, Env: i.Env}, Protocol: i.Protocol}
 	// machine_require consumes the human proof too; a refused one is removed at once, as in RequireInTx.
 	finish := func(err error) error {
 		if err != nil {
@@ -152,24 +145,6 @@ func (a machineAdapter) manage(ctx context.Context, tx pgx.Tx, i module.Enrollme
 		return module.EnrollmentRef{}, err
 	}
 	return ref, nil
-}
-
-// ownsServiceAccount reports ErrPermissionDenied unless the acting user owns the active service account.
-func (a machineAdapter) ownsServiceAccount(ctx context.Context, sa uuid.UUID) error {
-	actor, trusted := actorctx.From(ctx)
-	if !trusted || actor.SubjectType != "user" || actor.ID == uuid.Nil || a.s.DB == nil {
-		return module.ErrPermissionDenied
-	}
-	var owned bool
-	if err := a.s.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM core.service_accounts
- WHERE id = $1 AND owner_user_id = $2 AND status = 'active')`, sa, actor.ID).Scan(&owned); err != nil {
-		return err
-	}
-	if !owned {
-		a.s.Log.Warn("machine enrollment denied", "plugin", a.plugin, "user_id", actor.ID, "reason", "service_account_not_owned")
-		return module.ErrPermissionDenied
-	}
-	return nil
 }
 
 func (a machineAdapter) consume(ctx context.Context, tx pgx.Tx, action string, m machineRequest, human, hash, expiry any) error {
@@ -194,11 +169,11 @@ func (a machineAdapter) consume(ctx context.Context, tx pgx.Tx, action string, m
 	if m.ticket != nil && m.ticket.used.CompareAndSwap(false, true) {
 		ticket = &m.ticket.id // not sent on this transaction: replaced by the transaction-bound proof below
 	}
-	_, err := a.s.DB.Exec(ctx, `WITH unused AS (DELETE FROM core.machine_tx_proofs WHERE id = $15 AND transaction_id IS NULL)
+	_, err := a.s.DB.Exec(ctx, `WITH unused AS (DELETE FROM core.machine_tx_proofs WHERE id = $14 AND transaction_id IS NULL)
  INSERT INTO core.machine_tx_proofs
- (id,plugin_id,transaction_id,action,runner_id,service_account_id,scope_kind,scope_id,env,protocol,generation,human_proof,token_hash,credential_expiry,expires_at)
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,clock_timestamp()+interval '15 seconds')`,
-		proof, a.plugin, txid, action, m.RunnerID, m.ServiceAccountID, m.Scope.Kind, m.Scope.ID, m.Env, m.Protocol, m.Generation, human, hash, expiry, ticket)
+ (id,plugin_id,transaction_id,action,runner_id,scope_kind,scope_id,env,protocol,generation,human_proof,token_hash,credential_expiry,expires_at)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,clock_timestamp()+interval '15 seconds')`,
+		proof, a.plugin, txid, action, m.RunnerID, m.Scope.Kind, m.Scope.ID, m.Env, m.Protocol, m.Generation, human, hash, expiry, ticket)
 	if err != nil {
 		return err
 	}

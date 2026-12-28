@@ -344,23 +344,22 @@ func TestARC09_HumanRequireMatchesGoRBAC(t *testing.T) {
 	}
 }
 
-// machineSubject is a runner credential of an active service account owned by an active user, in p.scope.
+// machineSubject is a runner credential in p.scope, enrolled by an active user.
 type machineSubject struct {
-	owner, sa, runner uuid.UUID
-	generation        int64
+	owner, runner uuid.UUID
+	generation    int64
 }
 
 func (p *parityEnv) newMachine(t *testing.T) machineSubject {
 	t.Helper()
-	m := machineSubject{owner: newUser(t, p.g.core), sa: uuid.New(), runner: uuid.New()}
-	p.g.exec(t, `INSERT INTO core.service_accounts(id,name,owner_user_id) VALUES($1,$2,$3)`, m.sa, m.sa.String(), m.owner)
+	m := machineSubject{owner: newUser(t, p.g.core), runner: uuid.New()}
 	token, cert := make([]byte, 32), make([]byte, 32)
 	_, _ = rand.Read(token)
 	_, _ = rand.Read(cert)
 	if err := p.g.core.QueryRow(t.Context(), `INSERT INTO core.machine_credentials
- (plugin_id,runner_id,service_account_id,owner_user_id,scope_kind,scope_id,env,protocol,generation,token_hash,certificate_hash,expires_at)
- VALUES ($1,$2,$3,$4,$5,$6,'prod','1',nextval('core.machine_generation'),$7,$8,now()+interval '1 hour') RETURNING generation`,
-		pid, m.runner, m.sa, m.owner, p.scope.Kind, p.scope.ID, token, cert).Scan(&m.generation); err != nil {
+ (plugin_id,runner_id,enrolled_by,scope_kind,scope_id,env,protocol,generation,token_hash,certificate_hash,expires_at)
+ VALUES ($1,$2,$3,$4,$5,'prod','1',nextval('core.machine_generation'),$6,$7,now()+interval '1 hour') RETURNING generation`,
+		pid, m.runner, m.owner, p.scope.Kind, p.scope.ID, token, cert).Scan(&m.generation); err != nil {
 		t.Fatal(err)
 	}
 	return m
@@ -372,9 +371,9 @@ func (p *parityEnv) machineSQL(t *testing.T, m machineSubject) bool {
 	proof := uuid.New()
 	defer p.g.exec(t, `DELETE FROM core.machine_tx_proofs WHERE id=$1`, proof)
 	return p.sqlDecision(t, func(ctx context.Context, tx pgx.Tx, txid int64) error {
-		p.g.exec(t, `INSERT INTO core.machine_tx_proofs (id,plugin_id,transaction_id,action,runner_id,service_account_id,scope_kind,scope_id,env,protocol,generation,expires_at)
- VALUES ($1,$2,$3,'require',$4,$5,$6,$7,'prod','1',$8,clock_timestamp()+interval '15 seconds')`,
-			proof, pid, txid, m.runner, m.sa, p.scope.Kind, p.scope.ID, m.generation)
+		p.g.exec(t, `INSERT INTO core.machine_tx_proofs (id,plugin_id,transaction_id,action,runner_id,scope_kind,scope_id,env,protocol,generation,expires_at)
+ VALUES ($1,$2,$3,'require',$4,$5,$6,'prod','1',$7,clock_timestamp()+interval '15 seconds')`,
+			proof, pid, txid, m.runner, p.scope.Kind, p.scope.ID, m.generation)
 		var out uuid.UUID
 		if err := tx.QueryRow(ctx, `SELECT core_api.machine_require($1)`, proof).Scan(&out); err != nil {
 			return err
@@ -386,89 +385,47 @@ func (p *parityEnv) machineSQL(t *testing.T, m machineSubject) bool {
 	})
 }
 
-// The machine decision table: the SQL gate accepts only a binding of the service account itself, on exactly the
-// credential scope, of a role holding <plugin>:runner that is not global-only. Go RBAC is wider; each cell where it
-// allows and SQL refuses is an intended difference and is asserted in both directions.
-func TestARC09_MachineRequireMatchesGoRBAC(t *testing.T) {
+// The machine decision table. The runner identity is core-managed (migration 202612291601): machine_require does not
+// read role bindings at all, so there is no Go RBAC side to compare. It accepts a live credential of a plugin that
+// declares <plugin>:runner as a scoped permission, whatever the bindings are and whatever happened to the user who
+// enrolled it.
+func TestARC09_MachineRequireIgnoresBindings(t *testing.T) {
 	p := newParity(t)
 	scoped := func(p *parityEnv) *module.ScopeRef { s := p.scope; return &s }
-	cells := []parityCell{
-		{name: "no binding", setup: func(*testing.T, *parityEnv, uuid.UUID, any) {}},
-		{name: "exact scope binding", goAllow: true, sqlAllow: true,
-			setup: func(t *testing.T, p *parityEnv, sa uuid.UUID, _ any) {
-				p.bind(t, "service_account", sa, p.runner, scoped(p), false)
-			}},
-		{name: "global binding", goAllow: true,
-			why: "SQL accepts only a binding on exactly the credential scope, never a global one",
-			setup: func(t *testing.T, p *parityEnv, sa uuid.UUID, _ any) {
-				p.bind(t, "service_account", sa, p.runner, nil, false)
-			}},
-		{name: "binding on another scope id",
-			setup: func(t *testing.T, p *parityEnv, sa uuid.UUID, _ any) {
-				p.bind(t, "service_account", sa, p.runner, &module.ScopeRef{Module: pid, Kind: p.scope.Kind, ID: uuid.New()}, false)
-			}},
-		{name: "binding on another scope kind, same module and id", goAllow: true,
-			why: "Go matches (scope_module, scope_id) and ignores scope_kind; SQL matches the exact (module, kind, id)",
-			setup: func(t *testing.T, p *parityEnv, sa uuid.UUID, _ any) {
-				p.bind(t, "service_account", sa, p.runner, &module.ScopeRef{Module: pid, Kind: "folder", ID: p.scope.ID}, false)
-			}},
-		{name: "binding expired",
-			setup: func(t *testing.T, p *parityEnv, sa uuid.UUID, _ any) {
-				p.bind(t, "service_account", sa, p.runner, scoped(p), true)
-			}},
-		{name: "binding revoked (deleted)",
-			setup: func(t *testing.T, p *parityEnv, sa uuid.UUID, _ any) {
-				id := p.bind(t, "service_account", sa, p.runner, scoped(p), false)
-				p.g.exec(t, `DELETE FROM core.role_bindings WHERE id=$1`, id)
-			}},
-		{name: "role without the runner permission",
-			setup: func(t *testing.T, p *parityEnv, sa uuid.UUID, _ any) {
-				p.bind(t, "service_account", sa, p.manage, scoped(p), false)
-			}},
-		// Neither side has a super_admin shortcut for a service account: both read role_permissions, whatever the
-		// shared database gave super_admin.
-		{name: "super_admin exact scope binding", same: true,
-			setup: func(t *testing.T, p *parityEnv, sa uuid.UUID, _ any) {
-				p.bind(t, "service_account", sa, p.superAdmin(), scoped(p), false)
-			}},
-		{name: "runner permission global-only", goAllow: true,
-			why: "Go enforces is_global_only only when a binding is created; SQL refuses a global-only runner permission",
-			setup: func(t *testing.T, p *parityEnv, sa uuid.UUID, _ any) {
-				p.bind(t, "service_account", sa, p.runner, scoped(p), false)
-				p.g.exec(t, `UPDATE core.permissions SET is_global_only=true WHERE code=$1`, pid+":runner")
-				t.Cleanup(func() { p.restore(t, `UPDATE core.permissions SET is_global_only=false WHERE code=$1`, pid+":runner") })
-			}},
-		{name: "credential revoked (SQL only)", goAllow: true,
-			why: "the credential is not an RBAC input (the machine middleware reads it); SQL re-checks it",
-			setup: func(t *testing.T, p *parityEnv, sa uuid.UUID, _ any) {
-				p.bind(t, "service_account", sa, p.runner, scoped(p), false)
-				p.g.exec(t, `UPDATE core.machine_credentials SET revoked_at=now() WHERE service_account_id=$1`, sa)
-			}},
-		{name: "credential expired (SQL only)", goAllow: true,
-			why: "the credential is not an RBAC input (the machine middleware reads it); SQL re-checks it",
-			setup: func(t *testing.T, p *parityEnv, sa uuid.UUID, _ any) {
-				p.bind(t, "service_account", sa, p.runner, scoped(p), false)
-				p.g.exec(t, `UPDATE core.machine_credentials SET expires_at=now()-interval '1 second' WHERE service_account_id=$1`, sa)
-			}},
-		{name: "service account disabled", goAllow: true,
-			why: "Go RBAC does not read service_accounts.status (the machine middleware does); SQL re-checks it",
-			setup: func(t *testing.T, p *parityEnv, sa uuid.UUID, _ any) {
-				p.bind(t, "service_account", sa, p.runner, scoped(p), false)
-				p.g.exec(t, `UPDATE core.service_accounts SET status='disabled' WHERE id=$1`, sa)
-			}},
-		{name: "owner user not active", goAllow: true,
-			why: "Go RBAC does not read the owner (the machine middleware does); SQL re-checks it",
-			setup: func(t *testing.T, p *parityEnv, sa uuid.UUID, extra any) {
-				p.bind(t, "service_account", sa, p.runner, scoped(p), false)
-				p.g.exec(t, `UPDATE core.users SET status='locked' WHERE id=$1`, extra.(machineSubject).owner)
-			}},
-	}
-	for _, c := range cells {
+	for _, c := range []struct {
+		name  string
+		allow bool
+		setup func(*testing.T, *parityEnv, machineSubject)
+	}{
+		{"no binding at all", true, func(*testing.T, *parityEnv, machineSubject) {}},
+		{"a role binding elsewhere changes nothing", true, func(t *testing.T, p *parityEnv, m machineSubject) {
+			p.bind(t, "user", m.owner, p.manage, &module.ScopeRef{Module: pid, Kind: p.scope.Kind, ID: uuid.New()}, false)
+		}},
+		{"enrolling user locked", true, func(t *testing.T, p *parityEnv, m machineSubject) {
+			p.g.exec(t, `UPDATE core.users SET status='locked' WHERE id=$1`, m.owner)
+		}},
+		{"runner permission global-only", false, func(t *testing.T, p *parityEnv, _ machineSubject) {
+			p.g.exec(t, `UPDATE core.permissions SET is_global_only=true WHERE code=$1`, pid+":runner")
+			t.Cleanup(func() { p.restore(t, `UPDATE core.permissions SET is_global_only=false WHERE code=$1`, pid+":runner") })
+		}},
+		{"credential revoked", false, func(t *testing.T, p *parityEnv, m machineSubject) {
+			p.g.exec(t, `UPDATE core.machine_credentials SET revoked_at=now() WHERE runner_id=$1`, m.runner)
+		}},
+		{"credential expired", false, func(t *testing.T, p *parityEnv, m machineSubject) {
+			p.g.exec(t, `UPDATE core.machine_credentials SET expires_at=now()-interval '1 second' WHERE runner_id=$1`, m.runner)
+		}},
+	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := p.newMachine(t)
-			c.setup(t, p, m.sa, m)
-			checkCell(t, c, p.goAllows(t, "service_account", m.sa, pid+":runner", scoped(p)), p.machineSQL(t, m))
+			c.setup(t, p, m)
+			if got := p.machineSQL(t, m); got != c.allow {
+				t.Fatalf("machine_require allow=%v, want %v", got, c.allow)
+			}
 		})
+	}
+	// A machine actor has no bindings: Go RBAC allows it nothing outside its credential (MachineRoute's fast path).
+	if p.goAllows(t, "machine", uuid.New(), pid+":runner", scoped(p)) {
+		t.Fatal("Go RBAC allowed a machine actor through bindings")
 	}
 }
 
@@ -497,9 +454,8 @@ func TestARC09_PluginStateGatesBothFunctions(t *testing.T) {
 			h := p.newHuman(t)
 			p.bind(t, "user", h.user, p.manage, &scope, false)
 			m := p.newMachine(t)
-			p.bind(t, "service_account", m.sa, p.runner, &scope, false)
-			if !p.goAllows(t, "user", h.user, pid+":manage", &scope) || !p.goAllows(t, "service_account", m.sa, pid+":runner", &scope) {
-				t.Fatal("fixture: Go RBAC must allow both subjects")
+			if !p.goAllows(t, "user", h.user, pid+":manage", &scope) {
+				t.Fatal("fixture: Go RBAC must allow the user")
 			}
 			if st.apply != "" {
 				p.g.exec(t, st.apply, pid)

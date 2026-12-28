@@ -128,7 +128,7 @@ func newGateWith(t *testing.T, o gateOpts) *gateEnv {
 	g.deps.Human = g.svc.HumanForPlugin(pid, allowAuthz{})
 	g.deps.Machines = g.svc.MachinesForPlugin(pid, allowAuthz{})
 	g.deps = g.mgr.Seal(ctx, pid, g.deps, nil)
-	g.intent = module.EnrollmentIntent{RunnerID: uuid.New(), ServiceAccountID: uuid.New(), Env: "prod", Protocol: "1",
+	g.intent = module.EnrollmentIntent{RunnerID: uuid.New(), Env: "prod", Protocol: "1",
 		Human: module.HumanIntent{Permission: pid + ":manage", Scope: &module.ScopeRef{Module: pid, Kind: "group", ID: uuid.New()}, RequireElevated: true}}
 	uid := newUser(t, g.core)
 	g.cookie, g.session, err = g.svc.CreateSession(ctx, g.core, auth.NewSession{UserID: uid, State: auth.StateActive}, auth.ReqMeta{})
@@ -136,13 +136,14 @@ func newGateWith(t *testing.T, o gateOpts) *gateEnv {
 		t.Fatal(err)
 	}
 	g.exec(t, `UPDATE core.sessions SET elevated_until=now()+interval '15 min' WHERE id_hash=$1`, g.session.IDHash)
-	g.exec(t, `INSERT INTO core.service_accounts(id,name,owner_user_id) VALUES($1,$2,$3)`, g.intent.ServiceAccountID, g.intent.ServiceAccountID.String(), uid)
 	g.dropPermissions(t, pid+":manage", pid+":runner")
 	g.exec(t, `INSERT INTO core.permissions(code,module) VALUES('p2iso:manage','p2iso'),('p2iso:runner','p2iso') ON CONFLICT DO NOTHING`)
 	g.exec(t, `INSERT INTO core.roles(id,name) VALUES($1,$2)`, g.role, g.role.String())
-	g.exec(t, `INSERT INTO core.role_permissions(role_id,permission_code) VALUES ($1,'p2iso:manage'),($1,'p2iso:runner')`, g.role)
+	// The enrolling user holds only <plugin>:manage on the scope: the runner identity needs no service account and no
+	// binding of <plugin>:runner (migration 202612291601).
+	g.exec(t, `INSERT INTO core.role_permissions(role_id,permission_code) VALUES ($1,'p2iso:manage')`, g.role)
 	g.exec(t, `INSERT INTO core.role_bindings(subject_type,subject_id,role_id,scope_module,scope_kind,scope_id) VALUES
- ('user',$1,$2,'p2iso','group',$3),('service_account',$4,$2,'p2iso','group',$3)`, uid, g.role, g.intent.Human.Scope.ID, g.intent.ServiceAccountID)
+ ('user',$1,$2,'p2iso','group',$3)`, uid, g.role, g.intent.Human.Scope.ID)
 	return g
 }
 
@@ -347,7 +348,7 @@ func TestMachineTransactionGate(t *testing.T) {
 				g.exec(t, `UPDATE core.users SET status='disabled' WHERE id=$1`, g.session.UserID)
 			}
 			ref, err := g.deps.Machines.RequireInTx(ctx, tx, i)
-			if err == nil && (ref.ServiceAccountID != g.intent.ServiceAccountID || ref.Scope != i.Scope || ref.RunnerID != i.RunnerID) {
+			if err == nil && (ref.Scope != i.Scope || ref.RunnerID != i.RunnerID) {
 				t.Error("wrong machine ref")
 			}
 			if err == nil && r.URL.Query().Get("case") == "locked" {
@@ -487,9 +488,10 @@ func TestMachineTransactionGate(t *testing.T) {
 	recovered := call(begin, enrollment.Token, nil, body, 200)
 	cert = credential(recovered, key)
 	call(run, recovered.Token, cert, nil, 200)
-	call(run+"owner", recovered.Token, cert, nil, 403)
+	// The runner belongs to its scope: disabling the user who enrolled it does not stop it.
+	call(run+"owner", recovered.Token, cert, nil, 200)
+	call(run, recovered.Token, cert, nil, 200)
 	g.exec(t, `UPDATE core.users SET status='active' WHERE id=$1`, g.session.UserID)
-	call(run, recovered.Token, cert, nil, 401)
 }
 
 // H2: a transient plugin state (circuit breaker, failed start, replica without the plugin during a rolling deploy,
@@ -499,10 +501,10 @@ func TestMachineCredentialsSurviveTransientPluginStates(t *testing.T) {
 	g := newGate(t)
 	runner := uuid.New()
 	tokenHash := sha256.Sum256(runner[:])
-	g.exec(t, `INSERT INTO core.machine_credentials (plugin_id,runner_id,service_account_id,owner_user_id,scope_kind,scope_id,
+	g.exec(t, `INSERT INTO core.machine_credentials (plugin_id,runner_id,enrolled_by,scope_kind,scope_id,
 		env,protocol,generation,token_hash,expires_at)
-		VALUES ($1,$2,$3,$4,'group',$5,'prod','1',nextval('core.machine_generation'),$6,now()+interval '1 day')`,
-		pid, runner, g.intent.ServiceAccountID, g.session.UserID, g.intent.Human.Scope.ID, tokenHash[:])
+		VALUES ($1,$2,$3,'group',$4,'prod','1',nextval('core.machine_generation'),$5,now()+interval '1 day')`,
+		pid, runner, g.session.UserID, g.intent.Human.Scope.ID, tokenHash[:])
 	revoked := func() bool {
 		t.Helper()
 		var r bool

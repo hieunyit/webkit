@@ -86,8 +86,6 @@ Go allows and SQL refuses on purpose:
 | human | permission of another module, or unknown code under super_admin | SQL requires `core.permissions.module` = the calling plugin |
 | human | proof scoped to another module (host refuses such an intent before its RBAC check) | SQL requires the proof `scope_module` = the calling plugin |
 | human | user not active, session not active | not RBAC inputs; the auth middleware checks them, SQL re-checks |
-| machine | global binding of the service account | SQL accepts only a binding on exactly the credential scope |
-| machine | credential revoked or expired, service account disabled, owner not active | not RBAC inputs; the machine middleware checks them, SQL re-checks |
 | both | binding on an ancestor of the requested scope (`ScopeProvider` parent) | Go resolves ancestors; SQL matches the exact scope |
 | human | elevation ended or session went idle after the request read the session | the host decides on the session read at request start; SQL re-reads it in the transaction |
 | machine | revocation with no matching credential | the host does not read `machine_credentials`; SQL refuses when nothing matches |
@@ -98,11 +96,11 @@ The host refuses and SQL would allow in two cells, both on state the database ga
 proof there: a plugin failed on this pod only (pod-local), and a session that is idle when the proof carries no
 `idle_seconds` (proofs written before `202612290505`; the middleware checks idleness). Elsewhere both sides refuse:
 an elevated intent on a session that is not elevated gives reauthentication (`WK401`) on both, permission is checked
-before elevation on both, a service account has no `super_admin` shortcut on either side, and the enroll and revoke
-branches agree with the host on RBAC, elevation and ownership (enrollment only). `machineAuthSQL` (per-request machine
-authentication) and the `require` branch of `machine_require` agree on every credential, plugin, account, owner,
-binding and permission condition; they differ only on the rotation row above
-(`go/internal/core/auth/machine_require_parity_test.go`).
+before elevation on both, and the enroll and revoke branches agree with the host on RBAC and elevation. A runner
+(the `machine` actor) is not authorized through role bindings at all: its credential holds exactly `<plugin>:runner`
+on its scope (see below). `machineAuthSQL` (per-request machine authentication) and the `require` branch of
+`machine_require` agree on every credential, plugin and permission condition; they differ only on the rotation row
+above (`go/internal/core/auth/machine_require_parity_test.go`).
 
 Plugin state (disabled, `tripped`, `pending_approval`, capability not approved or not granted) is not an RBAC
 input. Both functions refuse in each of these states.
@@ -116,7 +114,8 @@ CronHub write or runner endpoint is enabled by this contract alone.
 An isolated plugin requests the experimental `machine_tx` capability. Management also requires
 `human_tx`. On a scoped, CSRF-protected write route, use `module.TransactionalReplay()`, lock the runner record,
 write the domain audit entry, and call `Deps.Machines.CreateEnrollmentInTx` with an elevated human intent for
-`<plugin>:manage` on the stored scope. Bind the existing service account, runner ID, environment and protocol.
+`<plugin>:manage` on the stored scope, the runner ID, environment and protocol. No service account and no role
+binding is needed: the core manages the runner's identity (below).
 Return the enrollment token only after commit. TransactionalReplay bypasses the HTTP idempotency store and sets
 `Cache-Control: no-store`. A handler that needs duplicate suppression must implement it inside its own transaction.
 
@@ -128,8 +127,8 @@ runner to verify the server hostname and chain. The default HTTP listener cannot
 
 The runner generates a P-256 private key locally and signs a PEM certificate request. It sends
 `POST /api/v1/auth/machine-enrollments` with the one-use `wken_` bearer and JSON fields
-`plugin_id`, `runner_id` and `csr_pem`. The token expires in ten minutes. The server checks the exact
-scoped `<plugin>:runner` binding, service account, owner and capability, then returns `certificate_pem`,
+`plugin_id`, `runner_id` and `csr_pem`. The token expires in ten minutes. The server checks the credential, the
+capability and that the plugin still declares `<plugin>:runner` as a scoped permission, then returns `certificate_pem`,
 `token`, `generation`, `expires_at`, `scope_id` and `env`. The runner durably installs the private key,
 certificate and matching `wkmt_` bearer as one generation before using it.
 
@@ -182,11 +181,20 @@ credential bindings and requires fresh enrollment on upgrade.
 
 ### Security review notes (machine_tx)
 
-An enrollment binds a runner only to a service account owned by the enrolling user. The host refuses another
-user's account before writing any proof, and `core_api.machine_require` repeats the check against the consumed human
-proof. It consumes that proof first, before any INSERT or UPDATE, and requires it to be an elevated
-`<plugin>:manage` proof for exactly the credential scope, so a refused human never sees a unique-slot conflict.
-Revocation needs the same proof but not ownership, so an administrator can revoke any runner in the scope.
+The runner identity is managed by the core (migration `202612291601`). The machine credential is the identity: it
+holds exactly `<plugin>:runner` on its scope, implied by the enrollment, without a service account or a role binding.
+The audit actor of a runner request is `machine` with the runner ID. Who may enroll or revoke: a user who holds
+`<plugin>:manage` on exactly that scope. `core_api.machine_require` consumes that human proof first, before any
+INSERT or UPDATE, and requires it to be a `<plugin>:manage` proof for exactly the credential scope, so a refused
+human never sees a conflict. Elevation is asked only when `policies.step_up` is on: the host then writes
+`require_elevated` on the proof and `core_api.human_require` enforces it. A runner ID stays bound to its first scope,
+environment and protocol: a manager of another scope cannot enroll or revoke it, not even after a revocation. Any
+manager of the scope may revoke any runner in it, whoever enrolled it.
+
+The credential belongs to the scope, not to the user who enrolled it (`enrolled_by` records them): disabling or
+deleting that user does not stop the runner. It stops when the plugin revokes it, when it expires without renewal,
+when the plugin no longer declares `<plugin>:runner` as a scoped permission, or when the operator disables the
+plugin or withdraws `machine_tx`. A plugin must revoke the runners of a scope it deletes.
 
 A credential is usable only while its plugin is `active` with `machine_tx` approved. While the plugin is `tripped`,
 `failed`, `missing` or `pending_approval`, authentication, renewal, enrollment exchange and `RequireInTx` all fail,
