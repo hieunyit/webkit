@@ -58,7 +58,7 @@ export function Dialog({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[var(--wk-overlay)]" />
+        <DialogPrimitive.Overlay className="wk-anim-fade fixed inset-0 z-50 bg-[var(--wk-overlay)]" />
         <div className="pointer-events-none fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 pt-16 sm:pt-24">
           <DialogPrimitive.Content
             onOpenAutoFocus={(e) => {
@@ -79,7 +79,7 @@ export function Dialog({
             }}
             {...(description ? {} : { 'aria-describedby': undefined })}
             className={cn(
-              'pointer-events-auto flex w-full flex-col rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-3)] focus:outline-none',
+              'wk-anim-dialog pointer-events-auto flex w-full flex-col rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-3)] focus:outline-none',
               maxWidthClass ?? dialogSizeClasses[size],
             )}
           >

@@ -62,7 +62,7 @@ export function ConfirmDialog({
           <Button variant="outline" onClick={onClose} disabled={loading}>
             {cancelLabel ?? t('app.cancel')}
           </Button>
-          <Button type="submit" variant={danger ? 'danger' : 'primary'} disabled={!canSubmit} aria-busy={loading || undefined} data-testid="wk-confirm-submit">
+          <Button type="submit" variant={danger ? 'danger' : 'primary'} disabled={!canSubmit} aria-busy={loading || undefined} className={danger ? 'bg-[var(--wk-danger)] text-[var(--wk-danger-fg)] hover:brightness-95' : undefined} data-testid="wk-confirm-submit">
             {confirmLabel ?? t('app.confirm')}
           </Button>
         </>

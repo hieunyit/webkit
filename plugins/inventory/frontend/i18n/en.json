@@ -22,6 +22,15 @@
     "summaryEmpty": "No resources yet",
     "summaryNoEnv": "Not set"
   },
+  "kinds": {
+    "server": "Server",
+    "database": "Database",
+    "cluster": "Cluster"
+  },
+  "statuses": {
+    "active": "Active",
+    "archived": "Archived"
+  },
   "bulk": {
     "setEnv": "Change environment",
     "newEnv": "New environment",

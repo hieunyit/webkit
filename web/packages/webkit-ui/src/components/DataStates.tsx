@@ -16,7 +16,7 @@ export function LoadingState({ rows = 5 }: { rows?: number }) {
       data-testid="wk-loading-state"
       className="wk-frame overflow-hidden rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-1)]"
     >
-      <div className="flex items-center gap-4 border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-4 py-2">
+      <div className="flex items-center gap-4 border-b border-[var(--wk-border)] px-4 py-2.5">
         <Skeleton className="h-3 w-24" />
         <Skeleton className="ml-auto h-3 w-20" />
         <Skeleton className="h-3 w-20" />
@@ -78,9 +78,9 @@ export function EmptyState({
       <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--wk-subtle)] text-[var(--wk-muted-fg)]">
         <Icon className="h-[22px] w-[22px]" aria-hidden="true" />
       </span>
-      <h3 className="text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-fg)]">
+      <h2 className="text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-fg)]">
         {title ?? (filtered ? t('app.noMatchingData') : t('app.noData'))}
-      </h3>
+      </h2>
       {description && (
         <p className="max-w-[320px] text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{description}</p>
       )}
@@ -136,9 +136,9 @@ export function ErrorState({ error, title, onRetry, compact = false }: ErrorStat
       <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--wk-subtle)] text-[var(--wk-danger)]">
         <AlertTriangle className="h-[22px] w-[22px]" aria-hidden="true" />
       </span>
-      <h3 className="text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-fg)]">
+      <h2 className="text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-fg)]">
         {title ?? t('errors.generic')}
-      </h3>
+      </h2>
       <p className="max-w-[320px] text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{message}</p>
       {described.detail && (
         <p
@@ -152,7 +152,7 @@ export function ErrorState({ error, title, onRetry, compact = false }: ErrorStat
       )}
       {requestId && (
         <div className="flex items-center gap-1.5 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
-          <CopyableValue value={requestId} />
+          <CopyableValue value={requestId} full />
         </div>
       )}
       {onRetry && (
@@ -181,9 +181,9 @@ export function ForbiddenState({ requiredPermission, scope }: ForbiddenStateProp
       <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--wk-subtle)] text-[var(--wk-warning)]">
         <Lock className="h-[22px] w-[22px]" aria-hidden="true" />
       </span>
-      <h3 className="text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-fg)]">
+      <h2 className="text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-fg)]">
         {t('errors.forbiddenTitle')}
-      </h3>
+      </h2>
       <p className="max-w-[320px] text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
         {t('errors.forbiddenDesc')}
       </p>

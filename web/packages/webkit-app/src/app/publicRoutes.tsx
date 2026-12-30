@@ -111,7 +111,7 @@ export function createPublicRoutes(rootRoute: RootRouteType) {
     component: function SessionExpiredRoute() {
       const navigate = useNavigate();
       return (
-        <main className="flex min-h-screen items-center justify-center bg-[var(--wk-bg)] p-4">
+        <main className="flex min-h-screen items-center justify-center bg-[var(--wk-frame)] p-4">
           <LazyPage>
             <SessionExpiredPage
               onSignIn={() => {

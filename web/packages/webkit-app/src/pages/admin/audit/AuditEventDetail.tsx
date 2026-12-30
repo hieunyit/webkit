@@ -21,7 +21,9 @@ import {
   TableRow,
 } from '@hieunyit/webkit-ui';
 import { useBreadcrumbTail } from '../../../shell/BreadcrumbTail';
-import { ResultBadge } from './AuditSection';
+import { enumLabel } from '../../../lib/enumLabel';
+import { describeUserAgent } from '../../../lib/userAgent';
+import { ResultBadge, actorLabel, useAuditActionLabel } from './AuditSection';
 
 const MASK = '••••';
 const MASKED = /^(\*{2,}|•{2,}|\[?redacted\]?|<redacted>|\[masked\]|\{"?redacted"?:\s*true\})$/i;
@@ -88,7 +90,9 @@ export function AuditEventDetail({ eventId, onBack }: { eventId: string; onBack:
     queryKey: ['admin', 'audit-event', eventId],
     queryFn: () => api.GET('/audit-events/{audit_event_id}', { path: { audit_event_id: eventId } }),
   });
-  useBreadcrumbTail(q.data?.action);
+  const actionLabel = useAuditActionLabel(true);
+  const title = q.data ? (actionLabel(q.data.action) ?? q.data.action) : undefined;
+  useBreadcrumbTail(title);
   const backLabel = t('admin.audit.back');
   if (q.isLoading) return <DetailPageFallback onBack={onBack} backLabel={backLabel} isLoading />;
   if (q.error || !q.data) {
@@ -101,13 +105,14 @@ export function AuditEventDetail({ eventId, onBack }: { eventId: string; onBack:
     );
   }
   const e = q.data;
+  const actor = actorLabel(e, t);
   const scope = e.scope ? `${e.scope.module}.${e.scope.type}:${e.scope.id}` : t('admin.scopeGlobal');
   return (
     <DetailPage
       onBack={onBack}
       backLabel={backLabel}
-      title={e.action}
-      subtitle={e.module}
+      title={title ?? e.action}
+      subtitle={title === e.action ? e.module : e.action}
       copyableId={e.id}
       statusBadge={<ResultBadge result={e.result} />}
     >
@@ -116,16 +121,24 @@ export function AuditEventDetail({ eventId, onBack }: { eventId: string; onBack:
           <CardTitle>{t('admin.audit.general')}</CardTitle>
         </CardHeader>
         <CardContent>
-          <dl className="grid grid-cols-[160px_1fr] gap-y-2 text-[length:var(--wk-text-sm)]">
+          <dl className="grid grid-cols-[120px_1fr] gap-x-3 gap-y-2.5 sm:grid-cols-[180px_1fr] text-[length:var(--wk-text-sm)]">
             <Row label={t('admin.colTime')}>
               <RelativeTime value={e.occurred_at} />
             </Row>
             <Row label={t('admin.audit.actor')}>
-              {e.actor.name || e.actor.id || t('admin.audit.system')}
-              {e.actor.email ? ` (${e.actor.email})` : ''} <span className="text-[var(--wk-muted-fg)]">[{e.actor.type}]</span>
+              <span title={e.actor.id ?? undefined}>{actor}</span>
+              {e.actor.email && e.actor.email !== actor ? ` (${e.actor.email})` : ''}{' '}
+              <span className="text-[var(--wk-muted-fg)]">{enumLabel(t, 'subjectType', e.actor.type)}</span>
             </Row>
             <Row label={t('admin.audit.target')}>
-              {e.target ? `${e.target.type} / ${e.target.name || e.target.id}` : '—'}
+              {e.target ? (
+                <>
+                  <span title={e.target.id ?? undefined}>{e.target.name || e.target.id}</span>{' '}
+                  <span className="text-[var(--wk-muted-fg)]">{enumLabel(t, 'subjectType', e.target.type)}</span>
+                </>
+              ) : (
+                '—'
+              )}
             </Row>
             <Row label={t('admin.colResult')}>
               <ResultBadge result={e.result} />
@@ -133,8 +146,8 @@ export function AuditEventDetail({ eventId, onBack }: { eventId: string; onBack:
             <Row label={t('admin.rbac.colModule')}>{e.module}</Row>
             <Row label={t('admin.audit.scope')}>{scope}</Row>
             <Row label={t('admin.audit.ip')}>{e.ip || '—'}</Row>
-            <Row label={t('admin.audit.userAgent')}>{e.user_agent || '—'}</Row>
-            <Row label={t('app.requestId')}>{e.request_id ? <CopyableValue value={e.request_id} /> : '—'}</Row>
+            <Row label={t('admin.audit.userAgent')}>{e.user_agent ? <span title={e.user_agent}>{describeUserAgent(e.user_agent)}</span> : '—'}</Row>
+            <Row label={t('app.requestId')}>{e.request_id ? <CopyableValue value={e.request_id} full className="[overflow-wrap:anywhere]" /> : '—'}</Row>
             {e.reason && <Row label={t('admin.audit.reason')}>{e.reason}</Row>}
             {e.batch_id && <Row label={t('admin.audit.batch')}>{e.batch_id}</Row>}
             {e.seq !== undefined && <Row label={t('admin.audit.seq')}>{e.seq}</Row>}

@@ -46,7 +46,7 @@ export function Tabs({
           >
             <span>{tab.label}</span>
             {tab.badge !== undefined && (
-              <span className="rounded-lg bg-[var(--wk-subtle)] px-2 text-[length:var(--wk-text-xs)] font-medium text-[var(--wk-muted-fg)]">
+              <span className="rounded-[var(--wk-r-1)] bg-[var(--wk-subtle)] px-1.5 tabular-nums text-[length:var(--wk-text-xs)] font-medium text-[var(--wk-muted-fg)]">
                 {tab.badge}
               </span>
             )}
@@ -54,7 +54,7 @@ export function Tabs({
         ))}
       </TabsPrimitive.List>
       {tabs.map((tab) => (
-        <TabsPrimitive.Content key={tab.id} value={tab.id} className="pt-4 focus-visible:outline-none">
+        <TabsPrimitive.Content key={tab.id} value={tab.id} className="wk-anim-fade pt-4 focus-visible:outline-none">
           {tab.content}
         </TabsPrimitive.Content>
       ))}

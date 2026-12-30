@@ -101,6 +101,10 @@ test('axe (kể cả tương phản): chi tiết người dùng, menu thao tác,
     // Popup render trong portal ngoài landmark: quy tắc `region` không áp dụng cho nội dung nổi.
     const builder = new AxeBuilder({ page });
     await expect(page.locator('html')).toHaveAttribute('data-theme', st.theme); // đo đúng nền đang kiểm
+    // Đo màu sau khi hoạt ảnh xuất hiện kết thúc; giữa chừng chữ còn trong suốt. Bỏ qua hoạt ảnh lặp vô hạn (skeleton, spinner).
+    await page.evaluate(() =>
+      Promise.allSettled(document.getAnimations().filter((x) => x.effect?.getComputedTiming().iterations !== Infinity).map((x) => x.finished)),
+    );
     const r = await (opts.popup ? builder.disableRules(['region']) : builder).analyze();
     expect(r.violations.map((v) => `${label} ${v.id}: ${v.nodes.map((n) => n.target).join(',')}`)).toEqual([]);
   };

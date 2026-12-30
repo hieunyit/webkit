@@ -32,6 +32,7 @@ import {
   Button,
   EnvBadge,
   PageContainer,
+  Avatar,
 } from '@hieunyit/webkit-ui';
 import { ADMIN_ACCESS } from './adminAccess';
 import { Breadcrumb, type BreadcrumbItem } from './Breadcrumb';
@@ -48,20 +49,18 @@ function SidebarFallback({ collapsed }: { collapsed: boolean }) {
   return (
     <aside
       aria-hidden="true"
-      className={`hidden shrink-0 border-r border-[var(--wk-border)] md:block ${collapsed ? 'w-[var(--wk-sidebar-collapsed-width)]' : 'w-[var(--wk-sidebar-width)]'}`}
+      className={`hidden shrink-0 border-r border-[var(--wk-border)] bg-[var(--wk-frame)] md:block ${collapsed ? 'w-[var(--wk-sidebar-collapsed-width)]' : 'w-[var(--wk-sidebar-width)]'}`}
     />
   );
 }
 
-function UserMenuTrigger({ initials, label }: { initials: string; label: string }) {
+function UserMenuTrigger({ name, email, label }: { name?: string; email?: string; label: string }) {
   return (
     <button
       type="button"
       className="inline-flex h-9 items-center gap-2 rounded-[var(--wk-r-2)] pl-1 pr-2 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)]"
     >
-      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--wk-primary-soft)] text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-primary)]">
-        {initials}
-      </span>
+      <Avatar name={name} email={email} size="sm" />
       <span className="sr-only">{label}</span>
       <ChevronDown className="h-3.5 w-3.5 text-[var(--wk-muted-fg)]" aria-hidden="true" />
     </button>
@@ -143,13 +142,13 @@ function MobileDrawer({ label, closeLabel, onClose, children }: { label: string;
   }, [onClose]);
   return (
     <div className="fixed inset-0 z-40 md:hidden" data-testid="wk-mobile-drawer">
-      <div className="absolute inset-0 bg-[var(--wk-overlay)]" onClick={onClose} aria-hidden="true" />
+      <div className="wk-anim-fade absolute inset-0 bg-[var(--wk-overlay)]" onClick={onClose} aria-hidden="true" />
       <div
         ref={ref}
         role="dialog"
         aria-modal="true"
         aria-label={label}
-        className="absolute inset-y-0 left-0 flex w-[var(--wk-sidebar-width)] max-w-[85vw] flex-col overflow-y-auto bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-3)]"
+        className="wk-anim-drawer absolute inset-y-0 left-0 flex w-[var(--wk-sidebar-width)] max-w-[85vw] flex-col overflow-y-auto bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-3)]"
       >
         <div className="flex justify-end px-2 pt-2">
           <Button variant="ghost" size="icon" aria-label={closeLabel} onClick={onClose}>
@@ -166,15 +165,6 @@ function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName.toLowerCase();
   return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
-}
-
-function getInitials(name?: string, email?: string): string {
-  const source = (name || email || 'U').trim();
-  const parts = source.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
-  }
-  return source.slice(0, 2).toUpperCase();
 }
 
 export function AppShell({
@@ -377,7 +367,6 @@ export function AppShell({
     return routeTitles.get(parts.join('/'));
   };
   const segments = location.pathname.split('/').filter(Boolean);
-  const initials = getInitials(user?.name, user?.email);
   const brandLetter = (brand.name || 'W').trim().charAt(0).toUpperCase();
   const breadcrumbItems: BreadcrumbItem[] = segments.map((seg, index) => {
     const path = `/${segments.slice(0, index + 1).join('/')}`;
@@ -444,8 +433,8 @@ export function AppShell({
         }
         actionsSlot={<Slot name="topbar.actions" />}
         userMenu={
-          <Suspense fallback={<UserMenuTrigger initials={initials} label={t('nav.userMenu')} />}>
-            <UserMenu initials={initials} />
+          <Suspense fallback={<UserMenuTrigger name={user?.name} email={user?.email} label={t('nav.userMenu')} />}>
+            <UserMenu />
           </Suspense>
         }
         onHome={() => void navigate({ to: '/' })}

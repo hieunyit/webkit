@@ -44,7 +44,7 @@ export function Topbar({
   return (
     <header
       className={cn(
-        'sticky top-0 z-30 flex min-h-[var(--wk-topbar-height)] flex-wrap items-center gap-2 border-b border-[var(--wk-border)] bg-[var(--wk-surface)] px-3 py-2',
+        'sticky top-0 z-30 flex min-h-[var(--wk-topbar-height)] flex-wrap items-center gap-2 border-b border-[var(--wk-border)] bg-[var(--wk-frame)] px-3 py-2',
         'sm:h-[var(--wk-topbar-height)] sm:flex-nowrap sm:gap-4 sm:px-4 sm:py-0',
       )}
     >
@@ -87,7 +87,7 @@ export function Topbar({
         <Button
           variant="ghost"
           size="icon"
-          className="h-[var(--wk-control-h)] w-[var(--wk-control-h)] shrink-0 p-0 sm:h-8 sm:w-[260px] sm:justify-start sm:gap-2 sm:border sm:border-[var(--wk-border)] sm:bg-[var(--wk-subtle)] sm:px-3 sm:font-normal sm:text-[var(--wk-muted-fg)] sm:hover:border-[var(--wk-primary)]/40 lg:w-[360px]"
+          className="h-[var(--wk-control-h)] w-[var(--wk-control-h)] shrink-0 p-0 sm:h-8 sm:w-[260px] sm:justify-start sm:gap-2 sm:border sm:border-[var(--wk-border)] sm:bg-[var(--wk-surface)] sm:px-3 sm:font-normal sm:text-[var(--wk-muted-fg)] sm:hover:border-[var(--wk-primary)]/40 lg:w-[360px]"
           aria-label={`${openSearchLabel} Ctrl K`}
           aria-keyshortcuts="Control+K"
           onClick={onOpenSearch}
@@ -97,7 +97,7 @@ export function Topbar({
             {openSearchLabel}
           </span>
           {' '}
-          <kbd aria-hidden="true" className="hidden rounded-[var(--wk-r-1)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-1 font-mono text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] sm:inline">
+          <kbd aria-hidden="true" className="hidden rounded-[var(--wk-r-1)] border border-[var(--wk-border)] bg-[var(--wk-subtle)] px-1 font-sans text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] sm:inline">
             Ctrl K
           </kbd>
         </Button>
@@ -115,7 +115,7 @@ export function Topbar({
             {unreadCount > 0 && (
               <span
                 data-testid="wk-unread-badge"
-                className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[var(--wk-primary)] ring-2 ring-[var(--wk-surface)]"
+                className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[var(--wk-primary)] ring-2 ring-[var(--wk-frame)]"
               >
                 <span className="sr-only">{unreadCount}</span>
               </span>

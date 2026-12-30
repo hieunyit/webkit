@@ -3,7 +3,7 @@
     "reports": "Báo cáo"
   },
   "title": "Dashboard",
-  "subtitle": "Dashboard tương tác dựng từ dataset. Mọi con số đều tính theo quyền hiện tại của bạn.",
+  "subtitle": "Số liệu theo dõi hằng ngày. Bạn chỉ thấy dữ liệu trong quyền của mình.",
   "new": "Dashboard mới",
   "empty": "Chưa có dashboard nào",
   "listLabel": "Danh sách dashboard",

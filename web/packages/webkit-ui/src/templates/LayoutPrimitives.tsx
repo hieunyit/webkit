@@ -29,13 +29,13 @@ export function PageHeader({
   const Heading = `h${headingLevel}` as const;
   const headingClass =
     headingLevel === 1
-      ? 'text-[length:var(--wk-text-2xl)] font-semibold leading-9 tracking-[-0.035em] text-[var(--wk-fg)]'
+      ? 'text-[length:var(--wk-text-xl)] font-semibold leading-8 tracking-[-0.02em] text-[var(--wk-fg)]'
       : 'text-[length:var(--wk-text-md)] font-semibold leading-6 tracking-[-0.015em] text-[var(--wk-fg)]';
 
   return (
     <header
       className={cn(
-        'flex flex-col gap-3 border-b border-[var(--wk-border)] pb-5 sm:flex-row sm:items-end sm:justify-between sm:gap-4',
+        'flex flex-col gap-3 pb-3 sm:flex-row sm:items-end sm:justify-between sm:gap-4',
         className,
       )}
     >

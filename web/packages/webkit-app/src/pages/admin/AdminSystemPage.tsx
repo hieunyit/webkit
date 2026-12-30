@@ -486,6 +486,7 @@ function SystemSettingsSection() {
             <span>{t('admin.maintenanceMode')}</span>
             <Switch
               checked={form.watch('core.maintenance.enabled')}
+              aria-label={t('admin.maintenanceMode')}
               onCheckedChange={(v) => form.setValue('core.maintenance.enabled', v, { shouldDirty: true })}
             />
           </div>

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ChevronDown, LogOut, Moon, Settings, Sun } from 'lucide-react';
 import { useAuth, usePreferenceActions, useTheme } from '@hieunyit/webkit-core';
 import {
+  Avatar,
   Badge,
   DropdownMenu,
   DropdownMenuContent,
@@ -13,7 +14,7 @@ import {
 } from '@hieunyit/webkit-ui';
 
 /** Menu người dùng (Radix DropdownMenu) nạp lười từ AppShell để giảm bundle ban đầu. */
-export default function UserMenu({ initials }: { initials: string }) {
+export default function UserMenu() {
   const { t, i18n } = useTranslation('core');
   const navigate = useNavigate();
   const { user, logout } = useAuth();
@@ -24,11 +25,9 @@ export default function UserMenu({ initials }: { initials: string }) {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="inline-flex h-9 items-center gap-2 rounded-[var(--wk-r-2)] pl-1 pr-2 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)] transition-colors hover:bg-[var(--wk-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]"
+          className="inline-flex h-9 items-center gap-2 rounded-[var(--wk-r-2)] pl-1 pr-2 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)] transition-colors hover:bg-[var(--wk-frame-active)]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]"
         >
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--wk-primary-soft)] text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-primary)]">
-            {initials}
-          </span>
+          <Avatar name={user?.name} email={user?.email} size="sm" />
           <span className="sr-only">{t('nav.userMenu')}</span>
           <ChevronDown className="h-3.5 w-3.5 text-[var(--wk-muted-fg)]" aria-hidden="true" />
         </button>

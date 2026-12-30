@@ -3,7 +3,7 @@
     "resources": "Tài nguyên"
   },
   "resources": {
-    "title": "Danh sách tài nguyên",
+    "title": "Tài nguyên",
     "description": "Quản lý máy chủ, cơ sở dữ liệu và dịch vụ hạ tầng",
     "create": "Thêm tài nguyên",
     "edit": "Sửa tài nguyên",
@@ -21,6 +21,15 @@
     "scopeLabel": "Phạm vi",
     "summaryEmpty": "Chưa có tài nguyên nào",
     "summaryNoEnv": "Chưa gán"
+  },
+  "kinds": {
+    "server": "Máy chủ",
+    "database": "Cơ sở dữ liệu",
+    "cluster": "Cụm"
+  },
+  "statuses": {
+    "active": "Đang dùng",
+    "archived": "Đã lưu trữ"
   },
   "bulk": {
     "setEnv": "Đổi môi trường",

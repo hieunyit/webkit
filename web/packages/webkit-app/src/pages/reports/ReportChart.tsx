@@ -42,7 +42,7 @@ function useWidth<T extends Element>(): [React.RefObject<T>, number | undefined]
   }, []);
   return [ref, width];
 }
-const PAD = { top: 12, right: 12, bottom: 40, left: 48 };
+const PAD = { top: 24, right: 12, bottom: 40, left: 48 };
 const SERIES_COLORS = [
   'var(--wk-primary)',
   'var(--wk-success)',
@@ -867,7 +867,7 @@ function Plot({
               {labels.length <= 12 && step >= 28 && (
                 <text
                   x={x(i)}
-                  y={v >= 0 ? Math.max(PAD.top + 12, end - 8) : Math.min(PAD.top + ih - 2, end + 16)}
+                  y={v >= 0 ? end - 8 : Math.min(PAD.top + ih - 2, end + 16)}
                   textAnchor="middle"
                   fontSize={12}
                   fontWeight={600}

@@ -68,6 +68,7 @@ import { parseScope } from '../../lib/scope';
 import { ScopePicker } from '../../lib/ScopePicker';
 import { PermissionPicker } from '../admin/rbac/PermissionPicker';
 import { ChangeEmailButton, LoginHistoryCard, NotificationPreferencesCard, RenameFilterButton } from './ProfileExtras';
+import { describeUserAgent } from '../../lib/userAgent';
 
 type PersonalSettingsSection =
   | 'profile'
@@ -255,7 +256,7 @@ function SecurityTab() {
   const askRevokeSession = (s: { id: string; user_agent?: string | null }) =>
     confirmAction.ask({
       title: t('settings.revokeSessionTitle'),
-      description: t('settings.revokeSessionDesc', { device: s.user_agent || s.id }),
+      description: t('settings.revokeSessionDesc', { device: s.user_agent ? describeUserAgent(s.user_agent) : s.id }),
       confirmLabel: t('nav.signOut'),
       successMessage: t('settings.sessionRevoked'),
       run: async () => {
@@ -532,7 +533,7 @@ function SecurityTab() {
                     <TableCell>
                       <span className="inline-flex items-center gap-3">
                         <Monitor className="h-[18px] w-[18px] shrink-0 text-[var(--wk-muted-fg)]" aria-hidden="true" />
-                        <span className="font-medium text-[var(--wk-fg)]">{s.user_agent || s.id}</span>
+                        <span className="font-medium text-[var(--wk-fg)]" title={s.user_agent || undefined}>{s.user_agent ? describeUserAgent(s.user_agent) : s.id}</span>
                         {s.is_current && <Badge variant="primary">{t('settings.currentSession')}</Badge>}
                       </span>
                     </TableCell>

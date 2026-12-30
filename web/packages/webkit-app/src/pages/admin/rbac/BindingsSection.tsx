@@ -387,7 +387,7 @@ export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreatePro
         open={create}
         onClose={closeCreate}
         title={t('admin.assignRole')}
-        submitLabel={t('app.create')}
+        submitLabel={t('admin.assignRole')}
         isSubmitting={busy}
         isDirty={Boolean(cId || cRole || cScope || cExpires)}
         onSubmit={(e) => {

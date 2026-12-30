@@ -132,8 +132,8 @@ function DataTableHeaderCell<T>({
       aria-sort={sortDirection === 'asc' ? 'ascending' : sortDirection === 'desc' ? 'descending' : 'none'}
       style={style}
       className={cn(
-        'relative select-none whitespace-nowrap border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-[var(--wk-cell-px)] py-2 text-[length:var(--wk-text-xs)] font-semibold uppercase tracking-[0.045em] text-[var(--wk-muted-fg)]',
-        isPinned && 'sticky z-10 overflow-hidden text-ellipsis bg-[var(--wk-subtle)]',
+        'relative select-none whitespace-nowrap border-b border-[var(--wk-border)] bg-[var(--wk-surface)] px-[var(--wk-cell-px)] py-2.5 text-[length:var(--wk-text-xs)] font-medium text-[var(--wk-muted-fg)]',
+        isPinned && 'sticky z-10 overflow-hidden text-ellipsis bg-[var(--wk-surface)]',
         metaOf(header.column.columnDef).hideOnMobile && 'max-md:hidden',
       )}
     >
@@ -142,7 +142,7 @@ function DataTableHeaderCell<T>({
           <button
             type="button"
             onClick={() => clientSide ? header.column.toggleSorting(undefined, false) : toggleSort(header.column.id)}
-            className="inline-flex items-center gap-1 hover:text-[var(--wk-fg)]"
+            className="group/sort inline-flex items-center gap-1 transition-colors hover:text-[var(--wk-fg)]"
           >
             {flexRender(header.column.columnDef.header, header.getContext())}
             {sortDirection === 'asc' ? (
@@ -150,7 +150,7 @@ function DataTableHeaderCell<T>({
             ) : sortDirection === 'desc' ? (
               <ArrowDown className="h-3.5 w-3.5" />
             ) : (
-              <ArrowUpDown className="h-3.5 w-3.5 opacity-40" />
+              <ArrowUpDown className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover/sort:opacity-60 group-focus-visible/sort:opacity-60" />
             )}
           </button>
         ) : (

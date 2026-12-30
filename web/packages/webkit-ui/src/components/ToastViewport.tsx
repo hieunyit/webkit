@@ -59,7 +59,7 @@ function ToastItem({
         setOpen(nextOpen);
         if (!nextOpen) onRemove(item.id);
       }}
-      className="relative flex w-full items-start gap-3 overflow-hidden rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] py-3 pl-5 pr-3 text-[var(--wk-fg)] [box-shadow:var(--wk-shadow-2)]"
+      className="wk-anim-toast relative flex w-full items-start gap-3 overflow-hidden rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] py-3 pl-5 pr-3 text-[var(--wk-fg)] [box-shadow:var(--wk-shadow-2)]"
     >
       <span aria-hidden="true" className={cn('absolute inset-y-0 left-0 w-1', toneBar[item.tone ?? 'default'])} />
       <div className="min-w-0 flex-1">

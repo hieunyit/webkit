@@ -47,7 +47,7 @@ export function DataTableToolbar<T>({
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex flex-wrap items-center gap-2">{toolbarLeft}</div>
+      <div className="flex flex-wrap items-center gap-2 max-sm:w-full">{toolbarLeft}</div>
 
       <div className="relative ml-auto flex items-center gap-2">
         {toolbarRight}
@@ -109,7 +109,7 @@ function DataTableColumnMenu<T>({
     <div
       ref={menuRef}
       data-testid="wk-column-menu"
-      className="absolute right-0 top-10 z-30 w-64 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-3 [box-shadow:var(--wk-shadow-2)]"
+      className="wk-anim-pop absolute right-0 top-10 z-30 w-64 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-3 [box-shadow:var(--wk-shadow-2)]"
       role="group"
       aria-label={t('app.columns')}
     >

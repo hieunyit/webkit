@@ -29,17 +29,17 @@
 :root {
   color-scheme: light;
   /* Surface & text semantic tokens (mockup light palette) */
-  --wk-bg: #f5f7fa;
+  --wk-bg: #ffffff;
   --wk-surface: #ffffff;
   /* Email previews render a document canvas, which intentionally remains white in dark UI mode. */
   --wk-email-canvas: #ffffff;
-  --wk-subtle: #f1f4f8;
-  --wk-fg: #111318;
-  --wk-muted-fg: #5c6370;
-  --wk-muted: #f2f4f7; /* alias for subtle surface hover compatibility */
-  --wk-border: #e3e8ef;
+  --wk-subtle: #f4f4f5;
+  --wk-fg: #18181b;
+  --wk-muted-fg: #5f6068;
+  --wk-muted: #f4f4f5; /* alias for subtle surface hover compatibility */
+  --wk-border: #e4e4e7;
   /* Sole boundary of form controls: >= 3:1 on bg/surface/subtle (WCAG 1.4.11). Cards/dividers keep --wk-border. */
-  --wk-control-border: #7b8494;
+  --wk-control-border: #898992;
 
   /* Brand tokens (project overridable, WCAG AA checked) */
   --wk-primary: #1d5fd1;
@@ -67,9 +67,27 @@
   --wk-env-prod-bg: #fdeeec;
   --wk-on-env: #ffffff;
 
+  /* Navigation frame (sidebar, top bar): a step back from the page so the content leads */
+  --wk-frame: #f7f7f8;
+  --wk-frame-active: #e9e9ec;
+
+  /* Categorical accents: identity (avatars), never status */
+  --wk-accent-1: #1f56c4;
+  --wk-accent-1-soft: #e8effc;
+  --wk-accent-2: #6d3fc4;
+  --wk-accent-2-soft: #f1eafc;
+  --wk-accent-3: #0c6e69;
+  --wk-accent-3-soft: #e2f4f2;
+  --wk-accent-4: #9a4a07;
+  --wk-accent-4-soft: #fdf0dd;
+  --wk-accent-5: #b3285f;
+  --wk-accent-5-soft: #fceaf1;
+  --wk-accent-6: #2c6e2f;
+  --wk-accent-6-soft: #e8f4e6;
+
   /* Overlay & Skeleton */
-  --wk-overlay: rgba(17, 19, 24, 0.45);
-  --wk-sk: #e9ecf1;
+  --wk-overlay: rgba(24, 24, 27, 0.4);
+  --wk-sk: #ececee;
 
   /* Typography */
   --wk-font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -106,7 +124,7 @@
   --wk-space-16: 64px;
 
   /* 3 radius levels */
-  --wk-r-1: 4px;
+  --wk-r-1: 6px;
   --wk-r-2: 8px;
   --wk-r-3: 12px;
   --wk-radius-sm: var(--wk-r-1);
@@ -122,15 +140,22 @@
   --wk-page-max-width: 1400px;
 
   /* 3 shadow levels */
-  --wk-shadow-1: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.035);
-  --wk-shadow-2: 0 6px 18px rgba(16, 24, 40, 0.09), 0 2px 5px rgba(16, 24, 40, 0.04);
-  --wk-shadow-3: 0 18px 48px rgba(16, 24, 40, 0.2), 0 4px 10px rgba(16, 24, 40, 0.06);
+  --wk-shadow-1: 0 1px 2px rgba(24, 24, 27, 0.04);
+  --wk-shadow-2: 0 8px 24px rgba(24, 24, 27, 0.1), 0 1px 3px rgba(24, 24, 27, 0.06);
+  --wk-shadow-3: 0 24px 64px rgba(24, 24, 27, 0.2), 0 4px 12px rgba(24, 24, 27, 0.08);
   --wk-shadow-sm: var(--wk-shadow-1);
   --wk-shadow-md: var(--wk-shadow-2);
   --wk-shadow-lg: var(--wk-shadow-3);
 
+  /* Motion: short, on the user's own action only */
+  --wk-motion-fast: 110ms;
+  --wk-motion-base: 150ms;
+  --wk-motion-slow: 240ms;
+  --wk-ease: cubic-bezier(0.2, 0, 0.38, 0.9);
+  --wk-ease-enter: cubic-bezier(0, 0, 0.38, 0.9);
+
   /* Density */
-  --wk-row-py: var(--wk-space-2);
+  --wk-row-py: 10px;
   --wk-cell-px: var(--wk-space-3);
   --wk-control-h: 36px;
 }
@@ -144,15 +169,15 @@
 [data-theme='dark'],
 .dark {
   color-scheme: dark;
-  --wk-bg: #0d1015;
-  --wk-surface: #141920;
+  --wk-bg: #121214;
+  --wk-surface: #18181b;
   --wk-email-canvas: #ffffff;
-  --wk-subtle: #1b222b;
-  --wk-fg: #e7ebf1;
-  --wk-muted-fg: #949eae;
-  --wk-muted: #1b222b;
-  --wk-border: #262e39;
-  --wk-control-border: #6b7686;
+  --wk-subtle: #222226;
+  --wk-fg: #ededef;
+  --wk-muted-fg: #a1a1aa;
+  --wk-muted: #222226;
+  --wk-border: #2c2c31;
+  --wk-control-border: #74747e;
 
   --wk-primary: #5b97ff;
   --wk-primary-fg: #0d1015;
@@ -177,8 +202,24 @@
   --wk-env-prod-bg: #2c1614;
   --wk-on-env: #0d1015;
 
+  --wk-frame: #0e0e10;
+  --wk-frame-active: #26262b;
+
+  --wk-accent-1: #8fb6ff;
+  --wk-accent-1-soft: #1a2740;
+  --wk-accent-2: #c0a3ff;
+  --wk-accent-2-soft: #2a2140;
+  --wk-accent-3: #6ad4cb;
+  --wk-accent-3-soft: #12302e;
+  --wk-accent-4: #f3b566;
+  --wk-accent-4-soft: #33240f;
+  --wk-accent-5: #ff9dc0;
+  --wk-accent-5-soft: #381a27;
+  --wk-accent-6: #8fd58f;
+  --wk-accent-6-soft: #1a2f1b;
+
   --wk-overlay: rgba(0, 0, 0, 0.6);
-  --wk-sk: #212934;
+  --wk-sk: #29292e;
 
   --wk-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
   --wk-shadow-2: 0 6px 20px rgba(0, 0, 0, 0.45);
@@ -201,6 +242,28 @@ body {
   margin: 0;
 }
 
+/* Entrances only: content that is closing may already be empty, so nothing animates out. */
+@keyframes wk-fade-in {
+  from { opacity: 0; }
+}
+@keyframes wk-rise-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.985); }
+}
+@keyframes wk-pop-in {
+  from { opacity: 0; transform: translateY(-4px); }
+}
+@keyframes wk-slide-in-left {
+  from { transform: translateX(-100%); }
+}
+@keyframes wk-slide-in-right {
+  from { opacity: 0; transform: translateX(16px); }
+}
+.wk-anim-fade { animation: wk-fade-in var(--wk-motion-base) var(--wk-ease-enter); }
+.wk-anim-dialog { animation: wk-rise-in var(--wk-motion-base) var(--wk-ease-enter); }
+.wk-anim-pop { animation: wk-pop-in var(--wk-motion-fast) var(--wk-ease-enter); }
+.wk-anim-drawer { animation: wk-slide-in-left var(--wk-motion-slow) var(--wk-ease-enter); }
+.wk-anim-toast { animation: wk-slide-in-right var(--wk-motion-slow) var(--wk-ease-enter); }
+
 *:focus-visible {
   outline: 2px solid var(--wk-focus);
   outline-offset: 2px;
@@ -215,6 +278,18 @@ body {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Native select with its own chevron: the browser's arrow differs per platform. Two gradients, so it follows the theme. */
+select.wk-select:not([multiple]) {
+  appearance: none;
+  padding-right: 28px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--wk-muted-fg) 50%),
+    linear-gradient(135deg, var(--wk-muted-fg) 50%, transparent 50%);
+  background-position: right 15px center, right 11px center;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
 }
 
 input[type='checkbox'],

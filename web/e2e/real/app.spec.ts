@@ -84,7 +84,7 @@ test('RBAC: gán vai trò cho người dùng', async () => {
   await dlg.getByRole('combobox', { name: 'Mã chủ thể' }).fill('thu.ha');
   await dlg.getByRole('option', { name: /thu\.ha@e2e\.test/ }).first().click();
   await dlg.getByRole('combobox', { name: 'Vai trò' }).selectOption({ label: 'Auditor' });
-  await dlg.getByRole('button', { name: /Tạo/ }).last().click();
+  await dlg.getByRole('button', { name: 'Gán vai trò' }).last().click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('row', { name: /(Lê Thu Hà|thu\.ha@e2e\.test|0000000e2e02).*Auditor/ }).first()).toBeVisible();
 });

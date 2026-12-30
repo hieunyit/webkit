@@ -24,6 +24,7 @@ import {
 } from '@hieunyit/webkit-ui';
 import { formatScope } from '../../lib/scope';
 import { AuthMethodsCell } from './UserCells';
+import { describeUserAgent } from '../../lib/userAgent';
 
 /** Tab "Quyền hiệu lực": GET /users/{id}/effective-permissions (nguồn cấp quyền: vai trò, phạm vi, đường cấp). */
 export function EffectivePermissionsTab({ userId }: { userId: string }) {
@@ -129,7 +130,7 @@ export function UserSessionsTab({ user }: { user: User }) {
             <TableBody>
               {items.map((s) => (
                 <TableRow key={s.id}>
-                  <TableCell>{s.user_agent || s.id}</TableCell>
+                  <TableCell title={s.user_agent || undefined}>{s.user_agent ? describeUserAgent(s.user_agent) : s.id}</TableCell>
                   <TableCell>{s.ip ? <CopyableValue value={s.ip} /> : '—'}</TableCell>
                   <TableCell>
                     <RelativeTime value={s.created_at} />

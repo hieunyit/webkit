@@ -268,7 +268,7 @@ describe('I2c: hồ sơ cá nhân', () => {
       },
     });
     expect(await screen.findByText('10.1.2.3')).toBeInTheDocument();
-    expect(screen.getByText('Firefox/130')).toBeInTheDocument();
+    expect(screen.getByText('Firefox 130')).toBeInTheDocument();
   });
 
   it('tuỳ chọn thông báo theo loại: PATCH chỉ loại đã đổi; loại bắt buộc bị khoá', async () => {

@@ -2,6 +2,7 @@ import { ExportDialog, ImportWizard, useBulkTable, useUrlPagination, useUrlState
 import React, { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { Paperclip } from 'lucide-react';
 import { z } from 'zod';
 import { batchItems, collectPages, defineBulkAction, useAuth, usePermission } from '@hieunyit/webkit-core';
 import { useInventoryApi, type Resource } from '../api/client';
@@ -100,48 +101,72 @@ export default function ResourceList() {
 
   const columns = useMemo(
     () => [
-      { id: 'name', accessorKey: 'name', header: t('resources.name') },
       {
-        id: 'id',
-        accessorKey: 'id',
-        header: 'ID',
-        cell: ({ getValue }: { getValue: () => unknown }) => <CopyableValue value={String(getValue())} />,
+        id: 'name',
+        accessorKey: 'name',
+        header: t('resources.name'),
+        cell: ({ row }: { row: { original: Resource } }) => (
+          <span className="flex min-w-0 flex-col">
+            <span className="font-medium text-[var(--wk-fg)] [overflow-wrap:anywhere]">{row.original.name}</span>
+            <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] md:hidden">
+              {[t(`kinds.${row.original.kind}`), row.original.labels?.env?.toUpperCase()].filter(Boolean).join(' · ')}
+            </span>
+          </span>
+        ),
       },
-      { id: 'kind', accessorKey: 'kind', header: t('resources.kind') },
+      {
+        id: 'kind',
+        accessorKey: 'kind',
+        header: t('resources.kind'),
+        meta: { hideOnMobile: true },
+        cell: ({ row }: { row: { original: Resource } }) => t(`kinds.${row.original.kind}`),
+      },
       {
         id: 'env',
         accessorFn: (r: Resource) => r.labels?.env ?? '',
         header: t('resources.env'),
+        meta: { hideOnMobile: true },
         cell: ({ getValue }: { getValue: () => unknown }) =>
           getValue() ? <EnvBadge env={String(getValue())} /> : null,
       },
       {
         id: 'status',
+        meta: { nowrap: true },
         accessorKey: 'status',
         header: t('resources.status'),
         cell: ({ getValue }: { getValue: () => unknown }) => (
-          <Badge variant={getValue() === 'active' ? 'success' : 'default'}>
-            {String(getValue())}
+          <Badge variant={getValue() === 'active' ? 'success' : 'default'} dot>
+            {t(`statuses.${String(getValue())}`, { defaultValue: String(getValue()) })}
           </Badge>
         ),
       },
       {
         id: 'attachments',
+        meta: { hideOnMobile: true },
         header: t('attachments.column'),
         enableSorting: false,
         cell: ({ row }: { row: { original: Resource } }) => (
           <Button
             size="sm"
-            variant="secondary"
+            variant="ghost"
             onClick={(e: React.MouseEvent) => {
               e.stopPropagation(); // không mở hộp sửa của dòng
               setAttachmentsOf(row.original);
             }}
             aria-label={t('attachments.open', { name: row.original.name })}
           >
+            <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
             {t('attachments.column')}
           </Button>
         ),
+      },
+      {
+        // For support and API calls only: people know a resource by its name. Shown from the column menu.
+        id: 'id',
+        accessorKey: 'id',
+        header: 'ID',
+        meta: { nowrap: true, defaultHidden: true },
+        cell: ({ getValue }: { getValue: () => unknown }) => <CopyableValue value={String(getValue())} />,
       },
     ],
     [t],
@@ -289,6 +314,7 @@ export default function ResourceList() {
         open={openCreate}
         onClose={() => setOpenCreate(false)}
         title={t('resources.create')}
+        submitLabel={t('resources.create')}
         isSubmitting={form.formState.isSubmitting}
         isDirty={form.formState.isDirty}
         onSubmit={onCreate}
@@ -301,7 +327,7 @@ export default function ResourceList() {
           <Select {...form.register('kind')}>
             {KINDS.map((k) => (
               <option key={k} value={k}>
-                {k}
+                {t(`kinds.${k}`)}
               </option>
             ))}
           </Select>

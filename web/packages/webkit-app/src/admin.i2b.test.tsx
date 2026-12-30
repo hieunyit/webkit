@@ -130,7 +130,7 @@ describe('I2b: RBAC', () => {
     expect(within(dlg).queryByRole('checkbox', { name: 'resource:read' })).toBeNull();
     await user.click(within(dlg).getByRole('checkbox', { name: 'resource:write' }));
     await user.type(within(dlg).getByRole('textbox', { name: /Tên/ }), 'Mới');
-    await user.click(within(dlg).getByRole('button', { name: /^Tạo mới$/ }));
+    await user.click(within(dlg).getByRole('button', { name: /^Tạo vai trò$/ }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/roles')).toBe(true));
     expect(calls.find((c) => c.method === 'POST')!.body).toMatchObject({ name: 'Mới', permissions: ['resource:write'] });
   });

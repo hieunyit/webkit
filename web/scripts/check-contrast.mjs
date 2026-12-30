@@ -31,6 +31,14 @@ export const PAIRS = [
     ['fg', `${s}-soft`, TEXT_MIN, `chữ chính trong Alert ${s}`],
     ['muted-fg', `${s}-soft`, TEXT_MIN, `chữ phụ trong Alert ${s} (vd. ghi chú hộp xung đột 412)`],
   ]),
+  // Khung điều hướng (thanh bên, thanh trên) và mục đang chọn
+  ...['frame', 'frame-active'].flatMap((bg) => [
+    ['fg', bg, TEXT_MIN, 'chữ điều hướng'],
+    ['muted-fg', bg, TEXT_MIN, 'mục chưa chọn'],
+  ]),
+  ['focus', 'frame', UI_MIN, 'vòng focus trên khung điều hướng'],
+  // Màu nhận diện (avatar): chữ 12px trên nền nhạt
+  ...[1, 2, 3, 4, 5, 6].map((n) => [`accent-${n}`, `accent-${n}-soft`, TEXT_MIN, `avatar ${n}`]),
   // Nhãn môi trường
   ...['dev', 'staging', 'prod'].flatMap((e) => [
     [`env-${e}`, `env-${e}-bg`, TEXT_MIN, `nhãn ${e}`],

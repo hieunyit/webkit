@@ -26,8 +26,8 @@ const buttonVariants = cva(
         ghost:
           'border border-transparent bg-transparent text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)]',
         danger:
-          // Mockup .btn.d: chữ --wk-danger trên nền surface; viền cũng --wk-danger và hover tô đặc để không lẫn với nút Huỷ.
-          'border border-[var(--wk-danger)] bg-[var(--wk-surface)] font-semibold text-[var(--wk-danger)] hover:bg-[var(--wk-danger)] hover:text-[var(--wk-danger-fg)]',
+          // Nền đỏ nhạt: không lẫn với nút Huỷ mà cũng không át nút chính; hover tô đặc.
+          'border border-transparent bg-[var(--wk-danger-soft)] font-semibold text-[var(--wk-danger)] hover:bg-[var(--wk-danger)] hover:text-[var(--wk-danger-fg)]',
       },
       size: {
         sm: 'h-7 rounded-[var(--wk-r-1)] px-2 text-[length:var(--wk-text-xs)]',
@@ -140,7 +140,7 @@ export const Select = React.forwardRef<
   <select
     ref={ref}
     className={cn(
-      'flex h-[var(--wk-control-h)] w-full rounded-[var(--wk-r-2)] border border-[var(--wk-control-border)] bg-[var(--wk-surface)] px-3 py-1 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)] transition-shadow focus-visible:border-[var(--wk-primary)] focus-visible:shadow-[0_0_0_3px_var(--wk-primary-soft)] focus-visible:outline-none aria-[invalid=true]:border-[var(--wk-danger)] aria-[invalid=true]:shadow-[0_0_0_3px_var(--wk-danger-soft)] disabled:cursor-not-allowed disabled:bg-[var(--wk-subtle)] disabled:text-[var(--wk-muted-fg)]',
+      'wk-select flex h-[var(--wk-control-h)] w-full rounded-[var(--wk-r-2)] border border-[var(--wk-control-border)] bg-[var(--wk-surface)] px-3 py-1 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)] transition-shadow focus-visible:border-[var(--wk-primary)] focus-visible:shadow-[0_0_0_3px_var(--wk-primary-soft)] focus-visible:outline-none aria-[invalid=true]:border-[var(--wk-danger)] aria-[invalid=true]:shadow-[0_0_0_3px_var(--wk-danger-soft)] disabled:cursor-not-allowed disabled:bg-[var(--wk-subtle)] disabled:text-[var(--wk-muted-fg)]',
       className,
     )}
     {...props}
@@ -216,7 +216,7 @@ export const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(function 
 });
 
 const badgeVariants = cva(
-  'inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full px-2 text-[length:var(--wk-text-xs)] font-semibold tracking-[0.005em]',
+  'inline-flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-[var(--wk-r-1)] px-2 text-[length:var(--wk-text-xs)] font-medium',
   {
     variants: {
       variant: {
@@ -242,8 +242,39 @@ export interface BadgeProps
 export function Badge({ className, variant, dot = false, children, ...props }: BadgeProps) {
   return (
     <span className={cn(badgeVariants({ variant }), className)} {...props}>
-      {dot && <span className="h-2 w-2 shrink-0 rounded-full bg-current" aria-hidden="true" />}
+      {dot && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />}
       {children}
+    </span>
+  );
+}
+
+const AVATAR_TONES = [
+  'bg-[var(--wk-accent-1-soft)] text-[var(--wk-accent-1)]',
+  'bg-[var(--wk-accent-2-soft)] text-[var(--wk-accent-2)]',
+  'bg-[var(--wk-accent-3-soft)] text-[var(--wk-accent-3)]',
+  'bg-[var(--wk-accent-4-soft)] text-[var(--wk-accent-4)]',
+  'bg-[var(--wk-accent-5-soft)] text-[var(--wk-accent-5)]',
+  'bg-[var(--wk-accent-6-soft)] text-[var(--wk-accent-6)]',
+];
+
+/** Initials of a person on a colour that is always the same for the same e-mail (or name). Decorative: put the name next to it. */
+export function Avatar({ name, email, size = 'md', className }: { name?: string; email?: string; size?: 'sm' | 'md' | 'lg'; className?: string }) {
+  const source = (name || email || 'U').trim();
+  const words = source.split(/\s+/).filter((w) => /^\p{L}/u.test(w));
+  const initials = words.length >= 2 ? `${words[0]![0]}${words[words.length - 1]![0]}` : source.slice(0, 2);
+  let hash = 0;
+  for (const ch of email || source) hash = (hash * 31 + ch.codePointAt(0)!) >>> 0;
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'inline-flex shrink-0 select-none items-center justify-center rounded-full font-semibold',
+        { sm: 'h-7 w-7 text-[11px]', md: 'h-8 w-8 text-[length:var(--wk-text-xs)]', lg: 'h-12 w-12 text-[length:var(--wk-text-base)]' }[size],
+        AVATAR_TONES[hash % AVATAR_TONES.length],
+        className,
+      )}
+    >
+      {initials.toUpperCase()}
     </span>
   );
 }
@@ -294,12 +325,19 @@ export function EnvBadge({ env, className }: { env: TierEnvironment | string; cl
         ? 'var(--wk-env-staging)'
         : 'var(--wk-env-dev)';
 
+  const background =
+    tier === 'prod'
+      ? 'var(--wk-env-prod-bg)'
+      : tier === 'staging'
+        ? 'var(--wk-env-staging-bg)'
+        : 'var(--wk-env-dev-bg)';
+
   return (
     <span
       data-env-tier={tier}
-      style={{ color: colorVar, borderColor: colorVar }}
+      style={{ color: colorVar, backgroundColor: background }}
       className={cn(
-        'inline-flex items-center rounded-[var(--wk-r-1)] border px-1 text-[length:var(--wk-text-xs)] font-semibold leading-4 tracking-[0.04em]',
+        'inline-flex items-center rounded-[4px] px-1.5 py-0.5 text-[11px] font-semibold leading-4 tracking-[0.03em]',
         className,
       )}
     >
@@ -418,11 +456,22 @@ export function Separator({ className }: { className?: string }) {
   return <hr className={cn('border-0 border-t border-[var(--wk-border)]', className)} />;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function CopyableValue({
   value,
+  full = false,
+  iconOnly = false,
+  label,
   className,
 }: {
   value: string;
+  /** Show a UUID in full (e.g. the request id of an error, which people read out or screenshot). Default: its first 8 characters. */
+  full?: boolean;
+  /** Only the copy button; the value is in its tooltip. */
+  iconOnly?: boolean;
+  /** Text on the copy button (with `iconOnly`), e.g. "Copy ID". */
+  label?: string;
   className?: string;
 }) {
   const { t } = useTranslation('core');
@@ -447,16 +496,21 @@ export function CopyableValue({
         className,
       )}
     >
-      <span>{value}</span>
+      {!iconOnly && <span title={value}>{!full && UUID.test(value) ? `${value.slice(0, 8)}…` : value}</span>}
       <button
         type="button"
         onClick={(e) => void handleCopy(e)}
         onKeyDown={(e) => e.stopPropagation()}
-        aria-label={copied ? t('app.copied') : `${t('app.copy')} ${value}`}
-        title={copied ? t('app.copied') : t('app.copy')}
-        className="inline-flex h-6 w-6 items-center justify-center rounded-[var(--wk-r-1)] text-[var(--wk-muted-fg)] hover:bg-[var(--wk-subtle)] hover:text-[var(--wk-fg)]"
+        aria-label={copied ? t('app.copied') : `${label ?? t('app.copy')} ${value}`}
+        title={copied ? t('app.copied') : iconOnly ? value : t('app.copy')}
+        className={cn(
+          'inline-flex h-6 items-center justify-center gap-1 rounded-[var(--wk-r-1)] font-sans transition-colors',
+          label ? 'px-1.5' : 'w-6',
+          'text-[var(--wk-muted-fg)] hover:bg-[var(--wk-subtle)] hover:text-[var(--wk-fg)]',
+        )}
       >
         {copied ? <Check className="h-3.5 w-3.5 text-[var(--wk-success)]" /> : <Copy className="h-3.5 w-3.5" />}
+        {label && <span>{copied ? t('app.copied') : label}</span>}
       </button>
     </span>
   );

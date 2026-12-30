@@ -23,7 +23,7 @@ describe('N4 UI-05: check:contrast (WCAG AA cho token light + dark)', () => {
   });
 
   it('TestN_10_Contrast_ReportsFailingToken', () => {
-    const bad = css.replace('--wk-muted-fg: #5c6370;', '--wk-muted-fg: #a0a4ab;');
+    const bad = css.replace('--wk-muted-fg: #5f6068;', '--wk-muted-fg: #a0a4ab;');
     const failures = checkCss(bad);
     expect(failures.length).toBeGreaterThan(0);
     expect(failures.every((f: { theme: string; fg: string }) => f.theme === 'light' && f.fg === 'muted-fg')).toBe(true);

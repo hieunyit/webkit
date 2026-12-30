@@ -32,6 +32,7 @@ import {
   CardHeader,
   CardTitle,
   ConfirmDialog,
+  Avatar,
   CopyableValue,
   DetailPage,
   DetailPageFallback,
@@ -72,15 +73,6 @@ import { EffectivePermissionsTab, OwnershipsCard, UserOverviewTab, UserSessionsT
 const inviteSchema = UserInviteRequestSchema.pick({ email: true, name: true });
 const groupSchema = CreateGroupBodySchema;
 const saSchema = CreateServiceAccountBodySchema;
-
-function getInitials(name?: string, email?: string): string {
-  const source = (name || email || 'U').trim();
-  const parts = source.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
-  }
-  return source.slice(0, 2).toUpperCase();
-}
 
 function userStatusMeta(status: string, t: (k: string) => string): { label: string; tone: StatusDotTone; badgeVariant: 'success' | 'primary' | 'warning' | 'default' } {
   switch (status) {
@@ -345,11 +337,9 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
           const u = row.original;
           return (
             <div className="flex items-center gap-3">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--wk-subtle)] text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-fg)]">
-                {getInitials(u.name, u.email)}
-              </span>
+              <Avatar name={u.name} email={u.email} className="max-sm:hidden" />
               <span className="flex min-w-0 flex-col">
-                <span className="font-semibold text-[var(--wk-fg)]">{u.name}</span>
+                <span className="font-medium text-[var(--wk-fg)]">{u.name}</span>
                 <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] [overflow-wrap:anywhere]">{u.email}</span>
               </span>
             </div>
@@ -455,9 +445,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
           subtitle={selectedUser.email}
           copyableId={selectedUser.id}
           avatar={
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--wk-subtle)] text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-fg)]">
-              {getInitials(selectedUser.name, selectedUser.email)}
-            </span>
+            <Avatar name={selectedUser.name} email={selectedUser.email} size="lg" />
           }
           statusBadge={
             <Badge variant={statusInfo.badgeVariant} dot>
@@ -611,6 +599,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
         open={openInvite}
         onClose={() => setDialog(null)}
         title={t('admin.inviteUser')}
+        submitLabel={t('admin.sendInvite')}
         isSubmitting={inviteForm.formState.isSubmitting}
         isDirty={inviteForm.formState.isDirty}
         onSubmit={onInvite}
@@ -724,6 +713,7 @@ function GroupsSection({ dialog, setDialog }: IamSectionProps) {
         open={openCreate}
         onClose={() => setOpenCreate(false)}
         title={t('admin.createGroup')}
+        submitLabel={t('admin.createGroup')}
         isSubmitting={form.formState.isSubmitting}
         isDirty={form.formState.isDirty}
         onSubmit={onCreate}
@@ -820,6 +810,7 @@ function ServiceAccountsSection({ dialog, setDialog }: IamSectionProps) {
         open={openCreate}
         onClose={() => setOpenCreate(false)}
         title={t('admin.createServiceAccount')}
+        submitLabel={t('admin.createServiceAccount')}
         isSubmitting={form.formState.isSubmitting}
         isDirty={form.formState.isDirty}
         onSubmit={onCreate}

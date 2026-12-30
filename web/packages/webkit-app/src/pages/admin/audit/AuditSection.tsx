@@ -100,7 +100,7 @@ function AuditDatePicker({
         <span id={`${id}-value`} className="truncate tabular-nums">{selected ? value : chooseDate}</span>
       </button>
       {open && (
-        <div id={`${id}-calendar`} role="dialog" aria-label={label} className="absolute left-0 top-full z-30 mt-1 w-72 max-w-[calc(100vw-3rem)] rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-3 text-[var(--wk-fg)] shadow-[var(--wk-shadow-md)]">
+        <div id={`${id}-calendar`} role="dialog" aria-label={label} className="wk-anim-pop absolute left-0 top-full z-30 mt-1 w-72 max-w-[calc(100vw-3rem)] rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-3 text-[var(--wk-fg)] shadow-[var(--wk-shadow-md)]">
           <div className="mb-2 flex items-center justify-between">
             <Button type="button" size="sm" variant="ghost" aria-label={previousMonth} onClick={() => setMonth((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></Button>
             <span className="text-sm font-medium" aria-live="polite">{monthLabel}</span>
@@ -113,7 +113,7 @@ function AuditDatePicker({
               const disabled = Boolean((min && iso < min) || (max && iso > max));
               const inMonth = date.getMonth() === month.getMonth();
               const isSelected = iso === value;
-              return <button key={iso} type="button" aria-label={dateFormat.format(date)} aria-pressed={isSelected} disabled={disabled} onClick={() => { onChange(iso); onOpenChange(false); trigger.current?.focus(); }} className={`h-8 rounded-[var(--wk-r-2)] text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)] disabled:cursor-not-allowed disabled:opacity-35 ${isSelected ? 'bg-[var(--wk-primary)] text-white' : inMonth ? 'hover:bg-[var(--wk-subtle)]' : 'text-[var(--wk-muted-fg)]'}`}>{date.getDate()}</button>;
+              return <button key={iso} type="button" aria-label={dateFormat.format(date)} aria-pressed={isSelected} disabled={disabled} onClick={() => { onChange(iso); onOpenChange(false); trigger.current?.focus(); }} className={`h-8 rounded-[var(--wk-r-2)] text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)] disabled:cursor-not-allowed disabled:opacity-35 ${isSelected ? 'bg-[var(--wk-primary)] text-[var(--wk-primary-fg)]' : inMonth ? 'hover:bg-[var(--wk-subtle)]' : 'text-[var(--wk-muted-fg)]'}`}>{date.getDate()}</button>;
             })}
           </div>
         </div>
@@ -171,11 +171,21 @@ function TargetCell({ event }: { event: AuditEvent }) {
   );
 }
 
-/** Người thực hiện: tên lúc xảy ra sự kiện; tên đã bị xoá (ẩn danh hoá) thì 8 ký tự đầu của id. */
+/**
+ * Tên người thực hiện. Sự kiện có thể thiếu tên (đăng nhập thất bại, tên đã ẩn danh hoá): khi đó dùng tên đối tượng nếu
+ * chính họ là đối tượng, rồi email, cuối cùng mới tới loại chủ thể kèm 8 ký tự đầu của id.
+ */
+export function actorLabel(event: AuditEvent, t: Parameters<typeof enumLabel>[0]): string {
+  const { name, id, email, type } = event.actor;
+  if (name) return name;
+  if (!id) return String(t('admin.audit.system'));
+  const self = event.target?.id === id ? event.target.name : undefined;
+  return (self && !UUID_RE.test(self) ? self : undefined) || email || `${enumLabel(t, 'subjectType', type)} ${id.slice(0, 8)}…`;
+}
+
 function ActorCell({ event }: { event: AuditEvent }) {
   const { t } = useTranslation('core');
-  const { name, id } = event.actor;
-  return <span title={id ?? undefined}>{name || (id ? `${id.slice(0, 8)}…` : t('admin.audit.system'))}</span>;
+  return <span title={event.actor.id ?? undefined}>{actorLabel(event, t)}</span>;
 }
 
 export function AuditSection() {
@@ -272,7 +282,7 @@ export function AuditSection() {
               to={'.' as never}
               search={((prev: Record<string, unknown>) => ({ ...prev, event: row.original.id })) as never}
               aria-label={`${t('admin.audit.viewDetail')}: ${row.original.action}`}
-              className="text-[var(--wk-primary)] hover:underline"
+              className="font-medium text-[var(--wk-fg)] hover:text-[var(--wk-primary)] hover:underline"
               onClick={(e) => e.stopPropagation()}
             >
               {labels.get(row.original.action) || row.original.action}
@@ -316,7 +326,7 @@ export function AuditSection() {
     <ListPage
       filterControls={
         <>
-          <div role="group" aria-label={t('admin.audit.dateRange')} className="inline-flex w-full min-w-0 flex-col items-start gap-1.5 sm:w-fit sm:max-w-full sm:flex-row sm:flex-wrap sm:items-center">
+          <div role="group" aria-label={t('admin.audit.dateRange')} className="inline-flex w-full min-w-0 flex-wrap items-center gap-1.5 sm:w-fit sm:max-w-full sm:flex-row sm:flex-wrap sm:items-center">
             <AuditDatePicker id="audit-from-date" label={t('admin.audit.from')} value={pickerDate(url.from)} locale={i18n.language} previousMonth={t('admin.audit.previousMonth')} nextMonth={t('admin.audit.nextMonth')} chooseDate={t('admin.audit.chooseDate')} max={pickerDate(url.to) || undefined} open={openDatePicker === 'from'} onOpenChange={(open) => setOpenDatePicker(open ? 'from' : null)} onChange={(from) => setUrl({ from, page_token: '' })} />
             <AuditDatePicker id="audit-to-date" label={t('admin.audit.to')} value={pickerDate(url.to)} locale={i18n.language} previousMonth={t('admin.audit.previousMonth')} nextMonth={t('admin.audit.nextMonth')} chooseDate={t('admin.audit.chooseDate')} min={pickerDate(url.from) || undefined} open={openDatePicker === 'to'} onOpenChange={(open) => setOpenDatePicker(open ? 'to' : null)} onChange={(to) => setUrl({ to, page_token: '' })} />
             {/* Same control as the dashboard time range (reports): one list, the first entry is "all time". */}

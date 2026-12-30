@@ -146,7 +146,7 @@ export function RolesSection({
         maxWidthClass="max-w-4xl"
         isSubmitting={busy}
         isDirty={Boolean(name.trim() || description.trim() || perms.length > 0)}
-        submitLabel={t('app.create')}
+        submitLabel={t('admin.createRole')}
         onSubmit={(e) => {
           e.preventDefault();
           void submit();

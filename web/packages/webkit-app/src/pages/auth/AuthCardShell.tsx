@@ -34,7 +34,7 @@ export function AuthCardShell({
   const brandLetter = (brand.name || 'W').trim().charAt(0).toUpperCase();
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[var(--wk-bg)] p-6">
+    <main className="flex min-h-screen items-center justify-center bg-[var(--wk-frame)] p-6">
       <Card className="w-full max-w-[400px] space-y-5 p-8 [box-shadow:var(--wk-shadow-2)]">
         <div className="flex items-center gap-2">
           {brand.logo ? (

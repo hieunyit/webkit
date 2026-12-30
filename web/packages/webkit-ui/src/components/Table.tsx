@@ -1,7 +1,7 @@
 import React from 'react';
 import { cn } from '../lib/cn';
 
-/** Bảng ngữ nghĩa theo mockup (.t): thead nền subtle, chữ 12px; bọc trong Card khi cần. */
+/** Bảng ngữ nghĩa theo mockup (.t): thead không tô nền, chữ 12px; bọc trong Card khi cần. */
 export const Table = React.forwardRef<HTMLTableElement, React.TableHTMLAttributes<HTMLTableElement>>(
   ({ className, ...props }, ref) => (
     <div className="w-full overflow-x-auto">
@@ -16,7 +16,7 @@ export const Table = React.forwardRef<HTMLTableElement, React.TableHTMLAttribute
 Table.displayName = 'Table';
 
 export const TableHeader = (props: React.HTMLAttributes<HTMLTableSectionElement>) => (
-  <thead {...props} className={cn('bg-[var(--wk-subtle)]', props.className)} />
+  <thead {...props} className={cn('border-b border-[var(--wk-border)]', props.className)} />
 );
 export const TableBody = (props: React.HTMLAttributes<HTMLTableSectionElement>) => <tbody {...props} />;
 export const TableRow = ({
@@ -36,7 +36,7 @@ export const TableRow = ({
 export const TableHead = ({ className, ...props }: React.ThHTMLAttributes<HTMLTableCellElement>) => (
   <th
     className={cn(
-      'px-3 py-2 text-left text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]',
+      'px-3 py-2 text-left text-[length:var(--wk-text-xs)] font-medium text-[var(--wk-muted-fg)]',
       className,
     )}
     {...props}

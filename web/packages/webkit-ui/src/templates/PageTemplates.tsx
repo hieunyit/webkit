@@ -105,7 +105,7 @@ function AddFilterSelect({ filter }: { filter: ListFilter }) {
       data-testid={`wk-add-filter-${filter.key}`}
       value=""
       onChange={(e) => filter.onChange(e.target.value)}
-      className="h-8 w-auto max-w-56 rounded-[var(--wk-r-2)] border-dashed py-0 pl-3 pr-7 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]"
+      className="h-8 w-auto max-w-56 rounded-[var(--wk-r-2)] border-dashed border-[var(--wk-control-border)] bg-transparent py-0 pl-3 pr-7 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]"
     >
       <option value="">+ {filter.label}</option>
       {[...groups.entries()].map(([g, opts]) =>
@@ -206,7 +206,7 @@ export function ListPage<T extends { id: string }>({
     onSearchChange || filterControls || filterChips.length > 0 || idleFilters.length > 0 ? (
       <>
         {onSearchChange && (
-          <div className="relative w-full max-w-[280px] sm:w-[260px]">
+          <div className="relative w-full sm:w-[260px]">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--wk-muted-fg)]"
               aria-hidden="true"
@@ -305,8 +305,8 @@ export function ListPage<T extends { id: string }>({
           onExportCsv={exportInHeader ? undefined : tableProps.onExportCsv}
           toolbarLeft={toolbarLeft}
           toolbarRight={toolbarRight}
-          filtered={tableProps.filtered ?? (filterChips.length > 0 || (clientSide && Boolean(searchValue)))}
-          onClearFilters={tableProps.onClearFilters ?? clearAll}
+          filtered={tableProps.filtered ?? (filterChips.length > 0 || Boolean(searchValue))}
+          onClearFilters={tableProps.onClearFilters ?? clearAll ?? (searchValue && onSearchChange ? () => onSearchChange('') : undefined)}
         />
       </Suspense>
       <HiddenCountNote count={hiddenCount} />
@@ -495,9 +495,11 @@ export function DetailPage({
                           {ev.actor.name || (ev.actor.id ? `${ev.actor.id.slice(0, 8)}…` : '') || t('admin.audit.system', { defaultValue: 'system' })}
                         </span>
                       </div>
-                      {ev.request_id && <CopyableValue value={ev.request_id} />}
+                                          </div>
+                    <div className="flex items-center gap-1">
+                      <RelativeTime value={ev.occurred_at} className="text-[length:var(--wk-text-xs)]" />
+                      {ev.request_id && <CopyableValue value={ev.request_id} iconOnly />}
                     </div>
-                    <RelativeTime value={ev.occurred_at} className="text-[length:var(--wk-text-xs)]" />
                   </div>
                 ))}
               </div>
@@ -513,7 +515,7 @@ export function DetailPage({
     <div className="space-y-2">
       {onBack && <BackButton onClick={onBack} label={backLabel} />}
       {/* Dưới 640px các nút xuống hàng riêng: cùng hàng thì tên bị ép còn vài ký tự và nút đè lên email. */}
-      <div className="flex flex-col gap-4 border-b border-[var(--wk-border)] pb-5 sm:flex-row sm:items-center">
+      <div className="flex flex-col gap-4 pb-3 sm:flex-row sm:items-center">
         <div className="flex min-w-0 flex-1 items-center gap-4">
         {avatar}
         <div className="min-w-0 flex-1 space-y-1">
@@ -526,8 +528,7 @@ export function DetailPage({
           {(subtitle || copyableId) && (
             <div className="flex flex-wrap items-center gap-2 text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
               {subtitle && <span className="[overflow-wrap:anywhere]">{subtitle}</span>}
-              {subtitle && copyableId && <span aria-hidden="true" className="max-sm:hidden">·</span>}
-              {copyableId && <CopyableValue value={copyableId} />}
+                            {copyableId && <CopyableValue value={copyableId} iconOnly label={t('app.copyId')} />}
             </div>
           )}
         </div>

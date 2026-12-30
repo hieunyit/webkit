@@ -94,7 +94,8 @@ export function Panel({ items, loading, error }: { items: string[]; loading: boo
 | `StatusDot` | `tone` `success`\|`primary`\|`warning`\|`danger`\|`muted` (default); type `StatusDotTone` |
 | `EnvBadge` | `env`: `prod`/`production`, `staging`/`stg`, anything else counts as `dev` (`TierEnvironment`) |
 | `PluginStateBadge` | `state` (`PluginState`, all values in `PLUGIN_STATES`), `label`, `title?` |
-| `CopyableValue` | `value`; click to copy, does not trigger `onRowClick` |
+| `Avatar` | `name`, `email`, `size?`: initials on a colour that stays the same per person |
+| `CopyableValue` | `value`; click to copy, does not trigger `onRowClick`. A UUID shows its first 8 characters; `full` shows all of it, `iconOnly` (with `label?`) only the button. In a table, give an id column `meta: { defaultHidden: true }` |
 | `RelativeTime` | `value`, `timeZone?`, `locale?`; an empty value shows `—` |
 | `SafeExternalLink` | `href`; anything but `http`/`https` renders as plain text. Check separately with `isSafeHttpUrl` |
 | `Card`, `CardHeader` (`bordered?`), `CardTitle` (`h2`), `CardDescription`, `CardContent`, `CardFooter` | Content block |
