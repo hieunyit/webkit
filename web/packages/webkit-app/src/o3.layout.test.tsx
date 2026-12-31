@@ -56,6 +56,41 @@ function setup(entry: string, permissions: string[], extra: Record<string, () =>
 }
 
 describe('O3 hub quản trị dùng HubPage', () => {
+  it.each(['q=missing', 'q=missing&status=locked&group=g1&page_token=p2'])(
+    'IAM: xoá tìm kiếm và bộ lọc khôi phục trạng thái trống thật (%s)',
+    async (query) => {
+      const { history } = setup('/admin/iam?' + query, ['user:manage'], {
+        'GET /users': () => json({ items: [], total_size: 0 }),
+      });
+      const empty = await screen.findByTestId('wk-empty-state');
+      expect(empty).toHaveTextContent('Không có kết quả phù hợp');
+      expect(screen.getByRole('textbox', { name: 'Tên hoặc email' })).toHaveValue('missing');
+      await userEvent.setup().click(within(empty).getByRole('button', { name: 'Xoá bộ lọc' }));
+      expect(await screen.findByText('Chưa có người dùng')).toBeInTheDocument();
+      expect(history.location.search).toBe('');
+      expect(screen.getByRole('textbox', { name: 'Tên hoặc email' })).toHaveValue('');
+    },
+  );
+
+  it('IAM: lỗi tìm kiếm có thể thử lại và không hiện trạng thái trống', async () => {
+    let failed = true;
+    setup('/admin/iam?q=bob', ['user:manage'], {
+      'GET /users': () => failed ? json({ code: 'invalid_argument', message: 'Invalid query' }, 400) : json({ items: [user1] }),
+    });
+    const retry = await screen.findByRole('button', { name: 'Thử lại' });
+    expect(screen.queryByTestId('wk-empty-state')).toBeNull();
+    failed = false;
+    await userEvent.setup().click(retry);
+    expect(await screen.findByText('bob@x.io')).toBeInTheDocument();
+  });
+
+  it('IAM: chỉ có một nút tạo tài khoản dịch vụ khi danh sách trống', async () => {
+    setup('/admin/iam?tab=service-accounts', ['member:manage']);
+    expect(await screen.findByText('Chưa có tài khoản dịch vụ')).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Tạo tài khoản dịch vụ' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
   it('IAM: thao tác chính nằm ở header hub (không portal), đổi tab đổi thao tác', async () => {
     setup('/admin/iam', ['user:manage', 'group:manage', 'member:manage']);
     const actions = await screen.findByTestId('wk-hub-actions');
@@ -70,11 +105,11 @@ describe('O3 hub quản trị dùng HubPage', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
-  it('RBAC/Security/System: cùng mẫu header (h1 + thanh tab cuộn ngang)', async () => {
+  it('RBAC/Security/System: cùng mẫu header (h1 và thanh tab)', async () => {
     setup('/admin/system', ['system:manage']);
     expect(await screen.findByRole('heading', { level: 1, name: /Hệ thống/ })).toBeInTheDocument();
     const tablist = screen.getByRole('tablist');
-    expect(tablist.className).toContain('overflow-x-auto');
+    expect(within(tablist).getAllByRole('tab').length).toBeGreaterThan(1);
     // Token lâu không dùng (user:manage) đã chuyển sang hub IAM.
     expect(within(tablist).queryByRole('tab', { name: /Token lâu không dùng/ })).toBeNull();
   });
@@ -83,7 +118,7 @@ describe('O3 hub quản trị dùng HubPage', () => {
     const { history } = setup('/settings/profile', []);
     expect(await screen.findByRole('heading', { level: 1, name: /Cài đặt cá nhân/ })).toBeInTheDocument();
     const tablist = screen.getByRole('tablist');
-    expect(tablist.className).toContain('overflow-x-auto');
+    expect(within(tablist).getAllByRole('tab').length).toBeGreaterThan(1);
     await userEvent.setup().click(within(tablist).getByRole('tab', { name: /Bảo mật/ }));
     await waitFor(() => expect(history.location.pathname).toBe('/settings/security'));
   });

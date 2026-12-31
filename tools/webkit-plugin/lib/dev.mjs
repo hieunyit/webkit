@@ -43,11 +43,13 @@ export function dev(root, plugin, { once = false, genApi = true, log = console }
   const id = resolvePluginId(root, plugin);
   const ok = devCycle(root, id, { first: true, genApi, log });
   if (once) return ok;
+  const standalone = fs.existsSync(path.join(root, 'web', 'src', 'main.tsx'));
+  const commands = standalone
+    ? '  make migrate\n  make dev-server\n  make dev-web'
+    : '  go run ./cmd/server migrate\n  go run ./cmd/server serve\n  npm --prefix web run dev -w @hieunyit/webkit-demo';
   log.log(`
-Run the app in other terminals (docs: README.md, docs/en/guides/plugins.md):
-  go run ./cmd/server migrate     # core + plugin schemas, the plugin's own DB role
-  go run ./cmd/server serve       # API on :8080
-  npm run dev -w @hieunyit/webkit-demo   # web (in web/)
+Run the app from your project root in other terminals (see README.md):
+${commands}
 A new or changed capability set is pending approval until approved (Plugins page or the reviewed snapshot):
 dev never approves it.
 Watching plugins/${id}/ (Ctrl-C to stop)...`);

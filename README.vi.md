@@ -155,8 +155,14 @@ Chạy lần đầu: làm theo mục "Chạy lần đầu" trong `README.md` c�
 
 Vòng lặp hằng ngày (chạy, sinh lại mã, test, gate): [docs/vi/guides/dev-loop.md](docs/vi/guides/dev-loop.md). Đọc [docs/vi/guides/module-authoring.md](docs/vi/guides/module-authoring.md) (hợp đồng, pagination, `module.Write`,
 validate, crud, import, service, OpenAPI, frontend) và [docs/vi/guides/bulk-actions.md](docs/vi/guides/bulk-actions.md).
-Plugin mẫu để chép: `plugins/inventory` (module đóng gói thành plugin: `plugin.yaml` khai năng lực, role DB và pool
-riêng, bật/tắt trên UI; xem [docs/vi/guides/plugins.md](docs/vi/guides/plugins.md)); module nhỏ nhất: `examples/hello`.
+Để bắt đầu một plugin nghiệp vụ mới từ gốc repo, làm theo [hướng dẫn khởi tạo](docs/vi/guides/module-authoring.md#1-tạo).
+
+```sh
+npm ci --prefix tools/webkit-plugin --ignore-scripts
+node tools/webkit-plugin/bin/webkit-plugin.mjs new assets --crud
+```
+
+CLI tạo `plugins/assets/` và đồng bộ đăng ký. Dùng Inventory để [tra cứu theo chức năng](docs/vi/guides/module-authoring.md#worked-example-inventory). Module Go thuần nhỏ nhất là [examples/hello](examples/hello/hello.go).
 
 ```go
 // plugins/inventory/backend/module.go (rút gọn)

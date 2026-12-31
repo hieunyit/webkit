@@ -47,9 +47,9 @@ export function Dialog({
   const returnFocus = React.useRef<HTMLElement | null>(null);
   const body = (
     <>
-      <div className="max-h-[70vh] overflow-y-auto px-6 py-4">{children}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-6 sm:px-7">{children}</div>
       {footer && (
-        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--wk-border)] px-6 py-4">
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--wk-border)] bg-[var(--wk-subtle)] px-5 py-4 sm:px-7">
           {footer}
         </div>
       )}
@@ -58,8 +58,8 @@ export function Dialog({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[var(--wk-overlay)]" />
-        <div className="pointer-events-none fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 pt-16 sm:pt-24">
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[var(--wk-overlay)] backdrop-blur-[3px] motion-safe:data-[state=open]:animate-[wk-fade-in_150ms_ease-out]" />
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-end justify-center overflow-y-auto p-3 sm:items-center sm:p-6">
           <DialogPrimitive.Content
             onOpenAutoFocus={(e) => {
               returnFocus.current = document.activeElement as HTMLElement | null;
@@ -79,24 +79,24 @@ export function Dialog({
             }}
             {...(description ? {} : { 'aria-describedby': undefined })}
             className={cn(
-              'pointer-events-auto flex w-full flex-col rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-3)] focus:outline-none',
+              'pointer-events-auto flex max-h-[calc(100dvh-1.5rem)] w-full flex-col overflow-hidden rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-3)] focus:outline-none motion-safe:data-[state=open]:animate-[wk-dialog-in_160ms_ease-out]',
               maxWidthClass ?? dialogSizeClasses[size],
             )}
           >
-            <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-1">
+            <div className="flex items-start justify-between gap-4 border-b border-[var(--wk-border)] px-5 py-5 sm:px-7 sm:py-6">
               <div className="min-w-0 flex-1">
-                <DialogPrimitive.Title className="text-[length:var(--wk-text-lg)] font-semibold leading-7 text-[var(--wk-fg)]">
+                <DialogPrimitive.Title className="text-[length:var(--wk-text-lg)] font-semibold leading-7 tracking-[-0.025em] text-[var(--wk-fg)]">
                   {title}
                 </DialogPrimitive.Title>
                 {description ? (
-                  <DialogPrimitive.Description className="mt-1 text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
+                  <DialogPrimitive.Description className="mt-2 max-w-prose text-[length:var(--wk-text-sm)] leading-6 text-[var(--wk-muted-fg)]">
                     {description}
                   </DialogPrimitive.Description>
                 ) : null}
               </div>
               <DialogPrimitive.Close
                 aria-label={t('app.close')}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--wk-r-2)] text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--wk-r-2)] shrink-0 text-[var(--wk-muted-fg)] transition-colors hover:bg-[var(--wk-subtle)] hover:text-[var(--wk-fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </DialogPrimitive.Close>

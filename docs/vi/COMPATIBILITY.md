@@ -7,7 +7,7 @@ Mọi giá trị dưới đây lấy từ file trong repo (cột "Nguồn"). Khi
 
 | Thành phần | Hỗ trợ | Đã kiểm | Nguồn |
 |---|---|---|---|
-| Go | ≥ 1.26.0 | 1.27 (`golang:1.27`, `golang:1.27-alpine`) | `go.mod` (`go 1.26.0`), `Makefile` (`GO_IMG`), `deploy/Dockerfile`, CI `GO_VERSION` |
+| Go | ≥ 1.26.0 | 1.26.0 (build server trong CI), 1.27 (`golang:1.27`, `golang:1.27-alpine`) | `go.mod` (`go 1.26.0`, `toolchain go1.27.5`), `Makefile` (`GO_IMG`), `deploy/Dockerfile`, CI `GO_VERSION` |
 | golangci-lint | v2.16.0 | v2.16.0 | `Makefile` (`GOLANGCI_VERSION`), CI |
 | PostgreSQL | 16 trở lên | 16 (`postgres:16`, `postgres:16-alpine`) | `docker-compose.yml`, CI service, `docs/spec.md` ("PostgreSQL 16+") |
 | Extension Postgres | `ltree`, `pg_trgm`, `citext` (contrib) | như trên | `go/internal/migrations/core/202612010000_init.sql` |
@@ -25,8 +25,8 @@ Lưu ý Postgres:
 
 | Thành phần | Hỗ trợ | Đã kiểm | Nguồn |
 |---|---|---|---|
-| Node.js | `^22.22.2 \|\| ^24.15.0 \|\| >=26.0.0` cho workspace `web/` (CLI trong `tools/` khai báo ≥ 20) | 26 (CI, `node:26-alpine`) | `web/package.json` `engines` (theo `engines` của `jsdom`, `undici` trong `web/package-lock.json`), CI `NODE_VERSION`, `deploy/Dockerfile` |
-| npm | ≥ 7 (workspaces, `lockfileVersion: 3`) | 11.x | `web/package-lock.json` |
+| Node.js | `^22.22.2 \|\| ^24.15.0 \|\| >=26.0.0` cho workspace `web/` (CLI trong `tools/` khai báo ≥ 20) | 22.22.2 và 24.15.0 (build web và kiểm kiểu trong CI), 26 (CI, `node:26-alpine`) | `web/package.json` `engines` (theo `engines` của `jsdom`, `undici` trong `web/package-lock.json`), CI `NODE_VERSION`, `deploy/Dockerfile` |
+| npm | ≥ 7 (workspaces, `lockfileVersion: 3`) | 10.9.7 đi kèm Node 22.22.2, 11.12.1 đi kèm Node 24.15.0, 11.x (Node 26 CI) | `web/package-lock.json` |
 | React / React DOM | `^18.3.0 \|\| ^19.0.0` (peer của mọi gói `@hieunyit/webkit-*`) | 19.3.1 (workspace), 18.3.1 (`apps/demo`) | `web/packages/*/package.json`, `web/package-lock.json` |
 | `@tanstack/react-query` | `^5.62.7` | 5.108.7 | `web/packages/webkit-app/package.json`, lockfile |
 | `@tanstack/react-router` | `^1.93.2` | 1.171.0 | như trên |

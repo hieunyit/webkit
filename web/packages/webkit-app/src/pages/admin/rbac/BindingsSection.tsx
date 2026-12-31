@@ -212,26 +212,36 @@ export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreatePro
         id: 'subject_id',
         accessorKey: 'subject_id',
         header: t('admin.rbac.binding.colSubject'),
-        cell: ({ row: { original: b } }) =>
-          b.subject_name ? <span className="font-semibold" title={b.subject_id}>{b.subject_name}</span> : <CopyableValue value={b.subject_id} />,
+        cell: ({ row: { original: b } }) => (
+          <div className="min-w-0">
+            {b.subject_name ? <span className="block font-semibold [overflow-wrap:anywhere]" title={b.subject_id}>{b.subject_name}</span> : <CopyableValue value={b.subject_id} />}
+            <span className="mt-1 block text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] md:hidden [overflow-wrap:anywhere]">
+              {enumLabel(t, 'subjectType', b.subject_type)} · {roleNames.get(b.role_id) ?? b.role_id}
+              {b.scope && ` · ${b.scope.name || formatScope(b.scope)}`}
+            </span>
+            {b.expires_at && <span className="block text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] md:hidden"><RelativeTime value={b.expires_at} /></span>}
+          </div>
+        ),
       },
       {
         id: 'subject_type',
         accessorKey: 'subject_type',
         header: t('admin.colSubjectType'),
-        meta: { nowrap: true },
+        meta: { nowrap: true, hideOnMobile: true },
         cell: ({ getValue }) => <Badge>{enumLabel(t, 'subjectType', String(getValue()))}</Badge>,
       },
       {
         id: 'role_id',
         accessorKey: 'role_id',
         header: t('admin.colRole'),
+        meta: { hideOnMobile: true },
         cell: ({ row }) => roleNames.get(row.original.role_id) ?? row.original.role_id,
       },
       {
         id: 'scope',
         accessorFn: (b) => formatScope(b.scope),
         header: t('admin.colScope'),
+        meta: { hideOnMobile: true },
         cell: ({ getValue, row }) =>
           row.original.scope?.name ? (
             <span title={String(getValue())}>{row.original.scope.name}</span>
@@ -245,7 +255,7 @@ export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreatePro
         id: 'expires_at',
         accessorKey: 'expires_at',
         header: t('admin.rbac.colExpires'),
-        meta: { nowrap: true },
+        meta: { nowrap: true, hideOnMobile: true },
         cell: ({ getValue }) => (getValue() ? <RelativeTime value={String(getValue())} /> : <span className="text-[var(--wk-muted-fg)]">{t('admin.rbac.noExpiry')}</span>),
       },
       {
@@ -254,7 +264,7 @@ export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreatePro
         meta: { nowrap: true },
         enableSorting: false,
         cell: ({ row }) => (
-          <div className="flex gap-1">
+          <div className="flex flex-col gap-1 sm:flex-row">
             <Button size="sm" variant="outline" disabledReason={reason} onClick={() => openEdit(row.original)}>
               {t('admin.rbac.binding.editExpiry')}
             </Button>
@@ -352,7 +362,7 @@ export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreatePro
         filterControls={
           <>
             {!url.bsid && (
-              <div className="w-60">
+              <div className="w-full min-w-0 sm:w-60">
                 <SubjectPicker
                   kind={(url.bsubject || 'user') as SubjectType}
                   value=""
@@ -364,7 +374,7 @@ export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreatePro
                 />
               </div>
             )}
-            <Input aria-label={t('admin.colScope')} placeholder={t('admin.rbac.binding.filterScope')} className="h-8 w-56" value={url.bscope} onChange={(e) => setUrl({ bscope: e.target.value }, { replace: true })} />
+            <Input aria-label={t('admin.colScope')} placeholder={t('admin.rbac.binding.filterScope')} className="h-8 w-full min-w-0 sm:w-56" value={url.bscope} onChange={(e) => setUrl({ bscope: e.target.value }, { replace: true })} />
           </>
         }
         tableProps={{

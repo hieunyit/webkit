@@ -27,6 +27,17 @@ test('parseArgs validates app and module names', () => {
   assert.equal(opts.baseUrl, 'https://asset-hub.example.internal');
 });
 
+test('CLI rejects Go keywords before creating a project', () => {
+  for (const keyword of ['type', 'range']) {
+    const target = path.join(tmpRoot, keyword);
+    const result = spawnSync(process.execPath, [path.join(__dirname, 'index.mjs'),
+      'orders-app', '--module', keyword, '--dir', target], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Go keyword.*orders/);
+    assert.equal(fs.existsSync(target), false);
+  }
+});
+
 test('scaffoldApp generates complete spec-compliant project layout without secrets', () => {
   const target = path.join(tmpRoot, 'my-app');
   const opts = parseArgs(['my-app', '--module', 'orders', '--dir', target]);

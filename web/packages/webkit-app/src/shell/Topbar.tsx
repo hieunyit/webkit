@@ -45,31 +45,31 @@ export function Topbar({
     <header
       className={cn(
         'sticky top-0 z-30 flex min-h-[var(--wk-topbar-height)] flex-wrap items-center gap-2 border-b border-[var(--wk-border)] bg-[var(--wk-surface)] px-3 py-2',
-        'sm:h-[var(--wk-topbar-height)] sm:flex-nowrap sm:gap-4 sm:px-4 sm:py-0',
+        'sm:h-[var(--wk-topbar-height)] sm:flex-nowrap sm:gap-4 sm:px-5 sm:py-0',
       )}
     >
       <Button
         variant="ghost"
         size="icon"
-        className="md:hidden"
+        className="lg:hidden"
         aria-label={openMenuLabel}
         aria-expanded={menuExpanded}
         onClick={onOpenMenu}
       >
         <Menu className="h-[18px] w-[18px]" aria-hidden="true" />
       </Button>
-      <div className={cn('flex shrink-0 items-center gap-2', !sidebarCollapsed && 'md:w-[var(--wk-sidebar-width)]')}>
+      <div className={cn('flex shrink-0 items-center gap-2', !sidebarCollapsed && 'lg:w-[var(--wk-sidebar-width)]')}>
         <button
           type="button"
           onClick={onHome}
-          className="flex min-w-0 items-center gap-2 text-left text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-fg)]"
+          className="flex min-w-0 items-center gap-2 text-left text-[length:var(--wk-text-md)] tracking-tight font-bold text-[var(--wk-fg)]"
         >
           {brand.logo ? (
-            <img src={brand.logo} alt="" className="h-7 w-7 shrink-0 rounded-[var(--wk-r-2)]" />
+            <img src={brand.logo} alt="" className="h-8 w-8 shrink-0 rounded-[var(--wk-r-2)]" />
           ) : (
             <span
               aria-hidden="true"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--wk-r-2)] bg-[var(--wk-primary)] text-[length:var(--wk-text-sm)] font-bold text-[var(--wk-primary-fg)]"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--wk-r-2)] bg-[var(--wk-primary)] text-[length:var(--wk-text-sm)] font-bold text-[var(--wk-primary-fg)]"
             >
               {brandLetter}
             </span>
@@ -87,7 +87,7 @@ export function Topbar({
         <Button
           variant="ghost"
           size="icon"
-          className="h-[var(--wk-control-h)] w-[var(--wk-control-h)] shrink-0 p-0 sm:h-8 sm:w-[260px] sm:justify-start sm:gap-2 sm:border sm:border-[var(--wk-border)] sm:bg-[var(--wk-subtle)] sm:px-3 sm:font-normal sm:text-[var(--wk-muted-fg)] sm:hover:border-[var(--wk-primary)]/40 lg:w-[360px]"
+          className="h-[var(--wk-control-h)] w-[var(--wk-control-h)] shrink-0 p-0 sm:h-9 sm:w-[clamp(150px,28vw,260px)] sm:justify-start sm:gap-2 sm:border sm:border-[var(--wk-border)] sm:bg-[var(--wk-subtle)] sm:px-3 sm:font-normal sm:text-[var(--wk-muted-fg)] sm:hover:border-[var(--wk-control-border)] lg:w-[clamp(240px,26vw,400px)]"
           aria-label={`${openSearchLabel} Ctrl K`}
           aria-keyshortcuts="Control+K"
           onClick={onOpenSearch}

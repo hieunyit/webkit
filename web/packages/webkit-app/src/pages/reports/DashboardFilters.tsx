@@ -72,16 +72,16 @@ export function DashboardFilters({
         return (
           <span
             key={f.field}
-            className="inline-flex h-7 items-center gap-1 rounded-full border border-[var(--wk-primary)] bg-[var(--wk-primary-soft)] pl-3 pr-1 text-[length:var(--wk-text-xs)] text-[var(--wk-fg)]"
+            className="inline-flex min-h-8 max-w-full items-center gap-1 rounded-full border border-[var(--wk-primary)] bg-[var(--wk-primary-soft)] pl-3 pr-1 text-[length:var(--wk-text-xs)] text-[var(--wk-fg)]"
           >
             <span className="text-[var(--wk-muted-fg)]">{o.label}:</span>
-            <span className="font-medium">{o.valueLabels[v] ?? v}</span>
+            <span className="truncate font-medium" title={o.valueLabels[v] ?? v}>{o.valueLabels[v] ?? v}</span>
             <button
               type="button"
               aria-label={t('dashboard.removeFilter', { field: o.label })}
               title={t('dashboard.removeFilter', { field: o.label })}
               onClick={() => onChange(value.filter((x) => x.field !== f.field))}
-              className="grid h-5 w-5 place-items-center rounded-full hover:bg-[var(--wk-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]"
+              className="grid h-6 w-6 shrink-0 place-items-center rounded-full hover:bg-[var(--wk-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]"
             >
               <X className="h-3 w-3" aria-hidden="true" />
             </button>
@@ -89,14 +89,14 @@ export function DashboardFilters({
         );
       })}
       {pendingOpt && (
-        <span className="inline-flex items-center gap-1">
+        <span className="inline-flex min-w-0 max-w-full items-center gap-1">
           {pendingOpt.values ? (
             <Select
               autoFocus
               aria-label={t('dashboard.filterValue', { field: pendingOpt.label })}
               value=""
               onChange={(e) => apply(pendingOpt.name, e.target.value)}
-              className="h-7 w-auto text-[length:var(--wk-text-xs)]"
+              className="h-8 w-auto min-w-0 max-w-full text-[length:var(--wk-text-xs)]"
             >
               <option value="">{t('dashboard.filterValue', { field: pendingOpt.label })}</option>
               {pendingOpt.values.map((v) => (
@@ -120,7 +120,7 @@ export function DashboardFilters({
                 value={text}
                 maxLength={200}
                 onChange={(e) => setText(e.target.value)}
-                className="h-7 w-44 text-[length:var(--wk-text-xs)]"
+                className="h-8 w-44 min-w-0 text-[length:var(--wk-text-xs)]"
               />
               <Button type="submit" size="sm" className="h-7" disabled={!text.trim()}>
                 {t('dashboard.applyFilter')}
@@ -147,7 +147,7 @@ export function DashboardFilters({
           aria-label={t('dashboard.addFilter')}
           value=""
           onChange={(e) => setPending(e.target.value || null)}
-          className="h-7 w-auto rounded-full border-dashed py-0 pl-3 pr-7 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]"
+          className="h-8 w-auto min-w-0 max-w-full rounded-full border-dashed py-0 pl-3 pr-7 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]"
         >
           <option value="">+ {t('dashboard.addFilter')}</option>
           {free.map((o) => (

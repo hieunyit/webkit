@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"runtime/debug"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/hieunyit/webkit/go/internal/core/audit"
@@ -313,7 +314,8 @@ func (a *App) initPlugin(ctx context.Context, mod module.Module, d module.Deps) 
 	if derr != nil {
 		return a.failPlugin(p, plugins.ReasonDepsFailed, derr.Error())
 	}
-	pd = m.Seal(a.lifetime(), p.ID, pd, &a.goWG)
+	life := a.lifetime()
+	pd = m.Seal(life.ctx, p.ID, pd, &life.wg)
 	timeout := 30 * time.Second
 	if a.cfg != nil {
 		timeout = a.cfg.Duration("plugins.init_timeout", timeout)
@@ -387,7 +389,7 @@ func (a *App) wirePluginWorkspace() error {
 		return nil
 	}
 	m := a.pm()
-	c := workspace.Config{Active: m.IsActivePlugin, Known: m.IsPlugin, Log: a.log}
+	c := workspace.Config{NewTicker: a.workspaceTicker, Active: m.IsActivePlugin, Known: m.IsPlugin, Log: a.log}
 	if a.cfg != nil {
 		c.Dir = a.cfg.String("plugins.workspace.dir", "")
 		c.Deployment = a.cfg.String("plugins.workspace.deployment", workspace.DeploymentID(a.cfg.App.Name))
@@ -402,12 +404,8 @@ func (a *App) wirePluginWorkspace() error {
 	}
 	a.workspaces = ws
 	m.SetWorkspaces(a.workspaces)
-	ctx := a.lifetime()
-	a.goWG.Add(1)
-	go func() {
-		defer a.goWG.Done()
-		a.workspaces.Run(ctx)
-	}()
+	life := a.lifetime()
+	life.wg.Go(func() { ws.Run(life.ctx) })
 	return nil
 }
 
@@ -432,27 +430,42 @@ func (a *App) hasPluginsComponent() bool {
 	return false
 }
 
-// lifetime returns the app-lifetime context of Deps.Go goroutines (cancelled when Serve shuts down).
-func (a *App) lifetime() context.Context {
-	if a.lifeCtx == nil {
-		a.lifeCtx, a.lifeCancel = context.WithCancel(context.Background())
-	}
-	return a.lifeCtx
+// A failed Build can be retried. Keep its wait group separate from the next
+// attempt in case an uncooperative goroutine outlives the shutdown deadline.
+type appLifetime struct {
+	ctx      context.Context
+	cancel   context.CancelFunc
+	wg       sync.WaitGroup
+	stopOnce sync.Once
 }
 
-// stopGoroutines cancels Deps.Go goroutines and waits for them until ctx ends.
+func (a *App) lifetime() *appLifetime {
+	if a.life == nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		a.life = &appLifetime{ctx: ctx, cancel: cancel}
+	}
+	return a.life
+}
+
+// stopGoroutines joins the sweep and Deps.Go once, even when Close follows a
+// failed Build or Serve. Serve shares its remaining worker budget with this wait.
 func (a *App) stopGoroutines(ctx context.Context) {
-	if a.lifeCancel == nil {
+	life := a.life
+	if life == nil {
 		return
 	}
-	a.lifeCancel()
-	done := make(chan struct{})
-	go func() { a.goWG.Wait(); close(done) }()
-	select {
-	case <-done:
-	case <-ctx.Done():
-		a.log.Warn("shutdown: Deps.Go goroutines did not stop within timeout")
-	}
+	life.stopOnce.Do(func() {
+		ctx, cancel := context.WithTimeout(ctx, workerShutdownTimeout)
+		defer cancel()
+		life.cancel()
+		done := make(chan struct{})
+		go func() { life.wg.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			a.log.Warn("shutdown: app goroutines did not stop within timeout")
+		}
+	})
 }
 
 // pluginRunnable: a plugin Runner starts unless the plugin failed at startup (it has no usable Deps then).
@@ -466,12 +479,16 @@ func (a *App) pluginRunnable(name string) bool {
 
 // closePlugins releases the plugin pools after the Runners stopped.
 func (a *App) closePlugins(ctx context.Context) {
-	if a.workspaces != nil {
-		_ = a.workspaces.Close()
-	}
-	if a.pluginDeps != nil {
-		if err := a.pluginDeps.Close(ctx); err != nil && !errors.Is(err, context.Canceled) {
-			a.log.Warn("plugin deps close failed", "err", err)
+	a.pluginsCloseOnce.Do(func() {
+		if a.workspaces != nil {
+			_ = a.workspaces.Close()
 		}
-	}
+		if a.pluginDeps != nil {
+			if err := a.pluginDeps.Close(ctx); errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				a.log.Warn("shutdown: plugin pool close continuing after timeout")
+			} else if err != nil {
+				a.log.Warn("plugin deps close failed", "err", err)
+			}
+		}
+	})
 }

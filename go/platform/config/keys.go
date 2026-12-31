@@ -253,6 +253,10 @@ var (
 // page token key and (unless config.warn_unknown=false) unknown YAML keys and WEBKIT_* variables. Keys a project
 // reads for itself outside modules.<name> count as unknown. Validate logs the list.
 func (c *Config) Warnings() []Warning {
+	return c.warnings(true)
+}
+
+func (c *Config) warnings(includeWeakPageToken bool) []Warning {
 	if c == nil {
 		return nil
 	}
@@ -296,8 +300,10 @@ func (c *Config) Warnings() []Warning {
 			}
 		}
 	}
-	if msg := c.weakPageToken(); msg != "" {
-		out = append(out, Warning{Key: "keys.page_token", Message: msg})
+	if includeWeakPageToken {
+		if msg := c.weakPageToken(); msg != "" {
+			out = append(out, Warning{Key: "keys.page_token", Message: msg})
+		}
 	}
 	if c.Bool("config.warn_unknown", true) {
 		out = append(out, c.unknownWarnings(specs, envs)...)

@@ -9,7 +9,14 @@ export default defineModule({
   routes: [
     {
       path: '/resources',
+      title: 'nav.resources',
       page: () => import('./pages/ResourceList'),
+      permission: 'resource:read',
+    },
+    {
+      path: '/resources/$resourceId',
+      title: 'resources.detail',
+      page: () => import('./pages/ResourceDetail'),
       permission: 'resource:read',
     },
   ],

@@ -93,8 +93,8 @@ function AuditDatePicker({
     };
   }, [open, onOpenChange]);
   return (
-    <div ref={root} onKeyDown={(event) => { if (open && event.key === 'Escape') { event.stopPropagation(); onOpenChange(false); trigger.current?.focus(); } }} className="relative min-w-0 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
-      <button ref={trigger} id={id} type="button" aria-labelledby={`${id}-label ${id}-value`} aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}-calendar`} onClick={() => { const activeDate = dateFromValue(value) ?? dateFromValue(min ?? '') ?? dateFromValue(max ?? '') ?? new Date(); setMonth(new Date(activeDate.getFullYear(), activeDate.getMonth(), 1)); onOpenChange(!open); }} className="inline-flex h-8 w-auto min-w-40 max-w-full items-center justify-start gap-1.5 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-2 text-[length:var(--wk-text-xs)] text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]">
+    <div ref={root} onKeyDown={(event) => { if (open && event.key === 'Escape') { event.stopPropagation(); onOpenChange(false); trigger.current?.focus(); } }} className="relative w-full min-w-0 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] sm:w-auto">
+      <button ref={trigger} id={id} type="button" aria-labelledby={`${id}-label ${id}-value`} aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}-calendar`} onClick={() => { const activeDate = dateFromValue(value) ?? dateFromValue(min ?? '') ?? dateFromValue(max ?? '') ?? new Date(); setMonth(new Date(activeDate.getFullYear(), activeDate.getMonth(), 1)); onOpenChange(!open); }} className="inline-flex h-8 w-full min-w-0 items-center justify-start gap-1.5 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-2 text-[length:var(--wk-text-xs)] text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)] sm:w-auto sm:min-w-40">
         <CalendarDays className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span id={`${id}-label`} className="shrink-0 text-[var(--wk-muted-fg)]">{label}</span>
         <span id={`${id}-value`} className="truncate tabular-nums">{selected ? value : chooseDate}</span>
@@ -328,7 +328,7 @@ export function AuditSection() {
                 if (value === '') setUrl({ from: '', to: '', page_token: '' });
                 else if (value !== 'custom') setDatePreset(Number(value));
               }}
-              className="h-8 w-36 text-[length:var(--wk-text-xs)]"
+              className="h-8 w-full text-[length:var(--wk-text-xs)] sm:w-36"
             >
               <option value="">{t('admin.audit.allTime')}</option>
               {[7, 30, 90].map((days) => (
@@ -344,7 +344,7 @@ export function AuditSection() {
             </Select>
           </div>
           {!url.actor && (
-            <div className="w-60 max-w-full">
+            <div className="w-full min-w-0 sm:w-60">
               <SubjectPicker
                 kind="user"
                 value=""

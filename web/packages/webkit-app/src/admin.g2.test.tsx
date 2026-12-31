@@ -117,6 +117,18 @@ describe('G2: SSO, ánh xạ nhóm và token SCIM', () => {
     'GET /groups': () => json({ items: [{ id: '00000000-0000-4000-8000-0000000000a1', name: 'Kỹ sư', created_at: '2026-01-01T00:00:00Z' }] }),
   };
 
+  it('hướng dẫn cấu hình SSO và không cho thêm ánh xạ khi chưa có nhà cung cấp', async () => {
+    setup({ entry: '/admin/security?tab=sso', permissions: ['system:manage', 'group:manage'] });
+    expect(await screen.findByText(/Chưa cấu hình nhà cung cấp SSO/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Thêm ánh xạ/ })).not.toBeInTheDocument();
+  });
+
+  it('giữ luồng nhập ID nhà cung cấp cho người chỉ có quyền quản lý nhóm', async () => {
+    setup({ entry: '/admin/security?tab=sso', permissions: ['group:manage'] });
+    await userEvent.click(await screen.findByRole('button', { name: /Thêm ánh xạ/ }));
+    expect(within(await screen.findByRole('dialog')).getByRole('textbox', { name: /Nhà cung cấp/ })).toBeVisible();
+  });
+
   it('tạo ánh xạ với IdP ở trang sau và nhóm tìm qua API, xoá ánh xạ ở trang sau theo version', async () => {
     const { calls } = setup({
       entry: '/admin/security?tab=sso',

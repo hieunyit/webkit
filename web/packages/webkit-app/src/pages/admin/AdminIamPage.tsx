@@ -137,7 +137,8 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
   const [urlState, setUrl] = useUrlState(USERS_URL_SPEC);
   const q = urlState.q;
   const searchThreshold = canManage.allowed ? 2 : 3;
-  const searchQuery = q.length >= searchThreshold ? q : '';
+  const searchQuery = q.trim().length >= searchThreshold ? q.trim() : '';
+  const needsSearch = !canManage.allowed && !searchQuery;
   const orderBy = urlState.order;
   const status = urlState.status;
   const groupId = urlState.group;
@@ -158,7 +159,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
   const idem = useIdempotencyKey(openInvite);
 
   const usersQuery = useQuery({
-    enabled: canManage.allowed || q.length >= 3,
+    enabled: !needsSearch,
     queryKey: ['admin', 'users', 'list', { q: searchQuery, orderBy, status, groupId, pageToken: urlState.page_token, pageSize: urlState.page_size }],
     // Spec: items là User | UserRef (UserRef khi dùng `fields`); không dùng `fields` nên là User.
     queryFn: async ({ signal }) =>
@@ -314,7 +315,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
     ],
     [t],
   );
-  const listQ = q.length >= 2 ? q : undefined;
+  const listQ = searchQuery || undefined;
   // "Chọn tất cả N" và "Thử lại": tải các dòng (kèm version) qua GET /users với cùng bộ lọc (spec 5.1: lô gửi items).
   const loadAllUsers = useCallback(
     (max: number) =>
@@ -345,7 +346,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
           const u = row.original;
           return (
             <div className="flex items-center gap-3">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--wk-subtle)] text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-fg)]">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-primary-soft)] text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-primary)]">
                 {getInitials(u.name, u.email)}
               </span>
               <span className="flex min-w-0 flex-col">
@@ -455,7 +456,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
           subtitle={selectedUser.email}
           copyableId={selectedUser.id}
           avatar={
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--wk-subtle)] text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-fg)]">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-primary-soft)] text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-primary)]">
               {getInitials(selectedUser.name, selectedUser.email)}
             </span>
           }
@@ -502,7 +503,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
                 <CardTitle>{t('admin.infoSection')}</CardTitle>
               </CardHeader>
               <CardContent>
-                <dl className="grid grid-cols-[112px_1fr] gap-x-4 gap-y-3 text-[length:var(--wk-text-sm)]">
+                <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-3 text-[length:var(--wk-text-sm)] sm:grid-cols-[112px_minmax(0,1fr)]">
                   <dt className="text-[var(--wk-muted-fg)]">{t('admin.colStatus')}</dt>
                   <dd>{statusInfo.label}</dd>
                   <dt className="text-[var(--wk-muted-fg)]">{t('admin.colLastLogin')}</dt>
@@ -572,12 +573,15 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
         searchDebounceMs={250}
         searchPlaceholder={t('admin.searchUsersPlaceholder')}
         filters={filters}
-        onClearAllFilters={() => setUrl({ status: '', group: '' })}
+        onClearAllFilters={() => setUrl({ q: '', status: '', group: '', page_token: '' })}
         savedFilters={savedQuery.data?.items ?? []}
         onApplySavedFilter={applySavedFilter}
         onSaveFilter={saveCurrentFilter}
         tableProps={{
           tableId: 'admin.users',
+          filtered: !needsSearch && Boolean(searchQuery || status || groupId),
+          emptyTitle: needsSearch ? t('admin.users.searchHelp', { count: searchThreshold }) : t('admin.users.emptyTitle'),
+          emptyDescription: canManage.allowed ? t('admin.users.emptyDesc') : undefined,
           data: usersQuery.data?.items ?? [],
           columns,
           enableSelection: true,
@@ -594,7 +598,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
           onOrderByChange: setOrderBy,
           onRowClick: setSelectedUser,
           onExportCsv: () =>
-            downloadListCsv(api, '/users', { q: q.length >= 2 ? q : undefined, status: status || undefined, group_id: groupId || undefined }, 'users.csv').catch((err) => {
+            downloadListCsv(api, '/users', { q: listQ, status: status || undefined, group_id: groupId || undefined }, 'users.csv').catch((err) => {
               if (err instanceof CsvTooLargeError) setExportOpen(true);
               else toast({ title: isApiError(err) ? errorText(err, t) : t('dataio.genericError'), tone: 'danger' });
             }),
@@ -604,13 +608,15 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
         open={exportOpen}
         onClose={() => setExportOpen(false)}
         kind="core.users"
-        filter={{ q: q.length >= 2 ? q : undefined, status: status || undefined, group_id: groupId || undefined }}
+        filter={{ q: listQ, status: status || undefined, group_id: groupId || undefined }}
         title={t('admin.users.exportTitle')}
       />
       <FormDialog
         open={openInvite}
         onClose={() => setDialog(null)}
         title={t('admin.inviteUser')}
+        description={t('admin.inviteDescription')}
+        submitLabel={t('admin.inviteSubmit')}
         isSubmitting={inviteForm.formState.isSubmitting}
         isDirty={inviteForm.formState.isDirty}
         onSubmit={onInvite}
@@ -639,7 +645,6 @@ function GroupsSection({ dialog, setDialog }: IamSectionProps) {
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
-  const canManage = usePermission('group:manage');
   const openCreate = dialog === 'group';
   const setOpenCreate = (open: boolean) => setDialog(open ? 'group' : null);
   const [errors, setErrors] = useState<string[]>([]);
@@ -712,8 +717,6 @@ function GroupsSection({ dialog, setDialog }: IamSectionProps) {
           columns,
           isLoading: query.isLoading,
           error: query.error,
-          onCreate: canManage.allowed ? () => setOpenCreate(true) : undefined,
-          createLabel: t('admin.createGroup'),
           onRetry: () => void query.refetch(),
           ...pagerProps(gPager),
           ...pageSizeProps(gUrl.page_size, setGUrl),
@@ -744,7 +747,6 @@ function ServiceAccountsSection({ dialog, setDialog }: IamSectionProps) {
   const { t } = useTranslation('core');
   const { api, user } = useAuth();
   const qc = useQueryClient();
-  const canManage = usePermission('member:manage');
   const openCreate = dialog === 'sa';
   const setOpenCreate = (open: boolean) => setDialog(open ? 'sa' : null);
   const [errors, setErrors] = useState<string[]>([]);
@@ -807,8 +809,6 @@ function ServiceAccountsSection({ dialog, setDialog }: IamSectionProps) {
           columns,
           isLoading: query.isLoading,
           error: query.error,
-          onCreate: canManage.allowed ? () => setOpenCreate(true) : undefined,
-          createLabel: t('admin.createServiceAccount'),
           onRetry: () => void query.refetch(),
           ...pagerProps(saPager),
           ...pageSizeProps(saUrl.page_size, setSaUrl),
@@ -874,12 +874,12 @@ export default function AdminIamPage() {
       content: <UsersSection {...sectionProps} />,
       actions: (
         <>
-          <Button variant="outline" disabledReason={denied(canUsers, 'user:manage')} onClick={() => setDialog('batch')}>
-            {t('admin.users.batchInviteTitle')}
-          </Button>
           <Button disabledReason={denied(canUsers, 'user:manage')} onClick={() => setDialog('invite')}>
             <Plus className="h-4 w-4" aria-hidden="true" />
             {t('admin.inviteUser')}
+          </Button>
+          <Button variant="ghost" disabledReason={denied(canUsers, 'user:manage')} onClick={() => setDialog('batch')}>
+            {t('admin.users.batchInviteTitle')}
           </Button>
         </>
       ),

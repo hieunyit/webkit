@@ -56,6 +56,29 @@ export interface TypedClient<Paths> {
   DELETE<P extends PathsFor<'delete', Paths> & keyof Paths>(path: P, init?: TypedInitFor<P, 'delete', Paths>): Promise<TypedResponse<P, 'delete', Paths>>;
 }
 
+type StrictInit<O> = TypedInit<O> &
+  (O extends { parameters: { query: infer Q } } ? { query: Q } : unknown) &
+  (O extends { requestBody: unknown } ? { body: BodyOf<O> } : unknown);
+
+// Giữ path và init trong cùng tuple để mỗi nhánh của path union phải khớp operation tương ứng.
+type StrictArgs<P extends keyof Paths, M extends HttpMethod, Paths> = P extends keyof Paths
+  ? Record<never, never> extends StrictInit<Op<P, M, Paths>>
+    ? [path: P, init?: StrictInit<Op<P, M, Paths>>]
+    : [path: P, init: StrictInit<Op<P, M, Paths>>]
+  : never;
+
+/** Client có kiểu buộc truyền path, query và body khi OpenAPI yêu cầu. */
+export type StrictTypedClient<Paths = paths> = {
+  [M in HttpMethod as Uppercase<M>]: <P extends PathsFor<M, Paths> & keyof Paths>(
+    ...args: [path: P, init?: unknown] & StrictArgs<NoInfer<P>, M, Paths>
+  ) => Promise<TypedResponse<P, M, Paths>>;
+};
+
+/** Dùng schema lõi theo mặc định hoặc truyền `paths` sinh từ OpenAPI của plugin. */
+export function createStrictTypedClient<Paths = paths>(client: Pick<WebkitApiClient, 'requestRaw'>): StrictTypedClient<Paths> {
+  return createTypedClient<Paths>(client);
+}
+
 /**
  * `createTypedClient<ModulePaths>(api)`: GET/POST/... có kiểu cho spec của module
  * (`import type { paths } from './api/schema'`, sinh bởi `npm run gen:api` từ examples/<mod>/api/*.openapi.yaml).

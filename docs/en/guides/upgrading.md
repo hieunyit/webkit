@@ -63,6 +63,8 @@ These two migrations run with the others, even when you do not use `machine_tx`.
 
 ## Rollback
 
+**Using `machine_tx` with a possible return to v1.0.0?** Before migration `202612291601`, pause runner enrollment and re-enrollment as described in [runbook section 2.0b](../runbook.md#20b-upgrades-rollback-and-multiple-replicas). A v1.0.0 pod rejects fresh runner IDs enrolled under the new model. If issued, stay on a compatible version and roll forward.
+
 - **Supported:** rolling back the **image** only (`helm rollback` or setting `image.tag` back), with the schema left at the new version. The tested range: [runbook section 2.0b](../runbook.md#20b-upgrades-rollback-and-multiple-replicas).
 - **Not supported:** `goose down` on a real database. The Down part of `202612290505` drops the machine credential table. To return to an earlier state, restore from a backup or PITR.
 - Keep the new keys in the Secret and the configuration when you roll the image back, unless a section below says otherwise.

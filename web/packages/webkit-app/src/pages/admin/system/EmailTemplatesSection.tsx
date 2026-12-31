@@ -18,7 +18,10 @@ import {
   applyProblemErrorsToForm,
   useToast,
 } from '@hieunyit/webkit-ui';
-import { EmailPreviewFrame } from './EmailPreviewFrame';
+
+const EmailPreviewFrame = React.lazy(async () => ({
+  default: (await import('./EmailPreviewFrame')).EmailPreviewFrame,
+}));
 
 type Locale = 'vi' | 'en';
 export type Tpl = { code?: string; locale?: string; subject?: string; body_text?: string; body_html?: string; version?: number; updated_at?: string };
@@ -206,13 +209,15 @@ function TemplateEditor({ tpl, items, onClose }: { tpl: Tpl; items: Tpl[]; onClo
         <Textarea rows={8} value={bodyText} onChange={(e) => setBodyText(e.target.value)} />
       </FormField>
       <FormField label={t('admin.system.templateBodyHtml')}>
-        <Textarea rows={8} value={bodyHtml} onChange={(e) => setBodyHtml(e.target.value)} />
+        <Textarea className="font-mono text-[length:var(--wk-text-sm)]" rows={8} value={bodyHtml} onChange={(e) => setBodyHtml(e.target.value)} />
       </FormField>
       {previewOn && (
-        <div className="space-y-2 rounded border border-[var(--wk-border)] p-3" data-testid="template-preview">
+        <div className="min-w-0 space-y-3 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-subtle)] p-3 sm:p-4" data-testid="template-preview">
           <div className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.system.templatePreviewNote')}</div>
-          <div className="font-semibold">{renderTemplatePreview(subject)}</div>
-          <EmailPreviewFrame title={t('admin.system.templatePreview')} html={previewDoc} />
+          <div className="break-words font-semibold">{renderTemplatePreview(subject)}</div>
+          <React.Suspense fallback={<div role="status" className="h-64">{t('admin.system.templatePreview')}</div>}>
+            <EmailPreviewFrame title={t('admin.system.templatePreview')} html={previewDoc} />
+          </React.Suspense>
         </div>
       )}
     </FormPage>

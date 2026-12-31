@@ -39,9 +39,9 @@ import { useStateText } from './PluginsSection';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-[200px_1fr] gap-3 py-2 text-[length:var(--wk-text-sm)]">
-      <dt className="text-[var(--wk-muted-fg)]">{label}</dt>
-      <dd className="min-w-0">{children}</dd>
+    <div className="grid grid-cols-1 gap-1 py-3 text-[length:var(--wk-text-sm)] sm:grid-cols-[minmax(130px,200px)_minmax(0,1fr)] sm:gap-3">
+      <dt className="text-[length:var(--wk-text-xs)] font-medium text-[var(--wk-muted-fg)] sm:text-[length:var(--wk-text-sm)]">{label}</dt>
+      <dd className="min-w-0 break-words font-medium text-[var(--wk-fg)]">{children}</dd>
     </div>
   );
 }

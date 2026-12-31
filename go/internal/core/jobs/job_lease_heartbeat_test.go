@@ -13,7 +13,7 @@ import (
 // The heartbeat must extend a running job by the lease of its own handler, not by the default or configured one:
 // otherwise a job with a short lease whose replica dies after the first beat is taken over only minutes later.
 func TestJobHeartbeatExtendsByHandlerLease(t *testing.T) {
-	defer jobs.SetHeartbeatInterval(10 * time.Millisecond)()
+	jobs.SetHeartbeatInterval(t, 10*time.Millisecond)
 	pool := testPool(t)
 	const name = "demo.lease_heartbeat"
 	const lease = 5 * time.Second // the floor, so the first beat comes after lease/3

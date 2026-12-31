@@ -18,7 +18,7 @@ Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-a
 1. Argo CD áp values; Helm hook `pre-install,pre-upgrade` chạy Job `migrate` (role DDL, `WEBKIT_DB_MIGRATE_URL`). Chỉ migration mở rộng trong bản minor (spec 7).
 2. Deployment rolling `maxUnavailable: 0`, tối thiểu 2 replica, PDB `minAvailable: 1`.
 3. Rollback: đưa `image.tag` về bản trước (`helm rollback` hoặc đổi tag); schema được giữ nguyên. Không chạy `goose down` trên production. Phạm vi hỗ trợ và giới hạn: mục 2.0b.
-4. Dừng êm: sau SIGTERM, `/readyz` trả 503 nhưng pod vẫn phục vụ thêm `server.shutdown_delay` (Helm `shutdownDelaySeconds`, 5 s) để Service và ingress kịp bỏ pod. Sau đó: chờ request tối đa 15 s (quá hạn thì cắt), worker 15 s, rồi ghi bộ đếm, đóng pool, đóng trace (mỗi bước tối đa 5 s). `terminationGracePeriodSeconds` (60) phải >= `shutdownDelaySeconds` + 45, chart tự kiểm.
+4. Dừng êm: sau SIGTERM, `/readyz` trả 503 nhưng pod vẫn phục vụ thêm `server.shutdown_delay` (Helm `shutdownDelaySeconds`, 5 s) để Service và ingress kịp bỏ pod. Sau đó: chờ request tối đa 15 s (quá hạn thì cắt), worker và chờ đóng pool plugin dùng chung 15 s, rồi ghi bộ đếm, đóng pool, đóng trace (mỗi bước tối đa 5 s). `terminationGracePeriodSeconds` (60) phải >= `shutdownDelaySeconds` + 45, chart tự kiểm.
 5. Migration chạy không có `statement_timeout`; DDL chờ khoá tối đa `db.migrate_lock_timeout` (5 s) rồi lỗi, Job tự chạy lại (`backoffLimit` 3). Giới hạn duy nhất là `migrate.activeDeadlineSeconds` (1800). Bản có migration dài thì tăng cả `helm upgrade --timeout` (mặc định 5 phút). Job bị giết giữa `CREATE INDEX CONCURRENTLY` để lại index INVALID: `DROP INDEX CONCURRENTLY` rồi chạy lại.
 6. `/tmp` của pod app chứa file spool của upload; vượt `sizeLimit` thì kubelet **đuổi pod**. Chart tính từ config (MiB):
    - `storage.backend: db`: `16 + tmp.concurrentUploads × (upload_max_mb + 1)`. Mặc định 16 + 16 × 11 = 192.
@@ -32,6 +32,17 @@ Nội dung dưới đây do test chạy trong CI kiểm (tên test ghi cạnh t�
 
 **Rollback được hỗ trợ.** Chỉ rollback **image** (`helm rollback`, hoặc đặt lại `image.tag`), khi bản mới chỉ có migration mở rộng (`docs/vi/COMPATIBILITY.md`, "Thế nào là thay đổi phá vỡ"). Schema ở lại bản mới. Job `migrate` của bản cũ (hook `pre-upgrade` của `helm rollback`) thấy database đã đi trước nó và không làm gì, không lỗi, không đổi dữ liệu, bản duyệt hay quyền (test nâng cấp, bước cuối).
 
+**Điều kiện quay về v1.0.0 khi dùng `machine_tx` (thử nghiệm).** Migration `202612291601` giữ cột cũ nhưng runner có ID hoàn toàn mới được cấp trên bản mới không có service account và owner mà v1.0.0 cần. Rollback image giữ nguyên dữ liệu này. Bảng dưới là kỳ vọng khi diễn tập với credential còn hiệu lực, đủ quyền và plugin đang active. Script rolling-upgrade kiểm cả hai hàng và diễn tập lần hai với đăng ký tạm dừng trên database thử riêng.
+
+| Thời điểm cấp | Trước migration | Chạy song song sau migration | Chỉ còn v1.0.0 sau rollback |
+|---|---|---|---|
+| Trên v1.0.0, còn liên kết cũ hợp lệ | Bản cũ nhận | Cả hai bản nhận | Bản cũ nhận |
+| ID mới trên bản mới, chỉ tạo trong môi trường thử riêng | Chưa có | Bản mới nhận, bản cũ từ chối | Bản cũ từ chối |
+
+1. **Trước migration**, chủ plugin tạm dừng mọi đường đăng ký mới và đăng ký lại gọi `Machines.CreateEnrollmentInTx` trên mọi replica, kể cả tác vụ nền. Dùng cơ chế kiểm soát của ứng dụng, chờ giao dịch đang chạy kết thúc và giữ khả năng thu hồi. Không tắt plugin hoặc rút grant để thay thế vì thao tác đó có thể thu hồi credential. Nếu không kiểm soát được các đường cấp, dừng triển khai.
+2. **Trong cửa sổ rollback**, người trực đối chiếu tập ID theo plugin với mốc trước migration và kiểm nhật ký cấp thành công, gồm cả đăng ký lại. Kiểm lại trước khi chuyển traffic hoặc quay lui. Không chỉ so tổng số, không ghi token vào biên bản. Nếu có lần cấp mới hoặc thiếu bằng chứng, không quay về tag. Giữ traffic runner trên bản tương thích và triển khai bản vá tiến.
+3. **Kết thúc**, nếu quay lui, giữ tạm dừng đến khi kiểm tra runner cũ trên toàn bộ pod cũ và xác nhận đường cấp hoạt động với schema mới trong môi trường thử. Nếu đi tiếp, loại hết pod cũ và đóng cửa sổ quay về v1.0.0. Chỉ người phụ trách phát hành cùng chủ plugin mới cho mở lại sau khi ghi nhận phiên bản, kết quả đối chiếu và quyết định.
+
 **Kiểm tra binary cũ trên schema mới.** Chạy `tools/contract/rolling-upgrade.sh` từ gốc repo với lịch sử Git đầy đủ, Go theo go.mod, Docker, Bash, jq, curl, OpenSSL và hai cổng trống 18081, 18082. Job CI `rolling-upgrade` dùng cùng lệnh.
 
 Mốc so sánh là tag phát hành mới nhất, hiện là `v1.0.0`; gắn tag mới thì đổi `baseline` sang tag đó. `ROLLING_BASELINE` ghi đè tạm thời. Script so version migration core mới nhất của mốc với của cây mã: `migrate` cũ phải tới version của mốc, `migrate` mới tới version của cây mã, rollback không đổi schema. Khi không có migration core mới, hai pod chạy chung schema của mốc. Khi đổi mốc, bảo đảm `tools/contract/testdata/rolling-server` (lõi, inventory và một plugin fixture có một route máy, một job) biên dịch được trên mốc: script chép thư mục này vào cây mã cũ.
@@ -39,7 +50,7 @@ Mốc so sánh là tag phát hành mới nhất, hiện là `v1.0.0`; gắn tag 
 Script tạo PostgreSQL 16 và Redis 7.2 tạm, tách role migrate và app theo `deploy/db-roles.sql`, chạy cả hai server với TLS trực tiếp và CA máy, rồi kiểm:
 
 - Nhóm: hai bản đọc được nhóm do nhau tạo.
-- Request máy (mTLS và token runner): bản cũ trước và sau khi migrate, bản mới, và bản cũ sau rollback.
+- Request máy với credential đã cấp trước migration (mTLS và token runner): bản cũ trước và sau khi migrate, bản mới, và bản cũ sau rollback.
 - Job: pod cũ bị kill giữa chừng thì pod mới nhận lại lease; lease đang sống không bị pod khác lấy; 40 job với hai pod chạy đúng một lần.
 - `Idempotency-Key` trên route trả secret (tạo token service account): key dùng lần đầu ở pod mới thì retry ở pod nào cũng không tạo token thứ hai. Key dùng lần đầu ở pod cũ (mốc không có `NoReplayStore`) thì retry có thể chạy lại và tạo token mới, nhưng không trả lại token đầu.
 - Rollback image: chỉ chạy lại server cũ trên schema mới.

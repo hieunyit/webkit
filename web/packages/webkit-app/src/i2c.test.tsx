@@ -386,6 +386,12 @@ describe('I2c: hệ thống', () => {
     expect(calls.some((c) => c.method === 'GET' && c.path.startsWith('/jobs/'))).toBe(false);
   });
 
+  it('mô tả riêng hai lịch sử nhập và xuất khi chưa có dữ liệu', async () => {
+    setup({ entry: '/admin/system?tab=data-history', permissions: ['system:manage'] });
+    expect(await screen.findByText(/Chưa có lượt nhập CSV/)).toBeVisible();
+    expect(await screen.findByText(/Chưa có lượt xuất chạy nền/)).toBeVisible();
+  });
+
   it('chi tiết job: GET /jobs/{id}', async () => {
     const { calls } = setup({
       entry: '/admin/system?tab=jobs',

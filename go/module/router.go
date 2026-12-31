@@ -6,7 +6,8 @@ import (
 )
 
 // Router is the route-registration surface a module sees. Paths are relative to /api/v1.
-// Every route MUST get exactly one of Require(...), Authenticated() or Public(); otherwise the app refuses to start.
+// Ordinary routes MUST get exactly one of Require(...), Authenticated() or Public(); otherwise the app refuses to start.
+// An experimental machine POST uses MachineOnly with one runner permission as its sole authorization option.
 type Router interface {
 	Handle(method, path string, h http.Handler, opts ...RouteOption)
 	GET(path string, h http.HandlerFunc, opts ...RouteOption)
@@ -96,8 +97,10 @@ func TransactionalReplay() RouteOption { return func(s *RouteSpec) { s.Transacti
 // It has no effect with TransactionalReplay() or MachineOnly(): those routes bypass the store entirely.
 func NoReplayStore() RouteOption { return func(s *RouteSpec) { s.NoReplayStore = true } }
 
-// MachineOnly registers a POST restricted to a verified machine with the given permission.
-// The handler must call Machines.RequireInTx on the locked target before committing.
+// MachineOnly registers a POST restricted to a verified machine with the scoped <plugin>:runner permission.
+// It adds the single runner permission to the route and enables TransactionalReplay.
+// The handler must call Deps.Machines.RequireInTx in the same transaction as the work.
+// See tools/contract/testdata/rolling-server/main.go for a working route and handler.
 //
 // Experimental: may change or be removed in a MINOR release (docs/en/guides/public-api.md, section Experimental).
 func MachineOnly(permission string) RouteOption {

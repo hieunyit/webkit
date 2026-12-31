@@ -240,8 +240,38 @@ func TestM_8_DocsChangelog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := mergedDoc(t, system.ModuleSpec{Module: "inventory", Spec: spec})
-	desc, _ := doc["info"].(map[string]any)["description"].(string)
+	smod := system.New()
+	if err := smod.SetRegistry(module.Registry{Modules: []module.Module{specModule{name: "inventory", spec: spec}}}); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	smod.DocsHandler("").ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/openapi.json", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("OpenAPI response status: %d", w.Code)
+	}
+	var doc struct {
+		Info struct {
+			Version     string `json:"version"`
+			Description string `json:"description"`
+			Changelog   []struct {
+				Version string   `json:"version"`
+				Changes []string `json:"changes"`
+			} `json:"x-changelog"`
+		} `json:"info"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Info.Changelog) == 0 || doc.Info.Changelog[0].Version != doc.Info.Version {
+		t.Fatalf("latest changelog entry must match %s", doc.Info.Version)
+	}
+	desc := doc.Info.Description
+	latest := strings.Join(doc.Info.Changelog[0].Changes, "\n")
+	for _, want := range []string{"/scope-kinds", "/scopes:search", "is_step_up_required", "type machine"} {
+		if !strings.Contains(latest, want) || !strings.Contains(desc, want) {
+			t.Errorf("latest and rendered changelogs must include %q", want)
+		}
+	}
 	for _, want := range []string{"## Changelog", "### core", "### inventory", "**1.0.0** (2026-12-15)", "include_hidden_count"} {
 		if !strings.Contains(desc, want) {
 			t.Fatalf("description lacks %q:\n%s", want, desc)

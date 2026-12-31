@@ -5,6 +5,12 @@
   "resources": {
     "title": "Resources",
     "description": "Manage servers, databases and infrastructure services",
+    "detail": "Resource details",
+    "back": "Back to resources",
+    "actions": "Actions",
+    "createSubmit": "Create resource",
+    "editShort": "Edit",
+    "editNamed": "Edit {{name}}",
     "create": "Add resource",
     "edit": "Edit resource",
     "importCsv": "Import CSV",
@@ -21,6 +27,15 @@
     "scopeLabel": "Scope",
     "summaryEmpty": "No resources yet",
     "summaryNoEnv": "Not set"
+  },
+  "kind": {
+    "server": "Server",
+    "database": "Database",
+    "cluster": "Cluster"
+  },
+  "status": {
+    "active": "Active",
+    "archived": "Archived"
   },
   "bulk": {
     "setEnv": "Change environment",

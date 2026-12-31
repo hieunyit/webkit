@@ -82,20 +82,26 @@ export function RolesSection({
         accessorKey: 'name',
         header: t('admin.colName'),
         cell: ({ row }) => (
-          <button
-            type="button"
-            className="text-left font-semibold text-[var(--wk-primary)] hover:underline"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpen(row.original.id);
-            }}
-          >
-            {row.original.name}
-          </button>
+          <div className="space-y-1 [overflow-wrap:anywhere]">
+            <button
+              type="button"
+              className="text-left font-semibold text-[var(--wk-primary)] hover:underline"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpen(row.original.id);
+              }}
+            >
+              {row.original.name}
+            </button>
+            <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] md:hidden">
+              {t('admin.colDescription')} · {roleDescription(row.original) || '—'}
+            </p>
+          </div>
         ),
       },
       {
         id: 'description',
+        meta: { hideOnMobile: true },
         accessorFn: (r) => roleDescription(r),
         header: t('admin.colDescription'),
         cell: ({ row }) => roleDescription(row.original) || '—',

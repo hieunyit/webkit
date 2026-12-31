@@ -23,14 +23,14 @@ export function ErrorShell({
   testId: string;
 }) {
   return (
-    <div className="flex min-h-[60vh] items-center justify-center p-6" data-testid={testId}>
-      <Card className="flex min-h-[300px] w-full max-w-[440px] flex-col items-center justify-center gap-3 p-8 text-center">
+    <div className="flex min-h-[60vh] items-center justify-center py-8 sm:px-6" data-testid={testId}>
+      <Card className="flex min-h-[300px] w-full max-w-[440px] flex-col items-center justify-center gap-4 p-5 text-center sm:p-9 [overflow-wrap:anywhere]">
         <span
-          className={`flex h-12 w-12 items-center justify-center rounded-full bg-[var(--wk-subtle)] ${iconToneClass}`}
+          className={`flex h-14 w-14 items-center justify-center rounded-[var(--wk-r-3)] ring-1 ring-[var(--wk-border)] bg-[var(--wk-subtle)] ${iconToneClass}`}
         >
           {icon}
         </span>
-        <h1 className="text-[length:var(--wk-text-lg)] font-semibold leading-7 text-[var(--wk-fg)]">
+        <h1 className="text-[length:var(--wk-text-xl)] tracking-tight font-semibold leading-7 text-[var(--wk-fg)]">
           {title}
         </h1>
         <p className="max-w-[340px] text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">

@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { Plus } from 'lucide-react';
 import { datePlus } from '../../lib/formDates';
 import { DateInput } from '../../lib/DateInput';
 import { SubjectPicker } from '../../lib/SubjectPicker';
@@ -52,15 +53,14 @@ interface HubCreateProps {
   onCreateOpenChange: (open: boolean) => void;
 }
 
-export function SsoSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
+export function SsoSection() {
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
   const { toast } = useToast();
   const canSystem = usePermission('system:manage');
   const canGroup = usePermission('group:manage');
-  const openCreate = createOpen;
-  const setOpenCreate = onCreateOpenChange;
+  const [openCreate, setOpenCreate] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<IdpGroupMapping | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const idem = useIdempotencyKey(openCreate);
@@ -74,6 +74,11 @@ export function SsoSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
     )).rows,
     enabled: canSystem.allowed,
   });
+  // A group manager can enter an IdP identifier without system permissions.
+  const noProviders = canSystem.allowed && providersQuery.isSuccess && providersQuery.data.length === 0;
+  const canCreateMapping = canGroup.allowed && (
+    !canSystem.allowed || (providersQuery.isSuccess && providersQuery.data.length > 0)
+  );
   const mappingsQuery = useQuery({
     queryKey: ['admin', 'sso-group-mappings', mappingToken],
     queryFn: () => api.GET('/sso-group-mappings', { query: { page_token: mappingToken || undefined } }),
@@ -227,7 +232,8 @@ export function SsoSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
     <div className="space-y-6">
       {canSystem.allowed && (
         <div className="space-y-3">
-          <ListPage
+          <Alert variant="info">{t(noProviders ? 'admin.ssoSetupRequired' : 'admin.ssoProvidersNote')}</Alert>
+          {!noProviders && <ListPage
             headingLevel={2}
             title={t('admin.ssoProvidersTitle')}
             tableProps={{
@@ -239,13 +245,19 @@ export function SsoSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
               error: providersQuery.error,
               onRetry: () => void providersQuery.refetch(),
             }}
-          />
-          <Alert variant="info">{t('admin.ssoProvidersNote')}</Alert>
+          />}
         </div>
       )}
-      <ListPage
+      {canGroup.allowed && <ListPage
         headingLevel={2}
         title={t('admin.mappingsTitle')}
+        description={t('admin.ssoMappingsHelp')}
+        primaryAction={canCreateMapping ? (
+          <Button onClick={() => setOpenCreate(true)}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            {t('admin.addMapping')}
+          </Button>
+        ) : undefined}
         tableProps={{
           tableId: 'admin.sso-mappings',
           data: mappingsQuery.data?.items ?? [],
@@ -253,14 +265,13 @@ export function SsoSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
           isLoading: mappingsQuery.isLoading,
           error: mappingsQuery.error,
           onRetry: () => void mappingsQuery.refetch(),
-          onCreate: canGroup.allowed ? () => setOpenCreate(true) : undefined,
-          createLabel: t('admin.addMapping'),
+          emptyTitle: t('admin.ssoMappingsEmpty'),
           ...mappingPager,
         }}
-      />
+      />}
 
       <FormDialog
-        open={openCreate}
+        open={openCreate && canCreateMapping}
         onClose={() => setOpenCreate(false)}
         title={t('admin.addMapping')}
         isSubmitting={form.formState.isSubmitting}
@@ -438,8 +449,8 @@ export function ScimSection({ createOpen, onCreateOpenChange }: HubCreateProps) 
         footer={<Button onClick={() => setCreated(null)}>{t('app.close')}</Button>}
       >
         {created?.token && (
-          <div className="break-all rounded-[var(--wk-r-2)] bg-[var(--wk-subtle)] p-3">
-            <CopyableValue value={created.token} />
+          <div className="min-w-0 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-subtle)] p-3 [overflow-wrap:anywhere]">
+            <CopyableValue value={created.token} className="break-all text-[length:var(--wk-text-sm)]" />
           </div>
         )}
       </Dialog>

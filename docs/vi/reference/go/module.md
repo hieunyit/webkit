@@ -50,7 +50,7 @@ type Router interface {
 }
 ```
 
-`path` tính từ `/api/v1`; framework không tự thêm tên module. Mỗi route phải có **đúng một** trong `Require`, `Authenticated`, `Public`, nếu không app từ chối khởi động.
+`path` tính từ `/api/v1`; framework không tự thêm tên module. Mỗi route thường phải có **đúng một** trong `Require`, `Authenticated`, `Public`, nếu không app từ chối khởi động.
 
 | Option | Router làm gì |
 |---|---|
@@ -67,6 +67,14 @@ type Router interface {
 | `WithMiddleware(mws...)` | Chạy sau xác thực và kiểm quyền, ngay quanh handler. |
 | `NoReplayStore()` | Response chứa bí mật một lần: không lưu để replay theo `Idempotency-Key`. |
 | `Summary(text)` | Mô tả route. |
+
+Tuỳ chọn thử nghiệm `module.MachineOnly` cấp quyền cho route POST của máy bằng một quyền theo phạm vi `<plugin>:runner`. Tuỳ chọn tự thêm quyền này và bật xử lý yêu cầu lặp trong giao dịch. Dùng nó làm tuỳ chọn cấp quyền duy nhất. Handler phải gọi `Deps.Machines.RequireInTx` trong cùng giao dịch với thao tác được bảo vệ.
+
+```go
+r.POST("/rollfix/claim", p.claim, module.MachineOnly("rollfix:runner"))
+```
+
+Xem [fixture kiểm nâng cấp cuốn chiếu](../../../../tools/contract/testdata/rolling-server/main.go) để đối chiếu route và giao dịch.
 
 Lỗi: không có actor là 401 `unauthenticated`; thiếu quyền là 403 `permission_denied` kèm `required_permission`. Từ chối một thao tác ghi được ghi audit `authz.permission_denied`; GET bị từ chối thì không.
 

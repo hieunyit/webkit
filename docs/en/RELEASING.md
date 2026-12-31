@@ -1,6 +1,6 @@
 # Releasing webkit
 
-> **STATUS:** the first release is 1.0.0 (tag `v1.0.0`): CI builds, scans and signs the Go module and the GHCR image when a tag is pushed.
+> The Go module is available from the public repository. The image publish job runs after CI passes on a pushed release tag.
 > The npm packages and the Helm chart are still on hold by the project owner's decision: `.github/workflows` has no publish workflow.
 > Do not run the npm and Helm `publish`/`push` commands below until there is a decision to activate them.
 
@@ -11,7 +11,7 @@ Planned targets:
 | Go module | Public GitHub repository | `github.com/hieunyit/webkit` (tag `vX.Y.Z`) |
 | npm packages | GitHub Packages (`https://npm.pkg.github.com`) | `@hieunyit/webkit-core`, `@hieunyit/webkit-ui`, `@hieunyit/webkit-app`, `@hieunyit/webkit-testkit` |
 | Scaffold CLI | GitHub Packages | `@hieunyit/create-webkit-app` (`tools/create-webkit-app`, outside the workspaces) |
-| Image | GHCR | `ghcr.io/hieunyit/webkit` (CI already builds/signs the image when a `v*` tag is pushed) |
+| Image | GHCR | `ghcr.io/hieunyit/webkit` |
 | Helm chart | GHCR (OCI) | `oci://ghcr.io/hieunyit/charts/webkit` |
 
 Versions and how the products relate: [COMPATIBILITY.md](COMPATIBILITY.md#version-policy).
@@ -166,12 +166,21 @@ Every PR that adds a `### Breaking` section to the CHANGELOG must update [guides
 3. Commit "Release vX.Y.Z". When CI on the PR is green, merge with a merge commit. Do not tag before merging: a tag always goes on a commit
    that is already on `master`, because the Go proxy keeps a version forever and a tag cannot be moved. After the merge, run
    `Perf large (pre-release)` on `master` (required, see below) and wait until CI on `master` is green for exactly that merge commit.
-4. Tag that merge commit `vX.Y.Z` and push. The `build-image` job rejects a tag that is not on `master`. CI builds the image, scans it with Trivy, pushes `ghcr.io/hieunyit/webkit:X.Y.Z` only if the scan passes, then produces the SBOM and the cosign signature.
-5. Release workflow (still to be written; npm is on hold, see `WEB_PUBLISHED` in section 2): `changeset publish`, publish `create-webkit-app`, `helm package` + `helm push`,
+4. Tag that merge commit `vX.Y.Z` and push. The `build-image` job checks the tag is on `master`, scans the local image with Trivy and creates the SPDX SBOM. After `ci-gate` succeeds, `publish` checks the build artifacts and pushes a candidate. It signs the image digest and attests the SBOM with keyless Cosign. The job verifies both before publishing the version tag, commit tag and, for stable versions, `latest`.
+5. Release workflow (planned, npm and Helm are on hold, see `WEB_PUBLISHED` in section 2): run `changeset publish`, publish `create-webkit-app`, run `helm package` and `helm push`, and
    create the GitHub release with its CHANGELOG section.
 6. Check: `go list -m github.com/hieunyit/webkit@vX.Y.Z`, `npm view @hieunyit/webkit-core@X.Y.Z`,
    `helm show chart oci://ghcr.io/hieunyit/charts/webkit --version X.Y.Z`, then generate a project with
    `create-webkit-app` and build it.
+
+### Verifying release artifacts
+
+| Evidence | How to verify it |
+|---|---|
+| Git tag | Check the annotated `vX.Y.Z` tag points to the intended commit on `master`. The release commands create an annotated tag and CI checks its ancestry. |
+| Go module | Fetch `github.com/hieunyit/webkit@vX.Y.Z` with Go's default checksum database enabled. The Go tool verifies the module content against `sum.golang.org`. |
+| Image | Take the registry digest from the publish job summary. Cosign verifies the keyless signature for the CI workflow identity on the release tag. |
+| SBOM | Cosign verifies the SPDX JSON attestation for the same image digest and workflow identity. The publish job checks that its predicate equals the SPDX JSON generated from the scanned image. |
 
 ### Large performance check (required before tagging)
 

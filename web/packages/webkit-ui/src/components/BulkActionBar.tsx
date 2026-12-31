@@ -43,11 +43,11 @@ export function BulkActionBar({ count, countLabel, actions, onClear, className }
         }
       }}
       className={cn(
-        'sticky bottom-4 z-20 flex flex-wrap items-center gap-1 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] py-1 pl-4 pr-2 text-[length:var(--wk-text-sm)] [box-shadow:var(--wk-shadow-2)]',
+        'sticky bottom-4 z-20 flex flex-wrap items-center gap-2 rounded-[var(--wk-r-3)] border border-[var(--wk-primary)] bg-[var(--wk-surface)] py-3 pl-4 pr-3 text-[length:var(--wk-text-sm)] [box-shadow:var(--wk-shadow-2)]',
         className,
       )}
     >
-      <span className="mr-2 font-semibold text-[var(--wk-fg)]" aria-live="polite" data-testid="wk-bulk-count">
+      <span className="mr-2 rounded-[var(--wk-r-1)] bg-[var(--wk-primary-soft)] px-2.5 py-1 font-semibold tabular-nums text-[var(--wk-primary)]" aria-live="polite" data-testid="wk-bulk-count">
         {countLabel ?? t('app.selectedCount', { count })}
       </span>
       <span className="mr-1 h-5 w-px bg-[var(--wk-border)]" aria-hidden="true" />
@@ -74,7 +74,7 @@ export function BulkActionBar({ count, countLabel, actions, onClear, className }
         aria-label={t('bulk.clearSelection')}
         title={`${t('bulk.clearSelection')} (Esc)`}
         onClick={onClear}
-        className="ml-auto inline-flex h-7 w-7 items-center justify-center rounded-[var(--wk-r-1)] text-[var(--wk-muted-fg)] hover:bg-[var(--wk-subtle)] hover:text-[var(--wk-fg)]"
+        className="ml-auto inline-flex h-8 w-8 items-center justify-center rounded-[var(--wk-r-1)] text-[var(--wk-muted-fg)] hover:bg-[var(--wk-subtle)] hover:text-[var(--wk-fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]"
       >
         <X className="h-4 w-4" aria-hidden="true" />
       </button>

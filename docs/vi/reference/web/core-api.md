@@ -100,6 +100,16 @@ export function errorLine(err: unknown, t: ErrorTranslate): string {
 
 `createTypedClient<paths>(client)` trả `TypedClient<paths>` với `GET/POST/PUT/PATCH/DELETE`. `fillPath(template, path)` thay và mã hoá tham số đường dẫn. Kiểu phụ: `HttpMethod`, `PathsFor`, `TypedInit`, `TypedInitFor`, `TypedResponse`.
 
+Dùng `createStrictTypedClient(api)` cho endpoint lõi hoặc `createStrictTypedClient<PluginPaths>(api)` với kiểu đường dẫn sinh từ spec của plugin. Wrapper yêu cầu `init` khi operation có tham số đường dẫn, tham số query hoặc body bắt buộc. Nó dùng chung transport và cách xử lý lỗi với client hiện tại.
+
+```ts
+import { createStrictTypedClient, type WebkitApiClient } from '@hieunyit/webkit-core';
+
+export function searchScopes(api: WebkitApiClient, kind: string) {
+  return createStrictTypedClient(api).GET('/scopes:search', { query: { kind } });
+}
+```
+
 ```tsx
 import { fillPath, serializeQuery, generateIdempotencyKey } from '@hieunyit/webkit-core';
 

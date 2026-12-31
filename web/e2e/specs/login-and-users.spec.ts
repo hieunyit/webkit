@@ -101,6 +101,15 @@ test('axe (kể cả tương phản): chi tiết người dùng, menu thao tác,
     // Popup render trong portal ngoài landmark: quy tắc `region` không áp dụng cho nội dung nổi.
     const builder = new AxeBuilder({ page });
     await expect(page.locator('html')).toHaveAttribute('data-theme', st.theme); // đo đúng nền đang kiểm
+    // Đo màu khi popup đã mở hẳn: giữa hiệu ứng mở, axe thấy màu pha với nền và báo sai tương phản.
+    await page.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+          .map((a) => a.finished.catch(() => undefined)),
+      ),
+    );
     const r = await (opts.popup ? builder.disableRules(['region']) : builder).analyze();
     expect(r.violations.map((v) => `${label} ${v.id}: ${v.nodes.map((n) => n.target).join(',')}`)).toEqual([]);
   };

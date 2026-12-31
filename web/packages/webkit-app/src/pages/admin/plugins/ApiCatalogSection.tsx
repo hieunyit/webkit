@@ -107,32 +107,46 @@ export default function ApiCatalogSection() {
         cell: ({ row }) => {
           const summary = summaryOf(row.original);
           return (
-            <div className="min-w-0">
+            <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
               <code className="text-[length:var(--wk-text-xs)]">{row.original.path}</code>
               {summary && (
-                <div className="truncate text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{summary}</div>
+                <div className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{summary}</div>
               )}
+              {row.original.plugin && isPluginEnabled(enabled, row.original.plugin) === false && (
+                <Badge variant="warning">{t('plugins.api.pluginOff')}</Badge>
+              )}
+              <div className="flex flex-wrap items-center gap-1 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] md:hidden">
+                <span>{t('plugins.api.plugin')} · {row.original.plugin || t('plugins.api.core')}</span>
+                {row.original.deprecated && (
+                  <Badge variant="danger">{t('plugins.api.deprecated')}</Badge>
+                )}
+                {row.original.deprecated && row.original.sunset && (
+                  <span>{t('plugins.api.sunset', { date: row.original.sunset })}</span>
+                )}
+                {row.original.permission && (
+                  <code className="basis-full">{t('plugins.api.permission')} · {row.original.permission}</code>
+                )}
+              </div>
             </div>
           );
         },
       },
       {
         id: 'permission',
+        meta: { hideOnMobile: true },
         accessorKey: 'permission',
         header: t('plugins.api.permission'),
-        cell: ({ getValue }) => <code className="text-[length:var(--wk-text-xs)]">{String(getValue() || '—')}</code>,
+        cell: ({ getValue }) => <code className="text-[length:var(--wk-text-xs)] [overflow-wrap:anywhere]">{String(getValue() || '—')}</code>,
       },
       {
         id: 'plugin',
+        meta: { hideOnMobile: true },
         accessorKey: 'plugin',
         header: t('plugins.api.plugin'),
         cell: ({ row }) =>
           row.original.plugin ? (
             <span className="flex flex-wrap items-center gap-1">
               <Badge className="font-mono">{row.original.plugin}</Badge>
-              {isPluginEnabled(enabled, row.original.plugin) === false && (
-                <Badge variant="warning">{t('plugins.api.pluginOff')}</Badge>
-              )}
             </span>
           ) : (
             <span className="text-[var(--wk-muted-fg)]">{t('plugins.api.core')}</span>
@@ -140,6 +154,7 @@ export default function ApiCatalogSection() {
       },
       {
         id: 'deprecated',
+        meta: { hideOnMobile: true },
         accessorKey: 'deprecated',
         header: t('plugins.api.deprecated'),
         cell: ({ row }) =>

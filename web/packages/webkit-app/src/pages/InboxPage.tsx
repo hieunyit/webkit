@@ -32,7 +32,7 @@ export default function InboxPage() {
     },
   });
 
-  const markReadMutate = markRead.mutate;
+  const { mutate: markReadMutate, isPending: markingRead } = markRead;
   const items = useMemo(() => query.data?.items ?? [], [query.data]);
   type Note = (typeof items)[number];
   const columns = useMemo<ColumnDef<Note, any>[]>(
@@ -43,29 +43,38 @@ export default function InboxPage() {
         enableSorting: false,
         cell: ({ row }) => {
           const n = row.original;
+          const title = n.type === 'core.job_finished'
+            ? n.title.replace(/: notify\.send_email$/, `: ${t('inbox.emailJobLabel')}`)
+            : n.title;
           return (
-            <div className="space-y-1">
+            <div className="min-w-0 space-y-1 py-1 [overflow-wrap:anywhere]">
               <div className="flex flex-wrap items-center gap-2">
                 {!n.is_read && (
                   <Badge variant="primary" dot>
                     {t('inbox.unreadBadge')}
                   </Badge>
                 )}
-                <span className="font-medium text-[var(--wk-fg)]">{n.title}</span>
+                <span className={n.is_read ? 'font-medium text-[var(--wk-fg)]' : 'font-semibold text-[var(--wk-fg)]'}>{title}</span>
               </div>
-              {n.body && <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{n.body}</p>}
+              {n.body && <p className="text-[length:var(--wk-text-sm)] leading-5 text-[var(--wk-muted-fg)]">{n.body}</p>}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] md:hidden">
+                <span>{enumLabel(t, 'notificationType', n.type)}</span>
+                <RelativeTime value={n.created_at} />
+              </div>
             </div>
           );
         },
       },
       {
         id: 'type',
+        meta: { hideOnMobile: true },
         header: t('inbox.colType'),
         enableSorting: false,
         cell: ({ row }) => <Badge>{enumLabel(t, 'notificationType', row.original.type)}</Badge>,
       },
       {
         id: 'created_at',
+        meta: { hideOnMobile: true },
         header: t('admin.colTime'),
         enableSorting: false,
         cell: ({ row }) => <RelativeTime value={row.original.created_at} className="text-[length:var(--wk-text-xs)]" />,
@@ -76,13 +85,13 @@ export default function InboxPage() {
         enableSorting: false,
         cell: ({ row }) =>
           row.original.is_read ? null : (
-            <Button size="sm" variant="ghost" onClick={() => markReadMutate({ ids: [row.original.id] })}>
+            <Button size="sm" variant="ghost" className="text-[var(--wk-primary)] max-md:h-auto max-md:w-20 max-md:whitespace-normal max-md:px-1 max-md:py-2" disabled={markingRead} onClick={() => markReadMutate({ ids: [row.original.id] })}>
               {t('inbox.markRead')}
             </Button>
           ),
       },
     ],
-    [t, markReadMutate],
+    [t, markReadMutate, markingRead],
   );
 
   return (
@@ -100,12 +109,12 @@ export default function InboxPage() {
           },
         },
       ]}
-      primaryAction={
+      primaryAction={query.isSuccess && (items.length > 0 || unreadOnly) ? (
         <Button variant="outline" disabled={markRead.isPending} onClick={() => markRead.mutate({ all: true })}>
           <CheckCheck className="h-4 w-4" aria-hidden="true" />
           {t('inbox.markAllRead')}
         </Button>
-      }
+      ) : undefined}
       tableProps={{
         tableId: 'me.inbox',
         data: items,

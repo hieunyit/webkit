@@ -77,17 +77,17 @@ export default function EnrollMfaPage() {
         <div className="space-y-4">
           <Alert variant="warning">{t('auth.recoveryCodesWarning')}</Alert>
           <RecoveryCodesList codes={recoveryCodes} />
-          <Button size="lg" className="w-full" onClick={() => void navigate({ to: returnTo as any })}>
+          <Button size="lg" className="min-h-11 w-full whitespace-normal" onClick={() => void navigate({ to: returnTo as any })}>
             {t('auth.continueToApp')}
           </Button>
           {/* Passkey chỉ đăng ký được khi phiên đã active (POST /me/mfa-factors): đưa tới Cài đặt › Bảo mật. */}
-          <Button variant="outline" size="lg" className="w-full" onClick={() => void navigate({ to: '/settings/security' })}>
+          <Button variant="outline" size="lg" className="min-h-11 w-full whitespace-normal" onClick={() => void navigate({ to: '/settings/security' })}>
             {t('auth.enrollAddPasskey')}
           </Button>
         </div>
       ) : (
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
-          <div className="flex items-start gap-4">
+          <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
             <QrCode value={otpUri} label={t('auth.enrollQrLabel')} />
             <div className="flex min-w-0 flex-1 flex-col gap-2 text-[length:var(--wk-text-xs)] leading-4 text-[var(--wk-fg)]">
               <span>{t('auth.enrollStep1')}</span>
@@ -113,7 +113,7 @@ export default function EnrollMfaPage() {
             )}
           />
 
-          <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting} aria-busy={form.formState.isSubmitting || undefined}>
+          <Button type="submit" size="lg" className="min-h-11 w-full whitespace-normal" disabled={form.formState.isSubmitting} aria-busy={form.formState.isSubmitting || undefined}>
             {form.formState.isSubmitting ? t('app.loading') : t('auth.enrollConfirmAndView')}
           </Button>
 

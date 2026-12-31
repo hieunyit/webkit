@@ -16,11 +16,19 @@ Phụ thuộc một chiều: module -> `go/module` + `go/platform/*` (bề mặt
 
 ## Interface chính (`go/module`)
 - `Module`: Name, Permissions, Migrations, Routes, Jobs, Events, AuditActions, Settings, Extensions, Init(ctx, Deps). Nhúng `module.Base` để có sẵn rỗng.
-- `Router`: GET/POST/PUT/PATCH/DELETE/Handle/Group; mỗi route PHẢI có đúng một trong `module.Require(perms...)`, `module.Authenticated()` (chỉ cần đăng nhập, vd. /me/*; quyền theo phạm vi kiểm trong handler) hoặc `module.Public()`; tuỳ chọn `module.Scoped(func(r)(*ScopeRef,error))`. Khung tự gọi `Authz.Check` cho Require (cần `Actor` trong ctx, nếu không trả 401).
+- `Router`: GET/POST/PUT/PATCH/DELETE/Handle/Group; mỗi route thường PHẢI có đúng một trong `module.Require(perms...)`, `module.Authenticated()` (chỉ cần đăng nhập, vd. /me/*; quyền theo phạm vi kiểm trong handler) hoặc `module.Public()`; tuỳ chọn `module.Scoped(func(r)(*ScopeRef,error))`. Khung tự gọi `Authz.Check` cho Require (cần `Actor` trong ctx, nếu không trả 401).
 - `Deps`: `DB *pgxpool.Pool`, `Tx TxRunner`(WithTx), `Authz`(Check, ScopeFilter), `Audit`(InTx), `Users`(Get, GetMany), `Jobs`(Enqueue(ctx, tx, req)), `Events`(Publish(ctx, tx, type, data)), `Notify`(Send(ctx, tx, n)), `Settings`(Get, GetInto), `Config`, `Log`, `Clock`.
 - Context: `module.WithActor(ctx, Actor)` / `ActorFrom(ctx)` do middleware xác thực đặt. `*PermissionError` (errors.Is `ErrPermissionDenied`).
 - `Extensions`: Search, Ownership, Scope, ImportKinds, ExportKinds, Notifications, SavedFilters (interface/struct trong `ext.go`).
 - Tuỳ chọn cho component: `ServiceProvider.Provide(*Deps)`, `RegistryAware.SetRegistry(Registry)`, `Runner.Run(ctx)`, `CoreComponent`.
+
+Tuỳ chọn thử nghiệm `module.MachineOnly` cấp quyền cho route POST của máy bằng một quyền theo phạm vi `<plugin>:runner`. Tuỳ chọn tự thêm quyền này và bật xử lý yêu cầu lặp trong giao dịch. Dùng nó làm tuỳ chọn cấp quyền duy nhất. Handler phải gọi `Deps.Machines.RequireInTx` trong cùng giao dịch với thao tác được bảo vệ.
+
+```go
+r.POST("/rollfix/claim", p.claim, module.MachineOnly("rollfix:runner"))
+```
+
+Xem [fixture kiểm nâng cấp cuốn chiếu](../../tools/contract/testdata/rolling-server/main.go) để đối chiếu route và giao dịch.
 
 ## Component lõi
 `go/webkit/defaults.go` ghép các component lõi bằng `UseCore` theo đúng thứ tự trong danh sách `mods` (thứ tự này là thứ tự Provide/SetRegistry/Init). Bảng dưới liệt kê đủ từng phần tử của `mods`; khi thêm hoặc bớt component, sửa `mods` và bảng này, không ghi số tổng ở nơi khác.
@@ -55,7 +63,7 @@ Mỗi gói lõi export `func Component() module.Module` (Name kiểu `auth`, `ia
 app := webkit.New(cfg).UseCore(rbac.Component(), audit.Component(), auth.Component() /*...*/)
 ```
 `UseCore` khác `Use`: (1) schema `core`, MỘT bảng goose `core.goose_db_version`, migration nằm trong `go/internal/migrations/core/` (Migrations() trả nil); (2) Init trước module; (3) thứ tự đăng ký = thứ tự Provide/SetRegistry/Init.
-Vòng đời `Build`: kiểm tên + trùng (quyền, job, subscription, audit action, setting key, route `METHOD path`) + route thiếu Require/Public -> lỗi khởi động; sau đó `Provide` (core điền `d.Authz`, `d.Audit`... vào Deps dùng chung) -> `SetRegistry` (core nhận toàn bộ quyền/job/event/setting/route/extension của mọi component, vd. rbac đồng bộ quyền vào DB, jobs lấy handler) -> `Init` (mỗi component nhận bản sao Deps kèm Config `modules.<name>` và Log gắn nhãn) -> `Runner.Run` (worker) + HTTP. Middleware chung gắn bằng `app.Middleware(...)`, route ngoài /api/v1 (healthz, metrics, SPA) bằng `app.Mount`.
+Vòng đời `Build`: kiểm tên + trùng (quyền, job, subscription, audit action, setting key, route `METHOD path`) + cấu hình cấp quyền route không hợp lệ -> lỗi khởi động; sau đó `Provide` (core điền `d.Authz`, `d.Audit`... vào Deps dùng chung) -> `SetRegistry` (core nhận toàn bộ quyền/job/event/setting/route/extension của mọi component, vd. rbac đồng bộ quyền vào DB, jobs lấy handler) -> `Init` (mỗi component nhận bản sao Deps kèm Config `modules.<name>` và Log gắn nhãn) -> `Runner.Run` (worker) + HTTP. Middleware chung gắn bằng `app.Middleware(...)`, route ngoài /api/v1 (healthz, metrics, SPA) bằng `app.Mount`.
 Gói lõi cần phục vụ route lõi thì implement `Routes(r)` như module thường (path tương đối `/api/v1`). Gói lõi chỉ cung cấp dịch vụ (vd. audit) có thể không có route.
 Lỗi API: luôn `apierr.Write(w, r, err)` / `httpx.Fail`; `apierr.New(code)`, `PermissionDenied`, `Validation(...)`, `apierr.Register(code, status, title)` cho mã mới.
 

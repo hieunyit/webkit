@@ -27,16 +27,28 @@ export function PermissionsCatalog() {
         id: 'code',
         accessorKey: 'code',
         header: t('admin.rbac.colPermission'),
-        cell: ({ getValue }) => <code className="font-mono text-[length:var(--wk-text-xs)]">{String(getValue())}</code>,
+        cell: ({ row: { original: entry } }) => (
+          <div className="space-y-1 [overflow-wrap:anywhere]">
+            <code className="font-mono text-[length:var(--wk-text-xs)] font-medium">{entry.code}</code>
+            <p className="text-[var(--wk-muted-fg)] md:hidden">
+              {t('admin.colDescription')} · {loc(entry.description) || '—'}
+            </p>
+          </div>
+        ),
       },
-      { id: 'description', accessorFn: (p) => loc(p.description), header: t('admin.colDescription') },
+      { id: 'description', meta: { hideOnMobile: true }, accessorFn: (p) => loc(p.description), header: t('admin.colDescription') },
       {
         id: 'module',
         accessorFn: (p) => p.plugin ?? p.module,
         header: t('admin.rbac.colModule'),
         cell: ({ row }) => (
-          <span className="flex flex-wrap items-center gap-1">
+          <span className="flex flex-wrap items-center gap-1 [overflow-wrap:anywhere]">
             {row.original.plugin ?? row.original.module}
+            {row.original.is_global_only && (
+              <Badge variant="warning" className="h-auto min-h-6 whitespace-normal md:hidden" title={t('admin.rbac.globalOnlyHint')}>
+                {t('admin.rbac.globalOnly')}
+              </Badge>
+            )}
             {row.original.plugin && <Badge>{t('rolePerm.pluginTag')}</Badge>}
             {row.original.is_plugin_disabled && (
               <Badge variant="warning" title={t('rolePerm.pluginOffHint')}>
@@ -48,6 +60,7 @@ export function PermissionsCatalog() {
       },
       {
         id: 'is_global_only',
+        meta: { hideOnMobile: true },
         accessorKey: 'is_global_only',
         header: t('admin.colScope'),
         cell: ({ getValue }) =>

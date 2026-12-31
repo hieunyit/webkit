@@ -10,6 +10,15 @@ import { downloadExport } from '../../../dataio/api';
 
 const tone = (s: string) => (s === 'succeeded' || s === 'ready' ? 'success' : s === 'failed' ? 'danger' : 'default');
 
+function HistoryEmpty({ title, description }: { title: string; description: string }) {
+  return (
+    <section className="rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-4 py-5 sm:px-6 sm:py-6">
+      <h2 className="font-semibold text-[var(--wk-fg)]">{title}</h2>
+      <p className="mt-2 max-w-prose text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{description}</p>
+    </section>
+  );
+}
+
 function ImportsHistory() {
   const { t } = useTranslation('core');
   const { api } = useAuth();
@@ -69,6 +78,9 @@ function ImportsHistory() {
     ],
     [t],
   );
+  if (!tok && query.isSuccess && query.data.items?.length === 0) {
+    return <HistoryEmpty title={t('admin.system.importsTitle')} description={t('admin.system.noImports')} />;
+  }
   return (
     <>
       <ListPage
@@ -110,7 +122,17 @@ function ExportsHistory() {
   const pager = useLocalPagination(tok, setTok, query.data?.next_page_token);
   const columns = useMemo<ColumnDef<ExportJob, any>[]>(
     () => [
-      { id: 'kind', accessorKey: 'kind', header: t('admin.colKind') },
+      {
+        id: 'kind',
+        accessorKey: 'kind',
+        header: t('admin.colKind'),
+        cell: ({ row: { original: { kind } } }) => {
+          const label = kind === 'core.audit_events'
+            ? t('admin.auditLog')
+            : kind === 'core.users' ? t('admin.users.title') : kind;
+          return <span title={kind}>{label}</span>;
+        },
+      },
       { id: 'format', accessorKey: 'format', header: t('admin.system.format') },
       {
         id: 'status',
@@ -145,6 +167,9 @@ function ExportsHistory() {
     ],
     [t, api, toast],
   );
+  if (!tok && query.isSuccess && query.data.items?.length === 0) {
+    return <HistoryEmpty title={t('admin.system.exportsTitle')} description={t('admin.system.noExports')} />;
+  }
   return (
     <ListPage
       headingLevel={2}

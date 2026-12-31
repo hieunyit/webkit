@@ -48,8 +48,9 @@ type Config struct {
 type Builder struct {
 	cfg Config
 
-	mu    sync.Mutex
-	pools map[string]*pgxpool.Pool
+	mu        sync.Mutex
+	pools     map[string]*pgxpool.Pool
+	closeDone chan struct{}
 
 	syncMu   sync.Mutex
 	syncDone bool
@@ -174,6 +175,9 @@ func (b *Builder) BuildTrusted(ctx context.Context, id string, m *module.PluginM
 func (b *Builder) trustedPool(ctx context.Context, id string, size int, statementTimeout time.Duration) (*pgxpool.Pool, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.closeDone != nil {
+		return nil, errors.New("pluginiso: builder closed")
+	}
 	if p, ok := b.pools[id]; ok {
 		return p, nil
 	}
@@ -234,6 +238,9 @@ func (b *Builder) Guards(l module.PluginLimits) DBGuards {
 func (b *Builder) pool(ctx context.Context, id string, size int, statementTimeout time.Duration) (*pgxpool.Pool, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.closeDone != nil {
+		return nil, errors.New("pluginiso: builder closed")
+	}
 	if p, ok := b.pools[id]; ok {
 		return p, nil
 	}
@@ -281,15 +288,42 @@ func (b *Builder) IDs() []string {
 	return out
 }
 
-// Close releases every plugin pool (after Runners stopped, before the core pool closes).
-func (b *Builder) Close(context.Context) error {
+// Close detaches every pool once. pgx cannot interrupt Close, so the caller's
+// deadline bounds only the wait. Later callers may join the same drain.
+func (b *Builder) Close(ctx context.Context) error {
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	for id, p := range b.pools {
-		p.Close()
-		delete(b.pools, id)
+	done := b.closeDone
+	if done == nil {
+		done = make(chan struct{})
+		b.closeDone = done
+		pools := b.pools
+		b.pools = nil
+		b.mu.Unlock()
+
+		var wg sync.WaitGroup
+		for _, p := range pools {
+			wg.Go(p.Close)
+		}
+		if len(pools) == 0 {
+			close(done)
+		} else {
+			go func() { wg.Wait(); close(done) }()
+		}
+	} else {
+		b.mu.Unlock()
 	}
-	return nil
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		// A completed drain takes precedence over an expired worker budget.
+		select {
+		case <-done:
+			return nil
+		default:
+			return ctx.Err()
+		}
+	}
 }
 
 // syncSubscriptions writes this build's event subscriptions to core.event_subscriptions (core pool), once, so

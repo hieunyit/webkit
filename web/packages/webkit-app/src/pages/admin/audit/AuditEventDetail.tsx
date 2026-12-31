@@ -75,8 +75,8 @@ function ChangesTable({ changes }: { changes: Array<{ field: string; before?: un
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <>
-      <dt className="text-[var(--wk-muted-fg)]">{label}</dt>
-      <dd className="min-w-0 break-words">{children}</dd>
+      <dt className="text-[length:var(--wk-text-xs)] font-medium text-[var(--wk-muted-fg)] sm:text-[length:var(--wk-text-sm)]">{label}</dt>
+      <dd className="min-w-0 break-words font-medium text-[var(--wk-fg)]">{children}</dd>
     </>
   );
 }
@@ -116,7 +116,7 @@ export function AuditEventDetail({ eventId, onBack }: { eventId: string; onBack:
           <CardTitle>{t('admin.audit.general')}</CardTitle>
         </CardHeader>
         <CardContent>
-          <dl className="grid grid-cols-[160px_1fr] gap-y-2 text-[length:var(--wk-text-sm)]">
+          <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-[length:var(--wk-text-sm)] sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-y-3 [&_dd]:mb-3 sm:[&_dd]:mb-0">
             <Row label={t('admin.colTime')}>
               <RelativeTime value={e.occurred_at} />
             </Row>

@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { makeRepo, read, write, rm } from './helpers.mjs';
 import { missingGoDeps } from '../lib/util.mjs';
 
@@ -209,6 +210,45 @@ test('preflight skips (never passes) the steps without their tool; dev --once sy
     assert.doesNotMatch(read(root, 'plugins/assets/manifest.go'), /edited/);
   } finally {
     rm(root);
+  }
+});
+
+test('dev watch prints commands for the demo and standalone project roots', { timeout: 15000 }, async (t) => {
+  for (const standalone of [false, true]) {
+    await t.test(standalone ? 'standalone' : 'demo', async () => {
+      const root = repoWithAssets();
+      if (standalone) {
+        const main = read(root, 'web/apps/demo/src/main.tsx');
+        fs.rmSync(path.join(root, 'web/apps'), { recursive: true });
+        write(root, 'web/src/main.tsx', main);
+        write(root, 'web/package.json', JSON.stringify({ name: 'standalone', scripts: { dev: 'vite' } }));
+      }
+      const child = spawn(process.execPath, [bin, '--root', root, 'dev', 'assets', '--no-gen-api'], {
+        cwd: root,
+        env: { ...process.env, WEBKIT_ROOT: '', WEBKIT_PLUGIN_GO: 'none' },
+        signal: t.signal,
+      });
+      const exited = once(child, 'close');
+      try {
+        let output = '';
+        child.stdout.setEncoding('utf8');
+        for await (const chunk of child.stdout) {
+          output += chunk;
+          if (output.includes('Watching plugins/assets/')) break;
+        }
+        assert.match(output, /Watching plugins\/assets\//);
+        if (standalone) {
+          assert.match(output, /make migrate\n  make dev-server\n  make dev-web/);
+          assert.doesNotMatch(output, /webkit-demo/);
+        } else {
+          assert.match(output, /npm --prefix web run dev -w @hieunyit\/webkit-demo/);
+        }
+      } finally {
+        child.kill();
+        await exited;
+        rm(root);
+      }
+    });
   }
 });
 

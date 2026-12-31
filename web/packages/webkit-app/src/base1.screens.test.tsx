@@ -230,6 +230,20 @@ describe('Trang chủ', () => {
 });
 
 describe('Đăng nhập', () => {
+  it('đưa focus tới lỗi đăng nhập và giữ đường dẫn đặt lại mật khẩu', async () => {
+    start('/login', null, {
+      'GET /auth/sso/providers': () => json({ mode: 'off', providers: [] }),
+      'POST /auth/sessions': () => problem(401, 'invalid_credentials'),
+    });
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Email'), 'a@example.org');
+    await user.type(screen.getByLabelText('Mật khẩu'), 'bad-password');
+    await user.click(screen.getByRole('button', { name: 'Đăng nhập' }));
+    const summary = await screen.findByTestId('wk-form-error-summary');
+    expect(summary.parentElement).toHaveFocus();
+    expect(screen.getByRole('button', { name: /Quên mật khẩu/ })).toBeEnabled();
+  });
+
   it('nhãn môi trường lấy từ API công khai, không gọi /meta khi chưa đăng nhập', async () => {
     const { calls } = start('/login', null, {
       'GET /auth/sso/providers': () => json({ mode: 'off', providers: [], deploy_env: 'staging' }),

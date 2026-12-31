@@ -13,6 +13,11 @@ const DEFAULT_CSS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 
 /** Cặp [màu chữ/thành phần, màu nền, ngưỡng, mô tả]. Màu là tên token (không có tiền tố --wk-). */
 export const PAIRS = [
+  ...['nav-bg', 'nav-base', 'nav-hover', 'nav-selected'].flatMap((bg) => [
+    ['nav-fg', bg, TEXT_MIN, 'điều hướng'],
+    ['nav-muted', bg, TEXT_MIN, 'nhãn nhóm điều hướng'],
+    ['nav-accent', bg, UI_MIN, 'biểu tượng và focus điều hướng'],
+  ]),
   // Chữ thường trên các bề mặt
   ...['bg', 'surface', 'subtle'].flatMap((bg) => [
     ['fg', bg, TEXT_MIN, 'chữ chính'],

@@ -29,6 +29,7 @@
       "entry": [
         "src/**/*.test.tsx",
         "src/modules/*/index.ts",
+        "startup-fixture/*.{ts,mjs}",
         "src/plugins_gen.ts"
       ]
     }

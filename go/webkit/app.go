@@ -62,6 +62,8 @@ type App struct {
 	validator         *reqvalidate.Validator // api.validate_requests (PLT-01 schema step), built in Build
 	deprecatedClients clientLabels           // client label set of webkit_deprecated_calls_total
 
+	workspaceTicker func(time.Duration) (<-chan time.Time, func()) // nil uses the workspace default
+
 	workspaces       *workspace.Manager             // plan v2 A5: Deps.Workspace of plugins, see wirePluginWorkspace
 	plugins          *plugins.Manager               // plugin registry, gate and isolation (P1), see plugins.go
 	pluginsReady     bool                           // manifests registered (Build may run more than once in tests)
@@ -73,9 +75,9 @@ type App struct {
 	gitApprovalsErr  error                          // R1: App.PluginGitApprovals could not parse the committed file
 	isoMu            sync.Mutex                     // R-H1: effective isolation per plugin (pluginIsolation)
 	isoCache         map[string]string
-	lifeCtx          context.Context // lifetime of Deps.Go goroutines
-	lifeCancel       context.CancelFunc
-	goWG             sync.WaitGroup
+	life             *appLifetime
+	pluginsCloseOnce sync.Once
+	closeOnce        sync.Once
 	bulkReads        *ratelimit.BulkReadBatcher // Q2: batched bulk-read counter (postgres store), flushed on shutdown
 	draining         atomic.Bool                // shutdown has begun: /readyz answers 503 (server.shutdown_delay)
 	idempotency      Middleware                 // Idempotency-Key replay, applied inside the route guard (Serve); nil = off
@@ -255,14 +257,21 @@ func (a *App) SetDBTracer(t pgx.QueryTracer) *App { a.dbTracer = t; return a }
 // applyLimits applies limits.page_size_max process-wide (PLT-02).
 func (a *App) applyLimits() { pagination.SetMaxPageSize(a.cfg.Limits.PageSizeMax) }
 
-// Close releases the DB pool. It waits at most poolCloseTimeout for connections still in use: pgxpool.Close waits for
-// them without a limit, and one stuck query would hold the process until Kubernetes kills it.
+// Close stops app-lifetime tasks and releases the DB pool. It waits at most
+// poolCloseTimeout in total for plugin and main pool connections.
 func (a *App) Close() {
+	a.closeOnce.Do(a.closeResources)
+}
+
+func (a *App) closeResources() {
+	a.stopGoroutines(context.Background())
 	a.closePrivacy()
 	defer a.closeRedis()
 	// The plugin pools (one per isolated plugin) are closed by Serve's shutdown; an App that was started but never
 	// served (tests, tools, a failed Serve) would keep them open for the life of the process. Idempotent.
-	a.closePlugins(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), poolCloseTimeout)
+	defer cancel()
+	a.closePlugins(ctx)
 	if a.pool == nil {
 		return
 	}
@@ -270,8 +279,8 @@ func (a *App) Close() {
 	go func() { a.pool.Close(); close(done) }()
 	select {
 	case <-done:
-	case <-time.After(poolCloseTimeout):
-		a.log.Warn("shutdown: DB connections still in use; closing without them")
+	case <-ctx.Done():
+		a.log.Warn("shutdown: DB pool close continuing after timeout")
 	}
 }
 
@@ -397,7 +406,7 @@ func (a *App) Serve(ctx context.Context) error {
 			}
 		}
 	}
-	a.closePlugins(workerCtx)
+	a.closePlugins(workerCtx) // share the remaining worker budget, even if already exhausted
 	return runErr
 }
 

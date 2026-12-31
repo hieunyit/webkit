@@ -112,7 +112,7 @@ describe('review4 a11y', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cột' }));
     const menu = screen.getByTestId('wk-column-menu');
     for (const name of ['Chuyển Name sang trái', 'Chuyển Name sang phải', 'Ghim Name']) {
-      expect(within(menu).getByRole('button', { name })).toHaveClass('h-6', 'w-6');
+      expect(within(menu).getByRole('button', { name })).toHaveClass('h-7', 'w-7');
     }
     expect((await axe(container)).violations).toEqual([]);
   });

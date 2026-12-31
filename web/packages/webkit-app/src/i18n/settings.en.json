@@ -35,6 +35,7 @@
     "navigationHide": "Hide {{name}} from the sidebar",
     "navigationShow": "Show {{name}} in the sidebar",
     "timezone": "Time zone",
+    "personalDataTitle": "Personal data",
     "downloadPersonalData": "Download personal data",
     "changePassword": "Change password",
     "currentPassword": "Current password",
