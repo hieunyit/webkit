@@ -6,3 +6,10 @@ name = "stdlib"
 ecosystem = "Go"
 ignore = true
 reason = "standard library: checked by govulncheck against the toolchain in use"
+
+# The advisory lists the parent module otlptrace with no fixed version, so OSV flags every version of it. The fix is in
+# otlptracehttp v1.48.0, which go.mod already requires; govulncheck reports no reachable vulnerability. Review on expiry.
+[[IgnoredVulns]]
+id = "GHSA-fjhj-hvgg-j937"
+ignoreUntil = 2027-01-30
+reason = "parent module listed without a fixed version; the fix is in otlptracehttp v1.48.0, already required (owner approved 2026-12-31)"
