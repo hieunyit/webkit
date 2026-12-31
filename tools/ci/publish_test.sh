@@ -23,7 +23,7 @@ require 'git merge-base --is-ancestor "$GITHUB_SHA" origin/master' "$build"
 require 'uses: aquasecurity/trivy-action@' "$build"
 require 'image-ref: webkit:ci' "$build"
 require 'docker save -o image.tar webkit:ci' "$build"
-require 'docker run -d --name app "${args[@]}" "$IMAGE_ID"' "$dast"
+require 'docker run -d --name app "${args[@]}" "$SCANNED_IMAGE"' "$dast"
 for consumer in "$dast" "$publish"; do
   require 'artifact-ids: ${{ needs.build-image.outputs.artifact-id }}' "$consumer"
   require 'IMAGE_ID: ${{ needs.build-image.outputs.image-id }}' "$consumer"
@@ -44,12 +44,34 @@ script() {
     body {print substr($0,11)}' <<<"$2"
 }
 load=$(script 'Verify and load' "$publish")
-[[ -n "$load" && "$load" == "$(script 'Verify and load' "$dast")" ]]
+dast_load=$(script 'Verify and load' "$dast")
+# DAST may load into either Docker image store, so only its id check differs from publish: the checksum checks and
+# the load itself must be the same lines, in the same order.
+[[ -n "$load" && "$(head -n 4 <<<"$load")" == "$(head -n 4 <<<"$dast_load")" ]]
 release=$(script 'Push candidate' "$publish")
 [[ -n "$release" ]]
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
+
+# The DAST load accepts the config digest (classic store) or the index digest (containerd store), read from the
+# verified tarball, and nothing else.
+cfg="$(printf '%064d' 7)" top="sha256:$(printf '%064d' 8)"
+mkdir dast && (cd dast
+  echo "[{\"Config\":\"blobs/sha256/$cfg\"}]" > manifest.json
+  echo "{\"manifests\":[{\"digest\":\"$top\"}]}" > index.json
+  tar -cf image.tar manifest.json index.json
+  sha256sum image.tar > SHA256SUMS)
+dast_run() {
+  (cd dast && : > env && CHECKSUMS=$(sha256sum SHA256SUMS | cut -d' ' -f1) IMAGE_ID=$1 LOADED=$2 GITHUB_ENV=env \
+    bash -euo pipefail -c 'docker() { case "$1" in load) test "$3" = image.tar ;; image) echo "$LOADED" ;; *) exit 2 ;; esac; }
+'"$dast_load" && grep -Fxq "SCANNED_IMAGE=$2" env)
+}
+dast_run "sha256:$cfg" "sha256:$cfg"
+dast_run "$top" "$top"
+dast_run "sha256:$cfg" "$top"
+if dast_run "sha256:$(printf '%064d' 9)" "sha256:$cfg" 2>/dev/null; then echo 'dast accepted a foreign image id' >&2; exit 1; fi
+if dast_run "sha256:$cfg" "sha256:$(printf '%064d' 9)" 2>/dev/null; then echo 'dast accepted a foreign loaded image' >&2; exit 1; fi
 export GITHUB_RUN_ID=123 GITHUB_RUN_ATTEMPT=1 GITHUB_STEP_SUMMARY="$tmp/summary"
 export GITHUB_SERVER_URL=https://github.com GITHUB_WORKFLOW_REF=org/repo/.github/workflows/ci.yml@refs/tags/v1.2.3
 export REGISTRY=registry.invalid IMAGE_NAME=Org/Repo GITHUB_SHA=abc
