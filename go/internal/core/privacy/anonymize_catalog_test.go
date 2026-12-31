@@ -79,6 +79,7 @@ var anonymizeCatalogByDesign = map[string]string{
 	"locks":                       "advisory lock names",
 	"notification_preferences":    "per-user booleans, no personal values",
 	"permissions":                 "catalog",
+	"machine_group_scopes":        "scope-kind catalog synced from the registered ScopeProviders",
 	"plugin_grants":               "plugin configuration",
 	"plugin_integrations":         "approved plugin policies (configuration)",
 	"plugin_migrating":            "transient migration marker",

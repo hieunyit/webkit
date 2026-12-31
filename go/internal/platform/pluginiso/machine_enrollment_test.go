@@ -71,7 +71,11 @@ func TestGroupScopeRunnerFollowsGroup(t *testing.T) {
 	_ = clientCA(t, g)
 	scope := g.intent.Human.Scope
 	g.exec(t, `INSERT INTO core.machine_group_scopes(plugin_id,scope_kind) VALUES($1,$2) ON CONFLICT DO NOTHING`, scope.Module, scope.Kind)
-	t.Cleanup(func() { g.exec(t, `DELETE FROM core.machine_group_scopes WHERE plugin_id=$1`, scope.Module) })
+	t.Cleanup(func() { // t.Context() is already cancelled here; a leftover row would refuse every later enrollment
+		if _, err := g.core.Exec(context.Background(), `DELETE FROM core.machine_group_scopes WHERE plugin_id=$1`, scope.Module); err != nil {
+			t.Error(err)
+		}
+	})
 	enroll := func() error {
 		return g.human(t, func(ctx context.Context, tx pgx.Tx) error {
 			_, err := g.deps.Machines.CreateEnrollmentInTx(replay(ctx), tx, g.intent)
