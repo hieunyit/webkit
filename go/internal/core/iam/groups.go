@@ -246,6 +246,13 @@ func (s *Service) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
 		if err := q.DeleteGroup(r.Context(), id); err != nil {
 			return err
 		}
+		// Plugins whose scope is the group (module.GroupScope) clean their own data on this event; the core has already
+		// revoked their machine credentials on it (trigger revoke_machine_group).
+		if s.Events != nil {
+			if err := s.Events.Publish(r.Context(), tx, "scope.deleted", map[string]any{"module": "iam", "kind": "group", "id": id}); err != nil {
+				return err
+			}
+		}
 		return s.auditInTx(r.Context(), tx, module.AuditEntry{
 			Action:     "group.deleted",
 			TargetType: "group",

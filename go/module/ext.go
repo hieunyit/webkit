@@ -96,6 +96,14 @@ type ScopeProvider interface {
 	Condition(column string, ids []uuid.UUID, argStart int) (sql string, args []any)
 }
 
+// GroupScope is an optional extension of ScopeProvider for a kind whose scope ids are core group ids: the scope is
+// the group. GroupScope must return true. When such a group is deleted, the core revokes the machine credentials
+// (machine_tx runners) of this kind on it in the same transaction, refuses to authenticate or renew a credential whose
+// group no longer exists, and refuses to enroll a runner on a missing group.
+type GroupScope interface {
+	GroupScope() bool
+}
+
 // ScopeBatchGetter is an optional extension of ScopeProvider: load many scope objects in one query. The framework
 // uses it wherever it would otherwise call Get once per id (e.g. naming the scopes of a page of role bindings).
 // Missing ids are simply absent from the map.

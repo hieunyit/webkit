@@ -150,7 +150,10 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 	if k := keys.PageToken(); k != "" { // keys.page_token (B7-P)
 		m.svc.PageKey = []byte("rbac:" + k)
 	}
-	return m.svc.SyncPermissions(ctx)
+	if err := m.svc.SyncPermissions(ctx); err != nil {
+		return err
+	}
+	return m.svc.SyncGroupScopes(ctx)
 }
 
 func (m *Module) Routes(r module.Router) {

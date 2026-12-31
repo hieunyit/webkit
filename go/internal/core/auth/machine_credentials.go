@@ -70,7 +70,7 @@ func (s *Service) machineLeaf(r *http.Request) []byte {
 }
 
 // Both entry checks and rotations require a live credential of an approved, enabled plugin that still declares
-// <plugin>:runner as a scoped permission. The credential is the runner's identity: it holds exactly that permission on
+// <plugin>:runner as a scoped permission and, for a group-backed scope kind, whose group still exists. The credential is the runner's identity: it holds exactly that permission on
 // its scope (migration 202612291601), without a service account or role binding.
 const machineBindingSQL = `
  FROM core.machine_credentials c
@@ -78,7 +78,9 @@ const machineBindingSQL = `
  JOIN core.plugin_grants gr ON gr.plugin_id=c.plugin_id AND gr.machine_tx
  JOIN core.permissions pm ON pm.code=c.plugin_id||':runner' AND pm.module=c.plugin_id AND NOT pm.is_global_only
  WHERE c.token_hash=$1 AND c.certificate_hash IS NOT DISTINCT FROM $2::bytea
- AND c.revoked_at IS NULL AND c.expires_at>clock_timestamp()`
+ AND c.revoked_at IS NULL AND c.expires_at>clock_timestamp()
+ AND NOT EXISTS (SELECT 1 FROM core.machine_group_scopes gs WHERE gs.plugin_id=c.plugin_id AND gs.scope_kind=c.scope_kind
+   AND NOT EXISTS (SELECT 1 FROM core.groups g WHERE g.id=c.scope_id))`
 
 // machineAuthSQL is the per-request form of machineBindingSQL: the same conditions, but each group of tables is an
 // EXISTS subquery fenced by OFFSET 0 (not pulled up into the parent). With the 8-table join the planner explored every
@@ -92,7 +94,9 @@ const machineAuthSQL = `
  AND EXISTS (SELECT 1 FROM core.plugins pl JOIN core.plugin_grants gr ON gr.plugin_id=pl.id AND gr.machine_tx
    WHERE pl.id=c.plugin_id AND pl.enabled AND pl.state='active' AND pl.approved_capabilities->'machine_tx'='true'::jsonb OFFSET 0)
  AND EXISTS (SELECT 1 FROM core.permissions pm
-   WHERE pm.code=c.plugin_id||':runner' AND pm.module=c.plugin_id AND NOT pm.is_global_only OFFSET 0)`
+   WHERE pm.code=c.plugin_id||':runner' AND pm.module=c.plugin_id AND NOT pm.is_global_only OFFSET 0)
+ AND NOT EXISTS (SELECT 1 FROM core.machine_group_scopes gs WHERE gs.plugin_id=c.plugin_id AND gs.scope_kind=c.scope_kind
+   AND NOT EXISTS (SELECT 1 FROM core.groups g WHERE g.id=c.scope_id) OFFSET 0)`
 
 // machineTicketSQL authenticates a runner request (machineAuthSQL) and, in the same statement, writes its request
 // ticket: a machine proof with no transaction id, consumed by core_api.machine_require in the plugin transaction the

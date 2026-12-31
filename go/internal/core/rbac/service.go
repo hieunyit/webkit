@@ -260,6 +260,28 @@ var coreMatrix = map[string][]string{
 }
 
 // SyncPermissions upserts registered permissions, ensures the 5 system roles exist, and reconciles default role permissions.
+// SyncGroupScopes writes core.machine_group_scopes: the (module, kind) of every registered ScopeProvider that
+// implements module.GroupScope. Deleting a group revokes the machine credentials of those kinds on it, and machine
+// authentication refuses a credential whose group is gone (migration 202612311000).
+func (s *Service) SyncGroupScopes(ctx context.Context) error {
+	if s.DB == nil {
+		return nil
+	}
+	var mods, kinds []string
+	s.mu.RLock()
+	for _, e := range s.scopesByFull {
+		if g, ok := e.Provider.(module.GroupScope); ok && g.GroupScope() {
+			mods, kinds = append(mods, e.Module), append(kinds, e.Provider.Kind())
+		}
+	}
+	s.mu.RUnlock()
+	_, err := s.DB.Exec(ctx, `WITH want AS (SELECT * FROM unnest($1::text[], $2::text[]) AS w(plugin_id, scope_kind)),
+ del AS (DELETE FROM core.machine_group_scopes gs WHERE NOT EXISTS
+   (SELECT 1 FROM want w WHERE w.plugin_id = gs.plugin_id AND w.scope_kind = gs.scope_kind))
+ INSERT INTO core.machine_group_scopes (plugin_id, scope_kind) SELECT plugin_id, scope_kind FROM want ON CONFLICT DO NOTHING`, mods, kinds)
+	return err
+}
+
 func (s *Service) SyncPermissions(ctx context.Context) error {
 	if s.DB == nil {
 		return nil

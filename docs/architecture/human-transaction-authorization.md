@@ -194,7 +194,10 @@ manager of the scope may revoke any runner in it, whoever enrolled it.
 The credential belongs to the scope, not to the user who enrolled it (`enrolled_by` records them): disabling or
 deleting that user does not stop the runner. It stops when the plugin revokes it, when it expires without renewal,
 when the plugin no longer declares `<plugin>:runner` as a scoped permission, or when the operator disables the
-plugin or withdraws `machine_tx`. A plugin must revoke the runners of a scope it deletes.
+plugin or withdraws `machine_tx`. A plugin must revoke the runners of a scope it deletes. When the scope is a core
+group (the provider implements `module.GroupScope`, migration `202612311000`), the core does it: deleting the group
+revokes those runners in the same transaction, enrolling on a missing group is refused, and authentication and renewal
+refuse a credential whose group no longer exists.
 
 A credential is usable only while its plugin is `active` with `machine_tx` approved. While the plugin is `tripped`,
 `failed`, `missing` or `pending_approval`, authentication, renewal, enrollment exchange and `RequireInTx` all fail,

@@ -141,7 +141,7 @@ Giao hàng **ít nhất một lần**: handler phải idempotent. Enqueue bằng
 | Trường | Interface | Dùng cho |
 |---|---|---|
 | `Search` | `SearchProvider` (thêm `ScopedSearchProvider`) | `GET /search`. **Provider phải tự lọc theo quyền của actor.** |
-| `Scope` | `ScopeProvider` (thêm `ScopeBatchGetter`) | Đối tượng scope cho role binding. |
+| `Scope` | `ScopeProvider` (thêm `ScopeBatchGetter`, `GroupScope`) | Đối tượng scope cho role binding. `GroupScope`: ID scope chính là ID group của lõi; xoá group thì thu hồi các runner `machine_tx` trên đó. |
 | `Ownership` | `OwnershipProvider` | Chuyển chủ trước khi khoá user. |
 | `ImportKinds`, `ExportKinds` | `ImportKind` (`ImportKindV2`), `ExportKind` | `/imports`, `/exports`. Xem [crud.ImportKind](crud.md#import-theo-khoá-tự-nhiên). |
 | `Notifications` | `NotificationType` | Loại thông báo gửi qua `Deps.Notify`. |

@@ -58,6 +58,7 @@ var interfaceKind = map[string]string{
 	"module.RegistryAware":        kindImplUser,
 	"module.Runner":               kindImplUser,
 	"module.ScopeBatchGetter":     kindImplUser,
+	"module.GroupScope":           kindImplUser,
 	"module.ScopeProvider":        kindImplUser,
 	"module.ScopedSearchProvider": kindImplUser,
 	"module.SearchProvider":       kindImplUser,
