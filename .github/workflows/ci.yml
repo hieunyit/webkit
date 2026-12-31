@@ -846,11 +846,20 @@ jobs:
           echo "$CHECKSUMS  SHA256SUMS" | sha256sum --check -
           sha256sum --check SHA256SUMS
           docker load -i image.tar
-          test "$(docker image inspect --format '{{.Id}}' webkit:ci)" = "$IMAGE_ID"
+          # build-image builds a tag in Docker's classic image store and anything else in the containerd store; this
+          # job is always in the containerd store (docker-images above). The stores give an image different ids: the
+          # config digest (classic) or the index digest (containerd). Accept either, both read from the tarball whose
+          # checksum was verified above.
+          cfg=$(tar -xOf image.tar manifest.json | jq -r '.[0].Config')
+          cfg="sha256:$(basename "$cfg" .json)"
+          top=$(tar -xOf image.tar index.json | jq -r '.manifests[0].digest')
+          loaded=$(docker image inspect --format '{{.Id}}' webkit:ci)
+          [[ "$cfg" =~ ^sha256:[0-9a-f]{64}$ && "$top" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$IMAGE_ID" == "$cfg" || "$IMAGE_ID" == "$top" ]]
+          [[ "$loaded" == "$cfg" || "$loaded" == "$top" ]]
+          echo "SCANNED_IMAGE=$loaded" >> "$GITHUB_ENV"
       - run: tools/ci/services.sh postgres redis
       - name: Start the scanned image against the test database
-        env:
-          IMAGE_ID: ${{ needs.build-image.outputs.image-id }}
         run: |
           K="1:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
           args=(--network host
@@ -860,8 +869,8 @@ jobs:
             -e WEBKIT_KEYS_TOTP="$K" -e WEBKIT_KEYS_CSRF="$K" -e WEBKIT_KEYS_SSO_COOKIE="$K" -e WEBKIT_KEYS_PAGE_TOKEN="$K"
             # staging refuses to start without its own database password per isolated plugin
             -e WEBKIT_PLUGIN_INVENTORY_DB_PASSWORD="$(openssl rand -hex 16)")
-          docker run --rm "${args[@]}" "$IMAGE_ID" migrate
-          docker run -d --name app "${args[@]}" "$IMAGE_ID"
+          docker run --rm "${args[@]}" "$SCANNED_IMAGE" migrate
+          docker run -d --name app "${args[@]}" "$SCANNED_IMAGE"
           ready=0
           for _ in $(seq 1 30); do
             if curl -fs localhost:8080/healthz; then ready=1; break; fi
