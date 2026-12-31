@@ -70,11 +70,22 @@ describe('UI-04 Four data states & UI-05 primitives', () => {
 
     rerender(
       <I18nextProvider i18n={i18n}>
-        <DataRegion isLoading={false} isEmpty={true} filtered={true} onClearFilters={onClear}>
+        <DataRegion
+          isLoading={false}
+          isEmpty={true}
+          filtered={true}
+          onClearFilters={onClear}
+          emptyTitle="Chưa có nhóm nào"
+          emptyDescription="Tạo nhóm đầu tiên"
+        >
           <div>content</div>
         </DataRegion>
       </I18nextProvider>,
     );
+    // A filtered empty list says "no match", not the page's "nothing yet" title.
+    expect(screen.getByText('Không có kết quả phù hợp')).toBeInTheDocument();
+    expect(screen.queryByText('Chưa có nhóm nào')).not.toBeInTheDocument();
+    expect(screen.queryByText('Tạo nhóm đầu tiên')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }));
     expect(onClear).toHaveBeenCalledTimes(1);
 
