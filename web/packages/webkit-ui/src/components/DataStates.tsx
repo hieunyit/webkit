@@ -73,19 +73,19 @@ export function EmptyState({
   return (
     <div
       data-testid="wk-empty-state"
-      className="wk-frame flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-6 py-10 text-center [box-shadow:var(--wk-shadow-1)]"
+      className="wk-frame flex min-h-[220px] sm:min-h-[280px] flex-col items-center justify-center gap-3 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-4 py-8 text-center sm:px-6 sm:py-10 [overflow-wrap:anywhere] [box-shadow:var(--wk-shadow-1)]"
     >
-      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--wk-subtle)] text-[var(--wk-muted-fg)]">
+      <span className="flex h-14 w-14 items-center justify-center rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-primary-soft)] text-[var(--wk-primary)]">
         <Icon className="h-[22px] w-[22px]" aria-hidden="true" />
       </span>
       <h3 className="text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-fg)]">
         {title ?? (filtered ? t('app.noMatchingData') : t('app.noData'))}
       </h3>
       {description && (
-        <p className="max-w-[320px] text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{description}</p>
+        <p className="max-w-[380px] text-[length:var(--wk-text-sm)] leading-6 text-[var(--wk-muted-fg)]">{description}</p>
       )}
       {(onClearFilters || onCreate) && (
-        <div className="mt-1 flex items-center gap-2">
+        <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
           {filtered && onClearFilters && (
             <Button variant="outline" onClick={onClearFilters}>
               {t('app.clearFilters')}
@@ -131,21 +131,21 @@ export function ErrorState({ error, title, onRetry, compact = false }: ErrorStat
     <div
       role="alert"
       data-testid="wk-error-state"
-      className="wk-frame flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-6 py-10 text-center [box-shadow:var(--wk-shadow-1)]"
+      className="wk-frame flex min-h-[220px] sm:min-h-[280px] flex-col items-center justify-center gap-3 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-4 py-8 text-center sm:px-6 sm:py-10 [overflow-wrap:anywhere] [box-shadow:var(--wk-shadow-1)]"
     >
-      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--wk-subtle)] text-[var(--wk-danger)]">
+      <span className="flex h-14 w-14 items-center justify-center rounded-[var(--wk-r-3)] bg-[var(--wk-danger-soft)] text-[var(--wk-danger)]">
         <AlertTriangle className="h-[22px] w-[22px]" aria-hidden="true" />
       </span>
       <h3 className="text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-fg)]">
         {title ?? t('errors.generic')}
       </h3>
-      <p className="max-w-[320px] text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{message}</p>
+      <p className="max-w-[380px] text-[length:var(--wk-text-sm)] leading-6 text-[var(--wk-muted-fg)]">{message}</p>
       {described.detail && (
         <p
           lang="en"
           data-testid="wk-error-detail"
           title={t('errors.technicalDetail')}
-          className="max-w-[320px] text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]"
+          className="max-w-full rounded-[var(--wk-r-2)] bg-[var(--wk-subtle)] px-3 py-2 font-mono sm:max-w-[380px] text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]"
         >
           {described.detail}
         </p>
@@ -176,7 +176,7 @@ export function ForbiddenState({ requiredPermission, scope }: ForbiddenStateProp
     <div
       role="alert"
       data-testid="wk-forbidden-state"
-      className="wk-frame flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-6 py-10 text-center [box-shadow:var(--wk-shadow-1)]"
+      className="wk-frame flex min-h-[220px] sm:min-h-[280px] flex-col items-center justify-center gap-3 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-4 py-8 text-center sm:px-6 sm:py-10 [overflow-wrap:anywhere] [box-shadow:var(--wk-shadow-1)]"
     >
       <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--wk-subtle)] text-[var(--wk-warning)]">
         <Lock className="h-[22px] w-[22px]" aria-hidden="true" />
@@ -184,7 +184,7 @@ export function ForbiddenState({ requiredPermission, scope }: ForbiddenStateProp
       <h3 className="text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-fg)]">
         {t('errors.forbiddenTitle')}
       </h3>
-      <p className="max-w-[320px] text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
+      <p className="max-w-[380px] text-[length:var(--wk-text-sm)] leading-6 text-[var(--wk-muted-fg)]">
         {t('errors.forbiddenDesc')}
       </p>
       {requiredPermission && (

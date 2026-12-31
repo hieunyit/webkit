@@ -35,6 +35,7 @@
     "navigationHide": "Ẩn {{name}} khỏi thanh bên",
     "navigationShow": "Hiện {{name}} trên thanh bên",
     "timezone": "Múi giờ",
+    "personalDataTitle": "Dữ liệu cá nhân",
     "downloadPersonalData": "Tải dữ liệu cá nhân",
     "changePassword": "Đổi mật khẩu",
     "currentPassword": "Mật khẩu hiện tại",

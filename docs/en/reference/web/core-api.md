@@ -100,6 +100,16 @@ export function errorLine(err: unknown, t: ErrorTranslate): string {
 
 `createTypedClient<paths>(client)` returns a `TypedClient<paths>` with `GET/POST/PUT/PATCH/DELETE`. `fillPath(template, path)` substitutes and encodes path parameters. Helper types: `HttpMethod`, `PathsFor`, `TypedInit`, `TypedInitFor`, `TypedResponse`.
 
+Choose `createStrictTypedClient(api)` for core endpoints or `createStrictTypedClient<PluginPaths>(api)` for your generated plugin paths. The strict wrapper requires `init` when the operation requires path parameters, query parameters or a body. It uses the same transport and error handling as the existing client.
+
+```ts
+import { createStrictTypedClient, type WebkitApiClient } from '@hieunyit/webkit-core';
+
+export function searchScopes(api: WebkitApiClient, kind: string) {
+  return createStrictTypedClient(api).GET('/scopes:search', { query: { kind } });
+}
+```
+
 ```tsx
 import { fillPath, serializeQuery, generateIdempotencyKey } from '@hieunyit/webkit-core';
 

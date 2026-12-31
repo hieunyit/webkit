@@ -27,32 +27,32 @@ export function DataTablePagination<T>({
 }) {
   const { t } = useTranslation('core');
   return (
-    <div className="flex flex-wrap items-center gap-2 text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
+    <div className="flex flex-wrap items-center gap-3 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-4 py-3 text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
       {totalItems !== undefined && (
-        <span>{t('app.totalItems', { count: totalItems })}</span>
+        <span className="mr-auto font-medium tabular-nums">{t('app.totalItems', { count: totalItems })}</span>
       )}
-      <div className="ml-auto flex items-center gap-2">
-        {(onPageSizeChange || clientSide) && (
-          <div className="flex items-center gap-1.5">
-            <Select
-              aria-label={t('app.pageSize')}
-              value={String(clientSide ? effectivePageSize : pageSize)}
-              onChange={(e) => {
-                const size = Number(e.target.value);
-                if (clientSide) table.setPageSize(size);
-                else onPageSizeChange?.(size);
-              }}
-              className="h-8 w-20 text-[length:var(--wk-text-xs)]"
-            >
-              {[20, 50, 100, 200].map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </Select>
-            <span>{t('app.pageSize')}</span>
-          </div>
-        )}
+      {(onPageSizeChange || clientSide) && (
+        <div className="ml-auto flex items-center gap-2 sm:mr-2">
+          <Select
+            aria-label={t('app.pageSize')}
+            value={String(clientSide ? effectivePageSize : pageSize)}
+            onChange={(e) => {
+              const size = Number(e.target.value);
+              if (clientSide) table.setPageSize(size);
+              else onPageSizeChange?.(size);
+            }}
+            className="h-8 w-20 text-[length:var(--wk-text-xs)]"
+          >
+            {[20, 50, 100, 200].map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </Select>
+          <span>{t('app.pageSize')}</span>
+        </div>
+      )}
+      <div className="flex max-w-full flex-wrap items-center justify-end gap-2 max-sm:basis-full max-sm:[&>button]:flex-1">
         {(onPrevPage || clientSide) && (
           <Button size="md" variant="outline" disabled={clientSide ? !table.getCanPreviousPage() : !hasPrevPage} onClick={clientSide ? () => table.previousPage() : onPrevPage}>
             {t('app.previousPage')}

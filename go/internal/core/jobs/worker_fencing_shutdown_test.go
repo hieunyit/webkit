@@ -143,7 +143,7 @@ func TestT_2_StaleWorkerCannotFinishJob(t *testing.T) {
 // TestT_2_CancelledJobNotReportedSucceeded: cancelling a running job cancels its handler's context at the next
 // heartbeat, and the handler's result (nil here) neither changes the state nor sends "job finished".
 func TestT_2_CancelledJobNotReportedSucceeded(t *testing.T) {
-	defer jobs.SetHeartbeatInterval(50 * time.Millisecond)()
+	jobs.SetHeartbeatInterval(t, 50*time.Millisecond)
 	started := make(chan uuid.UUID, 1)
 	var stopped atomic.Bool
 	jm, sent := t2Jobs(t, func() time.Time { return time.Now().UTC() }, []module.JobHandler{{Name: "demo.cancel", Handle: func(ctx context.Context, j module.Job) error {
@@ -162,13 +162,16 @@ func TestT_2_CancelledJobNotReportedSucceeded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
-	go func() { _, err := svc.ProcessOnce(ctx); done <- err }()
+	go func() { _, err := svc.ProcessOnce(runCtx); done <- err }()
+	wait := sync.OnceValue(func() error { return <-done })
+	defer func() { cancel(); _ = wait() }()
 	<-started
 	if _, err := svc.DB.Exec(ctx, `UPDATE core.jobs SET status='cancelled', finished_at=now(), lease_until=NULL WHERE id=$1`, id); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-done; err != nil {
+	if err := wait(); err != nil {
 		t.Fatal(err)
 	}
 	if !stopped.Load() {
@@ -230,7 +233,7 @@ func TestT_2_DeliveryMarkedDuringShutdown(t *testing.T) {
 // TestT_2_RetentionBatchesAndReportsErrors: retention deletes in batches until nothing is left, and a table that cannot
 // be cleaned fails the run (the job is retried and shows up as failed) without stopping the other tables.
 func TestT_2_RetentionBatchesAndReportsErrors(t *testing.T) {
-	defer jobs.SetRetentionBatch(10)()
+	jobs.SetRetentionBatch(t, 10)
 	jm, _ := t2Jobs(t, func() time.Time { return time.Now().UTC() }, nil)
 	svc, ctx := jm.Service(), context.Background()
 	if _, err := svc.DB.Exec(ctx, `INSERT INTO core.jobs (id, name, status, run_at, finished_at)

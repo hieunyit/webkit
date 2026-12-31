@@ -8,7 +8,7 @@ import { PrivacyNoticeSection } from './system/PrivacyNoticeSection';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useId } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Plus, Upload, X } from 'lucide-react';
+import { AlertTriangle, BellRing, Mail, Palette, Plus, ShieldCheck, Upload, Workflow, X } from 'lucide-react';
 import { z } from 'zod';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
@@ -139,14 +139,15 @@ function toPatch(v: SettingsFormValues, server: SystemSettings | undefined): Sys
   return { core: nextCore };
 }
 
-function SettingsGroup({ title, children }: { title: string; children: React.ReactNode }) {
+function SettingsGroup({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="space-y-4 border-b border-[var(--wk-border)] pb-6 last:border-0 last:pb-0">
-      <h3 id={id} className="text-[length:var(--wk-text-base)] font-semibold text-[var(--wk-fg)]">
-        {title}
-      </h3>
-      {children}
+    <section aria-labelledby={id} className="min-w-0 space-y-4 border-b border-[var(--wk-border)] pb-6 last:border-b-0 last:pb-0">
+      <div className="flex items-center gap-3">
+        <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--wk-r-2)] bg-[var(--wk-primary-soft)] text-[var(--wk-primary)]">{icon}</span>
+        <h3 id={id} className="text-[length:var(--wk-text-base)] font-semibold text-[var(--wk-fg)]">{title}</h3>
+      </div>
+      <div className="space-y-4">{children}</div>
     </section>
   );
 }
@@ -307,7 +308,7 @@ function SystemSettingsSection() {
           </>
         }
       >
-        <SettingsGroup title={t('admin.system.groupBrand')}>
+        <SettingsGroup title={t('admin.system.groupBrand')} icon={<Palette className="h-4 w-4" />}>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <FormField
               label={t('admin.system.brandName')}
@@ -364,7 +365,7 @@ function SystemSettingsSection() {
                   logoUploadError || fe?.brand?.logo?.message ? `${brandLogoId}-error` : `${brandLogoId}-desc`
                 }
                 placeholder="/brand/logo.svg"
-                className="min-w-[200px] flex-1"
+                className="min-w-0 flex-1 basis-40"
                 {...form.register('core.brand.logo')}
               />
               <input
@@ -420,7 +421,7 @@ function SystemSettingsSection() {
             )}
           </div>
         </SettingsGroup>
-        <SettingsGroup title={t('admin.system.groupSignIn')}>
+        <SettingsGroup title={t('admin.system.groupSignIn')} icon={<ShieldCheck className="h-4 w-4" />}>
           <FormField label={t('admin.passwordMinLength')} error={fe?.password_policy?.min_length?.message}>
             <Input type="number" {...form.register('core.password_policy.min_length', { valueAsNumber: true })} />
           </FormField>
@@ -437,7 +438,7 @@ function SystemSettingsSection() {
             />
           </FormField>
         </SettingsGroup>
-        <SettingsGroup title={t('admin.system.groupEmail')}>
+        <SettingsGroup title={t('admin.system.groupEmail')} icon={<Mail className="h-4 w-4" />}>
           <FormField label={t('admin.smtpHost')} error={fe?.smtp?.host?.message}>
             <Input {...form.register('core.smtp.host')} />
           </FormField>
@@ -471,7 +472,7 @@ function SystemSettingsSection() {
             </Alert>
           )}
         </SettingsGroup>
-        <SettingsGroup title={t('admin.system.groupNotice')}>
+        <SettingsGroup title={t('admin.system.groupNotice')} icon={<BellRing className="h-4 w-4" />}>
           <FormField label={t('admin.bannerMessage')} error={fe?.banner?.message?.vi?.message}>
             <Input {...form.register('core.banner.message.vi')} />
           </FormField>
@@ -482,16 +483,17 @@ function SystemSettingsSection() {
           >
             <Input {...form.register('core.banner.message.en')} />
           </FormField>
-          <div className="flex items-center justify-between pt-1">
+          <div className="flex items-center justify-between gap-4 rounded-[var(--wk-r-2)] bg-[var(--wk-subtle)] p-3">
             <span>{t('admin.maintenanceMode')}</span>
             <Switch
               checked={form.watch('core.maintenance.enabled')}
+              aria-label={t('admin.maintenanceMode')}
               onCheckedChange={(v) => form.setValue('core.maintenance.enabled', v, { shouldDirty: true })}
             />
           </div>
         </SettingsGroup>
-        <SettingsGroup title={t('admin.system.groupMcp')}>
-          <div className="flex items-center justify-between gap-4">
+        <SettingsGroup title={t('admin.system.groupMcp')} icon={<Workflow className="h-4 w-4" />}>
+          <div className="flex items-start justify-between gap-4">
             <div>
               <p className="font-medium text-[var(--wk-fg)]">{t('admin.system.mcpEnabled')}</p>
               <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{t('admin.system.mcpEnabledHelp')}</p>
@@ -504,7 +506,7 @@ function SystemSettingsSection() {
           </div>
           <Alert variant="info">
             <p>{t('admin.system.mcpSetupHelp')}</p>
-            <p className="mt-2"><span className="font-medium">{t('admin.system.mcpEndpoint')}:</span> <code>{typeof window === 'undefined' ? '/mcp' : `${window.location.origin}/mcp`}</code></p>
+            <p className="mt-2"><span className="font-medium">{t('admin.system.mcpEndpoint')}:</span> <code className="break-all">{typeof window === 'undefined' ? '/mcp' : `${window.location.origin}/mcp`}</code></p>
             <p className="mt-2">{t('admin.system.mcpTokenHelp')}</p>
           </Alert>
         </SettingsGroup>
@@ -564,10 +566,23 @@ function JobsSection() {
 
   const retryJob = retryMutation.mutate;
   const cancelJob = cancelMutation.mutate;
+  const labelJob = useCallback((kind: string) => kind === 'notify.send_email' ? t('inbox.emailJobLabel') : kind, [t]);
 
   const cols = useMemo<ColumnDef<JobItem, any>[]>(
     () => [
-      { id: 'kind', accessorKey: 'kind', header: t('admin.colKind') },
+      {
+        id: 'kind',
+        accessorKey: 'kind',
+        header: t('admin.colKind'),
+        cell: ({ row }) => (
+          <div className="space-y-1 [overflow-wrap:anywhere]">
+            <span className="font-medium">{labelJob(row.original.kind)}</span>
+            <div className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] md:hidden">
+              <RelativeTime value={row.original.created_at} />
+            </div>
+          </div>
+        ),
+      },
       {
         id: 'status',
         accessorKey: 'status',
@@ -586,12 +601,12 @@ function JobsSection() {
           );
         },
       },
-      { id: 'created_at', accessorKey: 'created_at', header: t('admin.colCreated'), cell: ({ getValue }) => <RelativeTime value={getValue()} /> },
+      { id: 'created_at', accessorKey: 'created_at', header: t('admin.colCreated'), meta: { hideOnMobile: true }, cell: ({ getValue }) => <RelativeTime value={getValue()} /> },
       {
         id: 'actions',
         header: t('app.actions'),
         cell: ({ row }) => (
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="ghost" onClick={() => setDetailId(row.original.id)}>
               {t('admin.system.jobDetail')}
             </Button>
@@ -609,7 +624,7 @@ function JobsSection() {
         ),
       },
     ],
-    [t, retryJob, cancelJob],
+    [t, retryJob, cancelJob, labelJob],
   );
 
   const jobActions = useMemo(
@@ -662,8 +677,8 @@ function JobsSection() {
             key: 'kind',
             label: t('admin.colKind'),
             value: pg.jkind,
-            valueLabel: pg.jkind || undefined,
-            options: (kinds.data ?? []).map((v) => ({ value: v, label: v })),
+            valueLabel: pg.jkind ? labelJob(pg.jkind) : undefined,
+            options: (kinds.data ?? []).map((v) => ({ value: v, label: labelJob(v) })),
             onChange: (v) => setPg({ jkind: v }),
           },
         ]}

@@ -53,8 +53,8 @@ describe('review4 shell a11y', () => {
     const user = userEvent.setup();
     const brandColumn = () => document.querySelector('header button:not([aria-label])')!.parentElement!;
     const collapse = await screen.findByRole('button', { name: /Thu gọn|Collapse/ });
-    expect(brandColumn().className).toContain('md:w-[var(--wk-sidebar-width)]');
+    expect(brandColumn().className).toContain('lg:w-[var(--wk-sidebar-width)]');
     await user.click(collapse);
-    expect(brandColumn().className).not.toContain('md:w-[var(--wk-sidebar-width)]');
+    expect(brandColumn().className).not.toContain('lg:w-[var(--wk-sidebar-width)]');
   });
 });

@@ -1,6 +1,8 @@
 import { ExportDialog, ImportWizard, useBulkTable, useUrlPagination, useUrlState } from '@hieunyit/webkit-app';
 import React, { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { Paperclip, Pencil, Plus, Upload } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { batchItems, collectPages, defineBulkAction, useAuth, usePermission } from '@hieunyit/webkit-core';
@@ -8,10 +10,9 @@ import { useInventoryApi, type Resource } from '../api/client';
 import { CreateResourceBodySchema } from '../api/schema.zod';
 import { ResourceEditDialog } from './ResourceEditDialog';
 import { ResourceAttachmentsDialog } from './ResourceAttachmentsDialog';
+import { ResourceStatusBadge } from './ResourceStatusBadge';
 import {
-  Badge,
   Button,
-  CopyableValue,
   Dialog,
   EnvBadge,
   FormDialog,
@@ -53,6 +54,10 @@ export default function ResourceList() {
   const setQ = (v: string) => setUrl({ q: v }, { replace: true });
   const setEnvFilter = (v: string) => setUrl({ env: v });
   const setOrderBy = (v: string) => setUrl({ order: v });
+  const clearFilters = () => setUrl({ q: '', env: '', page_token: '' });
+  const listQ = q.length >= 2 ? q : undefined;
+  // Môi trường là nhãn `env` của tài nguyên (spec: label=key:value).
+  const listLabel = envFilter ? `env:${envFilter}` : undefined;
   const [openCreate, setOpenCreate] = useState(false);
   const [openImport, setOpenImport] = useState(false);
   const [openExport, setOpenExport] = useState(false);
@@ -66,9 +71,8 @@ export default function ResourceList() {
     queryFn: () =>
       inventoryApi.GET('/resources', {
         query: {
-          q: q.length >= 2 ? q : undefined,
-          // Môi trường là nhãn `env` của tài nguyên (spec: label=key:value).
-          label: envFilter ? `env:${envFilter}` : undefined,
+          q: listQ,
+          label: listLabel,
           order_by: orderBy || undefined,
           include_total: true,
           include_hidden_count: true,
@@ -100,57 +104,84 @@ export default function ResourceList() {
 
   const columns = useMemo(
     () => [
-      { id: 'name', accessorKey: 'name', header: t('resources.name') },
       {
-        id: 'id',
-        accessorKey: 'id',
-        header: 'ID',
-        cell: ({ getValue }: { getValue: () => unknown }) => <CopyableValue value={String(getValue())} />,
+        id: 'name',
+        accessorKey: 'name',
+        header: t('resources.name'),
+        enableHiding: false,
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const resource = row.original;
+          return (
+            <>
+              <Link
+                to="/resources/$resourceId"
+                params={{ resourceId: resource.id }}
+                search={true}
+                className="rounded-sm font-medium text-[var(--wk-primary)] underline underline-offset-2 [overflow-wrap:anywhere] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--wk-focus)]"
+              >
+                {resource.name}
+              </Link>
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 md:hidden">
+                {resource.labels?.env && <EnvBadge env={resource.labels.env} className="[overflow-wrap:anywhere]" />}
+                <ResourceStatusBadge status={resource.status} />
+              </div>
+            </>
+          );
+        },
       },
-      { id: 'kind', accessorKey: 'kind', header: t('resources.kind') },
+      {
+        id: 'kind',
+        accessorKey: 'kind',
+        header: t('resources.kind'),
+        meta: { hideOnMobile: true },
+        cell: ({ row }: { row: { original: Resource } }) => t(`kind.${row.original.kind}`),
+      },
       {
         id: 'env',
-        accessorFn: (r: Resource) => r.labels?.env ?? '',
+        accessorFn: (resource: Resource) => resource.labels?.env ?? '',
         header: t('resources.env'),
-        cell: ({ getValue }: { getValue: () => unknown }) =>
-          getValue() ? <EnvBadge env={String(getValue())} /> : null,
+        meta: { hideOnMobile: true },
+        cell: ({ row }: { row: { original: Resource } }) =>
+          row.original.labels?.env ? <EnvBadge env={row.original.labels.env} /> : null,
       },
       {
         id: 'status',
         accessorKey: 'status',
         header: t('resources.status'),
-        cell: ({ getValue }: { getValue: () => unknown }) => (
-          <Badge variant={getValue() === 'active' ? 'success' : 'default'}>
-            {String(getValue())}
-          </Badge>
-        ),
+        meta: { hideOnMobile: true },
+        cell: ({ row }: { row: { original: Resource } }) => <ResourceStatusBadge status={row.original.status} />,
       },
       {
-        id: 'attachments',
-        header: t('attachments.column'),
+        id: 'actions',
+        header: t('resources.actions'),
         enableSorting: false,
-        cell: ({ row }: { row: { original: Resource } }) => (
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={(e: React.MouseEvent) => {
-              e.stopPropagation(); // không mở hộp sửa của dòng
-              setAttachmentsOf(row.original);
-            }}
-            aria-label={t('attachments.open', { name: row.original.name })}
-          >
-            {t('attachments.column')}
-          </Button>
-        ),
+        enableHiding: false,
+        cell: ({ row }: { row: { original: Resource } }) => {
+          const resource = row.original;
+          const filesLabel = t('attachments.open', { name: resource.name });
+          const editLabel = t('resources.editNamed', { name: resource.name });
+          return (
+            <div className="flex flex-col items-start gap-1 md:flex-row md:items-center">
+              <Button className="max-md:w-auto max-md:gap-1 max-md:px-2" size="icon" variant="ghost" onClick={() => setAttachmentsOf(resource)} aria-label={filesLabel} title={filesLabel}>
+                <Paperclip className="h-4 w-4" aria-hidden="true" />
+                <span className="text-xs md:hidden">{t('attachments.column')}</span>
+              </Button>
+              {canWrite.allowed && (
+                <Button className="max-md:w-auto max-md:gap-1 max-md:px-2" size="icon" variant="ghost" onClick={() => setEditing(resource)} aria-label={editLabel} title={editLabel}>
+                  <Pencil className="h-4 w-4" aria-hidden="true" />
+                  <span className="text-xs md:hidden">{t('resources.editShort')}</span>
+                </Button>
+              )}
+            </div>
+          );
+        },
       },
     ],
-    [t],
+    [t, canWrite.allowed],
   );
 
   // Bộ lọc của danh sách. "Chọn tất cả N kết quả" tải các tài nguyên (kèm version) với bộ lọc này rồi gửi items:
   // server không nhận filter vì lô sửa đối tượng đã có phải mang version từng mục (spec 5.1).
-  const listQ = q.length >= 2 ? q : undefined;
-  const listLabel = envFilter ? `env:${envFilter}` : undefined;
   const listFilter = { q: listQ, label: listLabel };
   const loadAll = useCallback(
     (max: number) =>
@@ -239,13 +270,14 @@ export default function ResourceList() {
             onChange: setEnvFilter,
           },
         ]}
-        onClearAllFilters={() => setUrl({ q: '', env: '', page_token: '' })}
+        onClearAllFilters={clearFilters}
         secondaryActions={
           <Button
             variant="outline"
             disabledReason={canWrite.allowed ? undefined : t('resources.requiresWrite')}
             onClick={() => setOpenImport(true)}
           >
+            <Upload className="h-4 w-4" aria-hidden="true" />
             {t('resources.importCsv')}
           </Button>
         }
@@ -254,6 +286,7 @@ export default function ResourceList() {
             disabledReason={canWrite.allowed ? undefined : t('resources.requiresWrite')}
             onClick={() => setOpenCreate(true)}
           >
+            <Plus className="h-4 w-4" aria-hidden="true" />
             {t('resources.create')}
           </Button>
         }
@@ -267,15 +300,13 @@ export default function ResourceList() {
           bulkActions: bulk.bulkActions,
           selectionResetKey: JSON.stringify(listFilter),
           getRowLabel: (r: Resource) => r.name,
-          // Bấm dòng để sửa (PATCH + If-Match; 412 -> hộp so sánh chuẩn của webkit-ui).
-          onRowClick: canWrite.allowed ? (r: Resource) => setEditing(r) : undefined,
           totalSize: query.data?.total_size,
           orderBy,
           onOrderByChange: setOrderBy,
           onRetry: () => void query.refetch(),
-          onCreate: canWrite.allowed ? () => setOpenCreate(true) : undefined,
-          createLabel: t('resources.create'),
-          onClearFilters: () => setUrl({ q: '', env: '', page_token: '' }),
+          filtered: Boolean(listQ || listLabel),
+          emptyTitle: t('resources.summaryEmpty'),
+          onClearFilters: clearFilters,
           hasPrevPage: paging.hasPrevPage,
           hasNextPage: paging.hasNextPage,
           onPrevPage: paging.onPrevPage,
@@ -289,6 +320,7 @@ export default function ResourceList() {
         open={openCreate}
         onClose={() => setOpenCreate(false)}
         title={t('resources.create')}
+        submitLabel={t('resources.createSubmit')}
         isSubmitting={form.formState.isSubmitting}
         isDirty={form.formState.isDirty}
         onSubmit={onCreate}
@@ -297,22 +329,24 @@ export default function ResourceList() {
         <FormField label={t('resources.name')} error={form.formState.errors.name?.message} required>
           <Input {...form.register('name')} />
         </FormField>
-        <FormField label={t('resources.kind')} error={form.formState.errors.kind?.message} required>
-          <Select {...form.register('kind')}>
-            {KINDS.map((k) => (
-              <option key={k} value={k}>
-                {k}
-              </option>
-            ))}
-          </Select>
-        </FormField>
-        <FormField label={t('resources.env')}>
-          <Select {...form.register('env')}>
-            <option value="dev">DEV</option>
-            <option value="staging">STAGING</option>
-            <option value="prod">PROD</option>
-          </Select>
-        </FormField>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FormField label={t('resources.kind')} error={form.formState.errors.kind?.message} required>
+            <Select {...form.register('kind')}>
+              {KINDS.map((k) => (
+                <option key={k} value={k}>
+                  {t(`kind.${k}`)}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          <FormField label={t('resources.env')}>
+            <Select {...form.register('env')}>
+              <option value="dev">DEV</option>
+              <option value="staging">STAGING</option>
+              <option value="prod">PROD</option>
+            </Select>
+          </FormField>
+        </div>
       </FormDialog>
 
       <ResourceEditDialog resource={editing} onClose={() => setEditing(null)} />

@@ -98,6 +98,43 @@ describe('core reports (R2)', () => {
     expect(r?.allowedWith).toBe(true);
   });
 
+  it('offers one creation action to writers and explains an empty list to readers', async () => {
+    const reader = renderModule(reports, {
+      path: '/test-reports',
+      permissions: ['reports:read'],
+      api: { 'GET /reports': { items: [] }, 'GET /reports/datasets': datasets },
+    });
+    expect(await screen.findByTestId('wk-empty-state')).toHaveTextContent(/shared with you|chia sẻ với bạn/i);
+    expect(screen.queryByRole('button', { name: /new dashboard|dashboard mới/i })).toBeNull();
+    reader.unmount();
+    renderModule(reports, {
+      path: '/test-reports',
+      permissions: ['reports:read', 'reports:write'],
+      api: { 'GET /reports': { items: [] }, 'GET /reports/datasets': datasets },
+    });
+    const empty = await screen.findByTestId('wk-empty-state');
+    expect(screen.getByRole('button', { name: /new dashboard|dashboard mới/i })).toBe(within(empty).getByRole('button'));
+  });
+
+  it('the compact dashboard picker selects the same report as the wide navigation', async () => {
+    const next = { ...overview, id: '01900000-0000-7000-8000-00000000a010', name: 'Operations' };
+    renderModule(reports, {
+      path: '/test-reports',
+      permissions: ['reports:read'],
+      api: {
+        'GET /reports': { items: [overview, next] },
+        'GET /reports/datasets': datasets,
+        [`GET /reports/${overview.id}/results`]: run,
+        [`GET /reports/${next.id}/results`]: { ...run, report_id: next.id },
+      },
+    });
+    const picker = await screen.findByRole('combobox', { name: /dashboards|danh sách dashboard/i });
+    expect(picker).toHaveValue(overview.id);
+    fireEvent.change(picker, { target: { value: next.id } });
+    expect(screen.getByRole('button', { name: 'Operations' })).toHaveAttribute('aria-current', 'true');
+    expect(await screen.findByRole('region', { name: 'Operations' })).toBeInTheDocument();
+  });
+
   it('renders each source for the viewer: a refused source explains why, the other is a chart with a table view', async () => {
     renderModule(reports, {
       path: '/test-reports',
@@ -106,6 +143,7 @@ describe('core reports (R2)', () => {
     });
     const region = await screen.findByTestId('report-sources');
     expect(await within(region).findByTestId('source-error')).toHaveTextContent('user:manage');
+    expect(screen.getByRole('alert')).toHaveTextContent(/1 of 2 sources|1\/2 nguồn dữ liệu/i);
     const svg = await within(region).findByTestId('report-bar');
     expect(within(svg).getAllByRole('graphics-symbol')).toHaveLength(2);
     expect(within(svg).getByLabelText(/server: 7/)).toBeInTheDocument();
@@ -114,6 +152,19 @@ describe('core reports (R2)', () => {
     fireEvent.click(within(region).getByRole('button', { name: /table|bảng/i }));
     expect(within(region).getByTestId('report-table')).toHaveTextContent('server');
     expect(within(region).queryByRole('button', { name: /export csv|xuất csv/i })).not.toBeInTheDocument();
+  });
+
+  it('marks missing or mismatched responses unavailable after loading completes', async () => {
+    renderModule(reports, {
+      path: '/test-reports',
+      permissions: ['reports:read'],
+      api: { [`GET /reports/${overview.id}/results`]: { ...run, sources: [run.sources[1]] }, 'GET /reports': { items: [overview] } },
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/2 of 2 sources|2\/2 nguồn dữ liệu/i);
+    const grid = screen.getByTestId('report-sources');
+    expect(within(grid).getAllByText(/source did not return data|nguồn này chưa trả về dữ liệu/i)).toHaveLength(2);
+    expect(grid.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(within(grid).queryByTestId('report-bar')).toBeNull();
   });
 
   it('a bar opens the records behind it (dataset drill-down), keeping the row value', async () => {
@@ -260,7 +311,7 @@ describe('core reports (R2)', () => {
     renderModule(reports, {
       path: '/test-reports',
       permissions: ['reports:read'],
-      api: { [`GET /reports/${overview.id}/results`]: { ...run, chart, sources: [source] }, 'GET /reports': { items: [overview] } },
+      api: { [`GET /reports/${overview.id}/results`]: { ...run, chart, sources: [run.sources[0], source] }, 'GET /reports': { items: [overview] } },
     });
     const svg = await screen.findByTestId(`report-${chart}`);
     const zeroLabel = within(svg).getAllByText('0').find((el) => el.getAttribute('x') === '42');
@@ -326,7 +377,7 @@ describe('core reports (R2)', () => {
     renderModule(reports, {
       path: '/test-reports',
       permissions: ['reports:read'],
-      api: { [`GET /reports/${overview.id}/results`]: { ...run, sources: [source] }, 'GET /reports': { items: [overview] } },
+      api: { [`GET /reports/${overview.id}/results`]: { ...run, sources: [run.sources[0], source] }, 'GET /reports': { items: [overview] } },
     });
     const svg = await screen.findByTestId('report-bar');
     const ticks = [...svg.querySelectorAll('text[text-anchor="end"]')].map((x) => x.textContent?.replace(',', '.'));
@@ -396,6 +447,8 @@ describe('core reports (R2)', () => {
     fireEvent.click(within(inspector).getByRole('button', { name: '1/3' }));
     fireEvent.change(within(inspector).getByLabelText(/^(chart|biểu đồ)$/i), { target: { value: 'donut' } });
 
+    expect(screen.getByText(/unsaved changes|chưa lưu thay đổi/i)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /dashboards|danh sách dashboard/i })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: /save layout|lưu bố cục/i }));
     await waitFor(() => expect(r.api.calls.some((c) => c.method === 'PATCH')).toBe(true));
     const patchBody = r.api.calls.find((c) => c.method === 'PATCH')?.body as {

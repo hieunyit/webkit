@@ -1,5 +1,5 @@
 // Command rolling-server is the server of the rolling-upgrade test (tools/contract/rolling-upgrade.sh): the core, the
-// inventory plugin and a fixture plugin with one machine route and one job (plugin.yaml). The script builds it from
+// inventory plugin and a fixture plugin with runner routes and one job (plugin.yaml). The script builds it from
 // the working tree and, copied into the baseline tree, from the baseline: use only API that the baseline already has.
 // Being under testdata it is never part of `./...` or of a production build.
 package main
@@ -44,19 +44,26 @@ func (p *plugin) Init(_ context.Context, d module.Deps) error {
 }
 
 func (*plugin) Permissions() []module.Permission {
-	return []module.Permission{module.Perm("rollfix:runner", "Runner", "Runner", module.RoleOwner)}
+	return []module.Permission{
+		module.Perm("rollfix:runner", "Runner", "Runner", module.RoleOwner),
+		module.Perm("rollfix:manage", "Manage runners", "Manage runners", module.RoleOwner),
+	}
 }
 
 func (p *plugin) Routes(r module.Router) {
 	r.POST("/rollfix/claim", p.claim, module.MachineOnly("rollfix:runner"), module.Summary("Runner claim"))
+	r.POST("/rollfix/enroll", p.enroll, module.Require("rollfix:manage"),
+		module.ScopeFromBody("scope_id", "rollfix", "group"), module.TransactionalReplay(), module.Summary("Enroll runner"))
+}
+
+type runnerRequest struct {
+	RunnerID uuid.UUID `json:"runner_id"`
+	ScopeID  uuid.UUID `json:"scope_id"`
 }
 
 // claim is one machine request: the caller names its runner and scope, RequireInTx verifies them.
 func (p *plugin) claim(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		RunnerID uuid.UUID `json:"runner_id"`
-		ScopeID  uuid.UUID `json:"scope_id"`
-	}
+	var in runnerRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return
@@ -76,6 +83,37 @@ func (p *plugin) claim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// enroll is the fixture's only issuance path. The script controls its availability on all replicas.
+func (p *plugin) enroll(w http.ResponseWriter, r *http.Request) {
+	if _, err := os.Stat(os.Getenv("ROLLING_ENROLLMENT_GATE")); err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	var in runnerRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	var result module.EnrollmentRef
+	err := p.deps.Tx.WithTx(r.Context(), func(tx pgx.Tx) error {
+		var err error
+		result, err = p.deps.Machines.CreateEnrollmentInTx(r.Context(), tx, module.EnrollmentIntent{
+			Human: module.HumanIntent{Permission: "rollfix:manage", RequireElevated: true,
+				Scope: &module.ScopeRef{Module: "rollfix", Kind: "group", ID: in.ScopeID}},
+			RunnerID: in.RunnerID, Env: "prod", Protocol: "1",
+		})
+		return err
+	})
+	if err != nil {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(map[string]string{"token": result.Token})
 }
 
 // Jobs: rollfix.hold appends "<job id> <pid>" to the file "log" and returns once the file "release" exists, so the

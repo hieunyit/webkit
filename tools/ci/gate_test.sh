@@ -23,10 +23,15 @@ expect 1 pull_request lint=cancelled
 expect 1 push test-go=failure e2e-real=skipped
 expect 1 push e2e-real=skipped
 expect 1 push api-breaking=failure
+expect 0 push smoke-go-minimum=success smoke-node-minimum=success
+expect 1 push smoke-go-minimum=failure smoke-node-minimum=success
+expect 1 push smoke-go-minimum=success smoke-node-minimum=failure
+expect 1 push smoke-go-minimum=skipped smoke-node-minimum=success
+expect 1 push smoke-go-minimum=success smoke-node-minimum=skipped
 expect 1 pull_request
 
 # Every job of ci.yml is either needed by ci-gate or listed here as deliberately not required.
-NOT_REQUIRED="changesets perf-smoke ci-gate"
+NOT_REQUIRED="changesets perf-smoke ci-gate publish"
 workflow=.github/workflows/ci.yml
 jobs=$(awk '/^jobs:/{j=1;next} j && /^  [A-Za-z0-9_-]+:[ \t]*$/{sub(/:.*/,"");sub(/^  /,"");print}' "$workflow")
 needs=$(awk '/^  ci-gate:/{g=1;next} g && /^  [A-Za-z0-9_-]+:/{g=0} g && /^    needs:/{sub(/^[^[]*\[/,"");sub(/\].*/,"");gsub(/,/," ");print}' "$workflow")
@@ -60,12 +65,8 @@ for line in 'fail-on: ERR' 'review: false' 'config: api/oasdiff.yaml'; do
   grep -qx "          $line" <<<"$oas" || err "the oasdiff step of ci.yml must set '$line'"
 done
 
-# The released image reaches the registry only after Trivy passed it: the build step never pushes, "docker push" does.
-build=$(awk '/^  build-image:/{g=1;next} g && /^  [A-Za-z0-9_-]+:/{g=0} g' "$workflow")
-if grep -qE '^ +push:|--push' <<<"$build"; then err "build-image must not push from the build step"; fi
-scan=$(grep -n 'uses: aquasecurity/trivy-action@' <<<"$build" | cut -d: -f1 || true)
-push=$(grep -n '^[^#]*docker push' <<<"$build" | head -n 1 | cut -d: -f1 || true)
-[ -n "$scan" ] && [ -n "$push" ] && [ "$scan" -lt "$push" ] || err "build-image must run Trivy before 'docker push'"
+# publish is downstream, never an input to the required check.
+bash tools/ci/publish_test.sh || err "release pipeline"
 
 [ "$fail" = 0 ] && echo "gate_test: ok"
 exit "$fail"

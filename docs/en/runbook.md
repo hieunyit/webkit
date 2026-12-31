@@ -18,7 +18,7 @@ Change the ops port with `WEBKIT_SERVER_OPS_ADDR` (`-` = merge it into the main 
 1. Argo CD applies the values; the Helm hook `pre-install,pre-upgrade` runs the `migrate` Job (DDL role, `WEBKIT_DB_MIGRATE_URL`). A minor version contains only expanding migrations (spec 7).
 2. The Deployment rolls with `maxUnavailable: 0`, at least 2 replicas, PDB `minAvailable: 1`.
 3. Rollback: set `image.tag` back to the previous version (`helm rollback` or change the tag); the schema stays. Do not run `goose down` in production. Supported range and limits: section 2.0b.
-4. Graceful shutdown: after SIGTERM, `/readyz` returns 503 but the pod keeps serving for `server.shutdown_delay` (Helm `shutdownDelaySeconds`, 5 s) so that the Service and ingress can drop it. Then: wait for requests at most 15 s (cut off after that), workers 15 s, then flush counters, close the pool, close tracing (at most 5 s each). `terminationGracePeriodSeconds` (60) must be >= `shutdownDelaySeconds` + 45; the chart checks this.
+4. Graceful shutdown: after SIGTERM, `/readyz` returns 503 but the pod keeps serving for `server.shutdown_delay` (Helm `shutdownDelaySeconds`, 5 s) so that the Service and ingress can drop it. Then: wait for requests at most 15 s (cut off after that), workers and plugin pool drain share 15 s, then flush counters, close the pool, close tracing (at most 5 s each). `terminationGracePeriodSeconds` (60) must be >= `shutdownDelaySeconds` + 45; the chart checks this.
 5. Migrations run without a `statement_timeout`; DDL waits for a lock at most `db.migrate_lock_timeout` (5 s) and then fails, and the Job retries (`backoffLimit` 3). The only limit is `migrate.activeDeadlineSeconds` (1800). For a version with a long migration, also raise `helm upgrade --timeout` (5 minutes by default). A Job killed during `CREATE INDEX CONCURRENTLY` leaves an INVALID index: run `DROP INDEX CONCURRENTLY` and start again.
 6. `/tmp` of the app pod holds upload spool files; above `sizeLimit` the kubelet **evicts the pod**. The chart computes it from the configuration (MiB):
    - `storage.backend: db`: `16 + tmp.concurrentUploads × (upload_max_mb + 1)`. Default 16 + 16 × 11 = 192.
@@ -32,6 +32,17 @@ What follows is checked by tests that run in CI (the test is named next to each 
 
 **Supported rollback.** Only an **image** rollback (`helm rollback`, or setting `image.tag` back), when the new version has only expanding migrations (`docs/en/COMPATIBILITY.md`, "What counts as a breaking change"). The schema stays at the new version. The `migrate` Job of the old version (the `pre-upgrade` hook of `helm rollback`) sees that the database is ahead of it and does nothing: no error, no change to data, approvals or privileges (upgrade test, last step).
 
+**Returning to v1.0.0 with experimental `machine_tx`.** Migration `202612291601` keeps the old columns, but enrollment on the new version for a previously unused runner ID omits the service account and owner required by v1.0.0. An image rollback leaves that data in place. The table gives rehearsal expectations for valid, authorized credentials on an active plugin. The rolling-upgrade script checks both rows and runs a second rehearsal with enrollment paused in a separate test database.
+
+| Enrollment | Before migration | Mixed versions after migration | Only v1.0.0 after rollback |
+|---|---|---|---|
+| On v1.0.0 with valid legacy bindings | Old accepts | Both accept | Old accepts |
+| Fresh ID on the new version, isolated test only | Absent | New accepts, old rejects | Old rejects |
+
+1. **Before migration**, the plugin owner pauses all enrollment and re-enrollment paths that call `Machines.CreateEnrollmentInTx` on every replica, including background tasks. Use application controls, drain in-flight transactions and keep revocation available. Disabling the plugin or withdrawing its grant can revoke credentials. Stop the rollout if you cannot control issuance.
+2. **During the rollback window**, the operator compares runner IDs per plugin against the pre-migration baseline and reviews successful enrollment records, including re-enrollment. Repeat before moving traffic or rolling back. Counts alone are insufficient. Keep tokens out of the record. If any enrollment succeeded or evidence is incomplete, do not return to the tag. Keep runner traffic on a compatible version and roll forward with a fix.
+3. **At the decision point**, if rolling back, keep enrollment paused until existing runners work across the old fleet and the old enrollment path has been verified against the new schema in isolation. If continuing, remove all old pods and close the v1.0.0 rollback window. The release lead and plugin owner jointly authorize reopening after recording the versions, checks and decision.
+
 **Checking the old binary on the new schema.** Run `tools/contract/rolling-upgrade.sh` from the repo root with full Git history, the Go version in go.mod, Docker, Bash, jq, curl, OpenSSL and the two free ports 18081 and 18082. The CI job `rolling-upgrade` uses the same command.
 
 The baseline is the latest release tag, currently `v1.0.0`; when a new tag is created, change `baseline` to it. `ROLLING_BASELINE` overrides it temporarily. The script compares the latest core migration of the baseline with that of the source tree: the old `migrate` must reach the baseline's version, the new `migrate` must reach the source tree's version, and a rollback must not change the schema. When there is no new core migration, both pods run on the baseline's schema. When you change the baseline, make sure `tools/contract/testdata/rolling-server` (the core, inventory and a fixture plugin with one machine route and one job) compiles on it: the script copies this directory into the old source tree.
@@ -39,7 +50,7 @@ The baseline is the latest release tag, currently `v1.0.0`; when a new tag is cr
 The script creates a temporary PostgreSQL 16 and Redis 7.2, separates the migrate and app roles with `deploy/db-roles.sql`, runs both servers with direct TLS and a machine CA, and checks:
 
 - Groups: each version can read groups created by the other.
-- Machine requests (mTLS and a runner token): the old version before and after the migration, the new version, and the old version after the rollback.
+- Machine requests with a credential issued before migration (mTLS and a runner token): the old version before and after the migration, the new version, and the old version after the rollback.
 - Jobs: when the old pod is killed midway, the new pod takes over the lease; another pod does not steal a live lease; 40 jobs with two pods each run exactly once.
 - `Idempotency-Key` on a route that returns a secret (creating a service account token): a key first used on the new pod never creates a second token, whichever pod gets the retry. A key first used on the old pod (the baseline has no `NoReplayStore`) can run again and create a new token on a retry, but never returns the first token again.
 - Image rollback: only the old server is started again on the new schema.

@@ -3,9 +3,11 @@
     "reports": "Báo cáo"
   },
   "title": "Dashboard",
-  "subtitle": "Dashboard tương tác dựng từ dataset. Mọi con số đều tính theo quyền hiện tại của bạn.",
+  "subtitle": "Theo dõi các chỉ số trong từng thẻ báo cáo.",
   "new": "Dashboard mới",
   "empty": "Chưa có dashboard nào",
+  "emptyCreate": "Tạo dashboard để theo dõi các chỉ số bạn cần.",
+  "emptyRead": "Dashboard được chia sẻ với bạn sẽ xuất hiện ở đây.",
   "listLabel": "Danh sách dashboard",
   "builtin": "Có sẵn",
   "shared": "Chia sẻ",
@@ -14,15 +16,22 @@
   "delete": "Xoá",
   "refresh": "Làm mới dữ liệu",
   "refreshing": "Đang làm mới…",
-  "liveResults": "Dữ liệu trực tiếp · tính theo quyền hiện tại của bạn",
+  "liveResults": "Dữ liệu theo quyền của bạn",
   "deleteTitle": "Xoá báo cáo?",
   "deleteBody": "Báo cáo \"{{name}}\" sẽ bị xoá và không khôi phục được.",
   "deleteBuiltinBody": "Báo cáo hoặc dashboard có sẵn \"{{name}}\" sẽ bị xoá vĩnh viễn khỏi danh sách của tất cả người dùng. Không thể hoàn tác.",
   "dashboard": {
+    "loading": "Đang tải các thẻ…",
+    "previousResults": "Đang cập nhật dashboard. Các thẻ vẫn hiển thị số liệu của lần tải trước.",
+    "refreshFailed": "Làm mới thất bại. Các thẻ đang hiển thị số liệu của lần tải thành công gần nhất.",
+    "retry": "Thử lại",
+    "sourceUnavailable": "Nguồn này chưa trả về dữ liệu.",
     "homeTitle": "Dashboard của tôi",
+    "partial": "Không tải được {{failed}}/{{total}} nguồn dữ liệu. Xem chi tiết ở từng thẻ.",
+    "unsaved": "Chưa lưu thay đổi",
     "more": "Thao tác khác",
     "updatedAt": "cập nhật lúc {{time}}",
-    "rangeDefault": "Theo mặc định báo cáo",
+    "rangeDefault": "Kỳ mặc định",
     "rangeDaysOption": "{{days}} ngày qua",
     "editLayout": "Sắp xếp bố cục",
     "doneLayout": "Thoát sửa bố cục",
@@ -32,7 +41,7 @@
     "duplicate": "Nhân bản để tùy biến",
     "copySuffix": " (Bản sao)",
     "layoutSaved": "Đã lưu bố cục dashboard.",
-    "readonlyHint": "Kéo thẻ để đổi vị trí, kéo góc để resize kích thước hoặc kéo mép cột để chỉnh độ rộng bảng.",
+    "readonlyHint": "Chọn thẻ để di chuyển, đổi kích thước hoặc chỉnh biểu đồ.",
     "addPanel": "Thêm Panel",
     "saveAsCopy": "Lưu bản sao tùy biến",
     "saveAsCopyHint": "Đây là dashboard mẫu/chia sẻ — khi bấm Lưu, hệ thống sẽ tạo một bản sao riêng để giữ nguyên mẫu gốc.",
@@ -178,11 +187,11 @@
   "builtinReports": {
     "01900000-0000-7000-8000-00000000a001": {
       "name": "Tổng quan người dùng và tài nguyên",
-      "description": "Người dùng theo trạng thái cạnh tài nguyên theo loại."
+      "description": "Kiểm tra trạng thái tài khoản và số lượng tài nguyên theo loại."
     },
     "01900000-0000-7000-8000-00000000a002": {
       "name": "Vận hành hệ thống",
-      "description": "Chỉ số chính, xu hướng đăng nhập, phân bổ tài nguyên và hoạt động kiểm toán gần đây."
+      "description": "Theo dõi xu hướng đăng nhập và kiểm tra các hoạt động gần đây."
     }
   }
 }

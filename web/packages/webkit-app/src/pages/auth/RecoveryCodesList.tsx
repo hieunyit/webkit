@@ -49,10 +49,10 @@ export function RecoveryCodesList({ codes, fileName = 'recovery-codes.txt' }: Re
       <ul
         aria-label={t('auth.recoveryCodesTitle')}
         data-testid="wk-recovery-codes"
-        className="grid grid-cols-2 gap-2 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-subtle)] p-3 font-mono text-[length:var(--wk-text-xs)]"
+        className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-subtle)] p-3 font-mono text-[length:var(--wk-text-xs)]"
       >
         {codes.map((c) => (
-          <li key={c}>{c}</li>
+          <li key={c} className="select-all [overflow-wrap:anywhere]">{c}</li>
         ))}
       </ul>
       <div className="flex flex-wrap items-center gap-2">

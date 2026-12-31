@@ -50,7 +50,7 @@ type Router interface {
 }
 ```
 
-`path` is relative to `/api/v1`; the framework does not add the module name. Every route must have **exactly one** of `Require`, `Authenticated`, `Public`, or the app refuses to start.
+`path` is relative to `/api/v1`; the framework does not add the module name. Every ordinary route must have **exactly one** of `Require`, `Authenticated`, `Public`, or the app refuses to start.
 
 | Option | What the router does |
 |---|---|
@@ -67,6 +67,14 @@ type Router interface {
 | `WithMiddleware(mws...)` | Runs after authentication and the permission check, right around the handler. |
 | `NoReplayStore()` | The response holds a one-time secret: it is not stored for replay by `Idempotency-Key`. |
 | `Summary(text)` | A description of the route. |
+
+The experimental `module.MachineOnly` option authorizes a machine POST with the single scoped permission `<plugin>:runner`. It adds that permission itself and enables transactional replay. Use it as the sole authorization option. The handler must call `Deps.Machines.RequireInTx` inside the same transaction as the protected work.
+
+```go
+r.POST("/rollfix/claim", p.claim, module.MachineOnly("rollfix:runner"))
+```
+
+See the [rolling-upgrade fixture](../../../../tools/contract/testdata/rolling-server/main.go) for the route and transaction.
 
 Errors: no actor is 401 `unauthenticated`; a missing permission is 403 `permission_denied` with `required_permission`. A denied write is audited as `authz.permission_denied`; a denied GET is not.
 

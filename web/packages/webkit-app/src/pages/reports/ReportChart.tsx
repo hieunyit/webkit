@@ -234,7 +234,7 @@ export function ReportChart({
             title={t(`chart.view_${v}`)}
             onClick={() => setView(v)}
             className={cn(
-              'inline-flex h-6 w-7 items-center justify-center rounded-[calc(var(--wk-r-2)-2px)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]',
+              'inline-flex h-8 w-9 items-center justify-center rounded-[calc(var(--wk-r-2)-2px)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]',
               on ? 'bg-[var(--wk-surface)] text-[var(--wk-fg)] shadow-sm' : 'text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]',
             )}
           >
@@ -386,7 +386,7 @@ function KpiTile({
   return (
     <div className="flex h-full flex-col justify-between gap-3" data-testid="report-kpi">
       <div className="flex items-start justify-between gap-2">
-        <div className="space-y-1">
+        <div className="min-w-0 space-y-1">
           {metrics.length > 1 && dims.length === 0 ? (
             <div className="flex flex-wrap gap-5">
               {metrics.map((m) => (
@@ -394,7 +394,7 @@ function KpiTile({
                   <div className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
                     {columnLabels[m.name] || m.name}
                   </div>
-                  <div className="font-mono text-2xl font-semibold tabular-nums text-[var(--wk-fg)]">
+                  <div className="text-2xl font-semibold tracking-tight tabular-nums text-[var(--wk-fg)] [overflow-wrap:anywhere]">
                     {show(rows[0]?.[columns.findIndex((c) => c.name === m.name)] ?? null)}
                   </div>
                 </div>
@@ -402,7 +402,7 @@ function KpiTile({
             </div>
           ) : (
             <>
-              <div className="font-mono text-3xl font-semibold tracking-tight tabular-nums text-[var(--wk-fg)]">
+              <div className="text-4xl font-semibold tracking-tight tabular-nums text-[var(--wk-fg)] [overflow-wrap:anywhere]">
                 {typeof totalVal === 'number' ? fmt.format(totalVal) : show(totalVal)}
               </div>
               {firstMetric && (
@@ -758,13 +758,15 @@ function Plot({
   const [box, measured] = useWidth<HTMLDivElement>();
   const W = Math.max(280, measured ?? DEFAULT_W);
   const iw = W - PAD.left - PAD.right;
-  const ih = H - PAD.top - PAD.bottom;
+  // Leave a separate strip for bar values at either end of the scale.
+  const plotTop = PAD.top + (chart === 'bar' ? 12 : 0);
+  const ih = H - plotTop - PAD.bottom - (chart === 'bar' ? 14 : 0);
   const step = iw / Math.max(1, labels.length);
   const ticks = axis(values);
   const lo = ticks[0] as number;
   const hi = ticks[ticks.length - 1] as number;
   const span = hi - lo || 1;
-  const y = (v: number) => PAD.top + ((hi - v) / span) * ih;
+  const y = (v: number) => plotTop + ((hi - v) / span) * ih;
   const x = (i: number) => PAD.left + step * i + step / 2;
   // At most one x label per ~48px (and 10 in all), so labels do not overlap on a narrow screen; each is cut to the
   // room it has (about 7px a character at 12px), the full text stays in its tooltip and in the bar's label.
@@ -862,12 +864,12 @@ function Plot({
               : `M${bx},${base} V${end + rr} Q${bx},${end} ${bx + rx},${end} H${bx + barW - rx} Q${bx + barW},${end} ${bx + barW},${end + rr} V${base} Z`;
           return (
             <g key={i} {...common}>
-              <rect x={x(i) - step / 2} y={PAD.top} width={step} height={ih} fill="transparent" />
+              <rect x={x(i) - step / 2} y={plotTop} width={step} height={ih} fill="transparent" />
               {d && <path d={d} fill="var(--wk-primary)" opacity={hover === null || hover === i ? 1 : 0.6} />}
               {labels.length <= 12 && step >= 28 && (
                 <text
                   x={x(i)}
-                  y={v >= 0 ? Math.max(PAD.top + 12, end - 8) : Math.min(PAD.top + ih - 2, end + 16)}
+                  y={v >= 0 ? end - 8 : end + 14}
                   textAnchor="middle"
                   fontSize={12}
                   fontWeight={600}

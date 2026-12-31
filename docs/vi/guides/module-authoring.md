@@ -8,9 +8,10 @@ Chọn giữa module thường và plugin theo [bảng quyết định](module-v
 
 ```sh
 npm ci --prefix tools/webkit-plugin --ignore-scripts             # một lần: dependency của CLI plugin
-node tools/webkit-plugin/bin/webkit-plugin.mjs new <id> --crud   # sinh plugins/<id> và chạy sync
+node tools/webkit-plugin/bin/webkit-plugin.mjs new assets --crud   # sinh plugins/assets/ và chạy sync
 go mod tidy                                                      # thêm dependency Go của plugin vào go.mod
 (cd web && npm install)                                          # thêm workspace của plugin vào web/package-lock.json
+node tools/webkit-plugin/bin/webkit-plugin.mjs sync              # sinh kiểu API sau khi cài dependency web
 ```
 
 CLI in các bước này ở dòng `next:`. Bỏ qua `go mod tidy` thì `go build` có thể lỗi vì thiếu module; bỏ qua `npm install` thì `doctor` báo `WEBKIT-GEN-001`. Các tuỳ chọn khác (`--profile`, `add capability`, `doctor`, `preflight`) ở [plugins.md](plugins.md#phát-triển-plugin-với-cli).
@@ -32,8 +33,7 @@ Module chỉ import các gói public liệt kê trong bảng ở [public-api.md]
 
 ### Worked example: inventory
 
-`plugins/inventory` là plugin mẫu dùng các API trong tài liệu này (Go ở `backend/`, giao diện ở `frontend/`). Nên chép từ đây khi viết
-module hoặc plugin mới. Code module không đổi khi đóng gói thành plugin; phần riêng của plugin (manifest, năng lực, cách
+`plugins/inventory` là plugin mẫu dùng các API trong tài liệu này (Go ở `backend/`, giao diện ở `frontend/`). Dùng bảng dưới đây để tìm cách triển khai từng chức năng. Code module không đổi khi đóng gói thành plugin; phần riêng của plugin (manifest, năng lực, cách
 ly, vòng đời) ở [plugins.md](plugins.md).
 
 | Việc | Cách làm trong inventory | File |

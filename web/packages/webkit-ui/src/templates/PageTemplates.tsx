@@ -193,26 +193,37 @@ export function ListPage<T extends { id: string }>({
     })),
     ...extraChips,
   ];
-  const clearAll = onClearAllFilters ?? (
-    activeFilters.length > 0 || (clientSide && Boolean(searchValue) && Boolean(onSearchChange))
+  const hasSearch = Boolean(searchValue?.trim());
+  const filtered = tableProps.filtered ?? (filterChips.length > 0 || hasSearch);
+  const withSearchReset = (reset?: () => void) =>
+    reset && (() => {
+      // A pending keystroke must not reapply a search after clearing filters.
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+      searchTimer.current = null;
+      setSearchDraft('');
+      reset();
+    });
+  const clearAll = withSearchReset(onClearAllFilters ?? (
+    activeFilters.length > 0 || (hasSearch && onSearchChange)
       ? () => {
           activeFilters.forEach((f) => f.onChange(''));
-          if (clientSide) onSearchChange?.('');
+          if (hasSearch) onSearchChange?.('');
         }
       : undefined
-  );
+  ));
 
   const toolbarLeft =
     onSearchChange || filterControls || filterChips.length > 0 || idleFilters.length > 0 ? (
       <>
         {onSearchChange && (
-          <div className="relative w-full max-w-[280px] sm:w-[260px]">
+          <div className="relative w-full sm:w-[260px]">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--wk-muted-fg)]"
               aria-hidden="true"
             />
             <Input
               data-wk-page-search="true"
+              aria-label={searchPlaceholder ?? t('app.search')}
               value={searchDebounceMs > 0 ? searchDraft : searchValue ?? ''}
               onChange={(e) => handleSearchChange(e.target.value)}
               placeholder={searchPlaceholder ?? t('app.search')}
@@ -225,10 +236,10 @@ export function ListPage<T extends { id: string }>({
           <span
             key={chip.key}
             data-testid={`wk-filter-chip-${chip.key}`}
-            className="inline-flex h-8 items-center gap-1 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] pl-3 pr-2 text-[length:var(--wk-text-xs)] text-[var(--wk-fg)]"
+            className="inline-flex min-h-8 max-w-full items-center gap-1 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] pl-3 pr-2 text-[length:var(--wk-text-xs)] text-[var(--wk-fg)]"
           >
             <span className="text-[var(--wk-muted-fg)]">{chip.label}</span>
-            <span>{chip.value}</span>
+            <span className="[overflow-wrap:anywhere]">{chip.value}</span>
             <button
               type="button"
               aria-label={t('app.removeFilter', { label: chip.label })}
@@ -275,14 +286,14 @@ export function ListPage<T extends { id: string }>({
     ) : undefined;
 
   const headerActions = (
-    <>
+    <div className="flex max-w-full flex-wrap items-center gap-2 max-sm:[&>button]:flex-1">
       {secondaryActions}
       {exportButton}
       {primaryAction}
-    </>
+    </div>
   );
   return (
-    <div className="space-y-2">
+    <div className="space-y-5">
       {headerShown && (
         title ? (
           <PageHeader title={title} description={description} headingLevel={headingLevel} actions={headerActions} />
@@ -305,8 +316,8 @@ export function ListPage<T extends { id: string }>({
           onExportCsv={exportInHeader ? undefined : tableProps.onExportCsv}
           toolbarLeft={toolbarLeft}
           toolbarRight={toolbarRight}
-          filtered={tableProps.filtered ?? (filterChips.length > 0 || (clientSide && Boolean(searchValue)))}
-          onClearFilters={tableProps.onClearFilters ?? clearAll}
+          filtered={filtered}
+          onClearFilters={withSearchReset(tableProps.onClearFilters) ?? clearAll}
         />
       </Suspense>
       <HiddenCountNote count={hiddenCount} />
@@ -374,13 +385,13 @@ export function HubPage({ title, description, actions, tabs, activeTab, onTabCha
   const current = tabs.find((tab) => tab.id === activeTab) ?? tabs[0];
   if (detail) return <div className="space-y-4">{detail}</div>;
   const headerActions = current?.actions || actions ? (
-    <div className="flex flex-wrap items-center gap-3" data-testid="wk-hub-actions">
+    <div className="flex max-w-full flex-wrap items-center gap-2" data-testid="wk-hub-actions">
       {current?.actions}
       {actions}
     </div>
   ) : null;
   return (
-    <div className="space-y-2">
+    <div className="space-y-5">
       <PageHeader title={title} description={description} actions={headerActions} />
       <Tabs tabs={tabs} activeId={current?.id} onChange={onTabChange} />
     </div>
@@ -487,7 +498,7 @@ export function DetailPage({
                 {history.events.map((ev) => (
                   <div key={ev.id} className="flex flex-wrap items-start justify-between gap-2 px-4 py-3">
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2 [overflow-wrap:anywhere]">
                         <Badge variant={ev.result === 'success' ? 'success' : 'danger'} dot>
                           {history.actionLabel?.(ev.action) ?? ev.action}
                         </Badge>
@@ -510,10 +521,10 @@ export function DetailPage({
   const body =
     allTabs.length > 0 ? <Tabs tabs={allTabs} activeId={activeTab} onChange={onTabChange} /> : <div className="space-y-6">{children}</div>;
   return (
-    <div className="space-y-2">
+    <div className="space-y-4">
       {onBack && <BackButton onClick={onBack} label={backLabel} />}
       {/* Dưới 640px các nút xuống hàng riêng: cùng hàng thì tên bị ép còn vài ký tự và nút đè lên email. */}
-      <div className="flex flex-col gap-4 border-b border-[var(--wk-border)] pb-5 sm:flex-row sm:items-center">
+      <div className="flex flex-col gap-4 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-4 [box-shadow:var(--wk-shadow-1)] sm:flex-row sm:items-center sm:p-5">
         <div className="flex min-w-0 flex-1 items-center gap-4">
         {avatar}
         <div className="min-w-0 flex-1 space-y-1">
@@ -532,7 +543,7 @@ export function DetailPage({
           )}
         </div>
         </div>
-        {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+        {actions && <div className="flex max-w-full flex-wrap items-center gap-2 max-sm:[&>button]:flex-1">{actions}</div>}
       </div>
 
       {banner}
@@ -643,6 +654,8 @@ export interface FormPageProps {
   banner?: React.ReactNode;
   /** Thao tác phụ ở bên trái chân form (vd. "Gửi email thử", "Xem trước"). */
   footerStart?: React.ReactNode;
+  /** Giữ thao tác trong tầm nhìn trên màn hình nhỏ khi form dài. */
+  stickyFooter?: boolean;
   children: React.ReactNode;
 }
 
@@ -659,6 +672,7 @@ export function FormPage({
   conflict,
   banner,
   footerStart,
+  stickyFooter = false,
   children,
 }: FormPageProps) {
   const { t } = useTranslation('core');
@@ -676,18 +690,21 @@ export function FormPage({
   );
 
   return (
-    <div className={embedded ? 'w-full space-y-2' : 'mx-auto w-full max-w-3xl space-y-2'}>
+    <div className={embedded ? 'w-full space-y-3' : 'mx-auto w-full max-w-3xl space-y-3'}>
       <UnsavedChangesGuard when={isDirty && !isSubmitting} />
       {discard.element}
       {conflict?.dialog}
       {!embedded && heading}
       <Card>
         {embedded && heading}
-        <CardContent className="space-y-4 p-5">
+        <CardContent className="space-y-5 p-5 sm:p-6">
           {banner}
-          <form onSubmit={onSubmit} className="space-y-4" noValidate>
+          <form onSubmit={onSubmit} className="space-y-5" noValidate>
             {children}
-            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--wk-border)] pt-4">
+            <div className={cn(
+              'flex flex-wrap items-center justify-end gap-3 border-t border-[var(--wk-border)] pt-4',
+              stickyFooter && 'max-xl:sticky max-xl:bottom-0 max-xl:z-10 max-xl:-mx-5 max-xl:border-t max-xl:bg-[var(--wk-surface)] max-xl:px-5 max-xl:pt-3 max-xl:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-xl:shadow-[0_-6px_18px_rgba(16,24,40,0.06)] dark:max-xl:shadow-[0_-6px_18px_rgba(0,0,0,0.2)]',
+            )}>
               {footerStart && <div className="mr-auto flex flex-wrap items-center gap-2">{footerStart}</div>}
               {onCancel && (
                 <Button variant="outline" onClick={discard.requestClose} disabled={isSubmitting}>
@@ -775,7 +792,7 @@ export function Wizard({
               key={step.id}
               aria-current={active ? 'step' : undefined}
               // O4: ở 375px chỉ bước hiện tại hiện tên (bước khác còn số + tên cho trình đọc màn hình), không tràn ngang.
-              className={cn('flex min-w-0 items-center gap-2 sm:gap-3', active || !isFinal ? 'flex-1' : 'flex-none sm:flex-1')}
+              className={cn('flex min-w-0 items-center gap-2 sm:gap-3', active ? 'flex-[3] sm:flex-1' : isFinal ? 'flex-none sm:flex-1' : 'flex-1')}
             >
               <span
                 className={cn(
@@ -833,7 +850,7 @@ export function Wizard({
         </Card>
       )}
 
-      <div className="flex items-center justify-between border-t border-[var(--wk-border)] pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--wk-border)] pt-3">
         <div className="flex items-center gap-2">
           <Button
             variant="outline"
@@ -849,7 +866,7 @@ export function Wizard({
             </Button>
           )}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {current?.footerExtra}
           {isLast ? (
             <Button

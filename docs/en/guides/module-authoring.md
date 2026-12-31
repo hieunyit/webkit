@@ -8,9 +8,10 @@ Choose between a plain module and a plugin with the [decision table](module-vs-p
 
 ```sh
 npm ci --prefix tools/webkit-plugin --ignore-scripts             # once: dependencies of the plugin CLI
-node tools/webkit-plugin/bin/webkit-plugin.mjs new <id> --crud   # generates plugins/<id> and runs sync
+node tools/webkit-plugin/bin/webkit-plugin.mjs new assets --crud   # generates plugins/assets/ and runs sync
 go mod tidy                                                      # adds the plugin's Go dependencies to go.mod
 (cd web && npm install)                                          # adds the plugin workspace to web/package-lock.json
+node tools/webkit-plugin/bin/webkit-plugin.mjs sync              # generate API types after installing web dependencies
 ```
 
 The CLI prints these steps on its `next:` lines. If you skip `go mod tidy`, `go build` can fail on a missing module; if you skip `npm install`, `doctor` reports `WEBKIT-GEN-001`. Other options (`--profile`, `add capability`, `doctor`, `preflight`) are in [plugins.md](plugins.md#developing-plugins-with-the-cli).
@@ -32,7 +33,7 @@ A module imports only the public packages listed in the table in [public-api.md]
 
 ### Worked example: inventory
 
-`plugins/inventory` is the sample plugin that uses the APIs in this document (Go in `backend/`, UI in `frontend/`). Copy from it when you write a new module or plugin. Module code does not change when it is packaged as a plugin; what is specific to plugins (manifest, capabilities, isolation, lifecycle) is in [plugins.md](plugins.md).
+`plugins/inventory` is the sample plugin that uses the APIs in this document (Go in `backend/`, UI in `frontend/`). Use the table below to find the implementation of a specific feature. Module code does not change when it is packaged as a plugin; what is specific to plugins (manifest, capabilities, isolation, lifecycle) is in [plugins.md](plugins.md).
 
 | Task | How inventory does it | File |
 |---|---|---|

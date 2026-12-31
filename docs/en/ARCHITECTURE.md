@@ -16,11 +16,19 @@ Dependencies point one way: module -> `go/module` + `go/platform/*` (public surf
 
 ## Main interfaces (`go/module`)
 - `Module`: Name, Permissions, Migrations, Routes, Jobs, Events, AuditActions, Settings, Extensions, Init(ctx, Deps). Embed `module.Base` for empty defaults.
-- `Router`: GET/POST/PUT/PATCH/DELETE/Handle/Group; every route MUST have exactly one of `module.Require(perms...)`, `module.Authenticated()` (sign-in only, e.g. /me/*; scoped permissions are checked in the handler) or `module.Public()`; `module.Scoped(func(r)(*ScopeRef,error))` is optional. The framework calls `Authz.Check` for Require (it needs an `Actor` in ctx, otherwise it returns 401).
+- `Router`: GET/POST/PUT/PATCH/DELETE/Handle/Group; every ordinary route MUST have exactly one of `module.Require(perms...)`, `module.Authenticated()` (sign-in only, e.g. /me/*; scoped permissions are checked in the handler) or `module.Public()`; `module.Scoped(func(r)(*ScopeRef,error))` is optional. The framework calls `Authz.Check` for Require (it needs an `Actor` in ctx, otherwise it returns 401).
 - `Deps`: `DB *pgxpool.Pool`, `Tx TxRunner`(WithTx), `Authz`(Check, ScopeFilter), `Audit`(InTx), `Users`(Get, GetMany), `Jobs`(Enqueue(ctx, tx, req)), `Events`(Publish(ctx, tx, type, data)), `Notify`(Send(ctx, tx, n)), `Settings`(Get, GetInto), `Config`, `Log`, `Clock`.
 - Context: `module.WithActor(ctx, Actor)` / `ActorFrom(ctx)`, set by the authentication middleware. `*PermissionError` (errors.Is `ErrPermissionDenied`).
 - `Extensions`: Search, Ownership, Scope, ImportKinds, ExportKinds, Notifications, SavedFilters (interfaces/structs in `ext.go`).
 - Optional for components: `ServiceProvider.Provide(*Deps)`, `RegistryAware.SetRegistry(Registry)`, `Runner.Run(ctx)`, `CoreComponent`.
+
+The experimental `module.MachineOnly` option authorizes a machine POST with the single scoped permission `<plugin>:runner`. It adds that permission itself and enables transactional replay. Use it as the sole authorization option. The handler must call `Deps.Machines.RequireInTx` inside the same transaction as the protected work.
+
+```go
+r.POST("/rollfix/claim", p.claim, module.MachineOnly("rollfix:runner"))
+```
+
+See the [rolling-upgrade fixture](../../tools/contract/testdata/rolling-server/main.go) for the route and transaction.
 
 ## Core components
 `go/webkit/defaults.go` assembles the core components with `UseCore`, in the order of the `mods` list (this is also the Provide/SetRegistry/Init order). The table lists every element of `mods`; when you add or remove a component, change `mods` and this table, and do not write the total anywhere else.
@@ -55,7 +63,7 @@ Each core package exports `func Component() module.Module` (a Name such as `auth
 app := webkit.New(cfg).UseCore(rbac.Component(), audit.Component(), auth.Component() /*...*/)
 ```
 `UseCore` differs from `Use`: (1) schema `core`, ONE goose table `core.goose_db_version`, migrations in `go/internal/migrations/core/` (Migrations() returns nil); (2) Init runs before modules; (3) registration order = Provide/SetRegistry/Init order.
-The `Build` lifecycle: check names and duplicates (permission, job, subscription, audit action, setting key, route `METHOD path`) and routes without Require/Public -> startup error; then `Provide` (the core fills `d.Authz`, `d.Audit`... in the shared Deps) -> `SetRegistry` (the core receives every permission/job/event/setting/route/extension of every component; for example rbac syncs permissions to the database, jobs picks up handlers) -> `Init` (each component gets a copy of Deps with its `modules.<name>` Config and a labelled Log) -> `Runner.Run` (workers) + HTTP. Attach shared middleware with `app.Middleware(...)`, and routes outside /api/v1 (healthz, metrics, SPA) with `app.Mount`.
+The `Build` lifecycle: check names and duplicates (permission, job, subscription, audit action, setting key, route `METHOD path`) and invalid route authorization -> startup error; then `Provide` (the core fills `d.Authz`, `d.Audit`... in the shared Deps) -> `SetRegistry` (the core receives every permission/job/event/setting/route/extension of every component; for example rbac syncs permissions to the database, jobs picks up handlers) -> `Init` (each component gets a copy of Deps with its `modules.<name>` Config and a labelled Log) -> `Runner.Run` (workers) + HTTP. Attach shared middleware with `app.Middleware(...)`, and routes outside /api/v1 (healthz, metrics, SPA) with `app.Mount`.
 A core package that serves core routes implements `Routes(r)` like a normal module (paths relative to `/api/v1`). A core package that only provides a service (such as audit) may have no routes.
 API errors: always `apierr.Write(w, r, err)` / `httpx.Fail`; `apierr.New(code)`, `PermissionDenied`, `Validation(...)`, and `apierr.Register(code, status, title)` for new codes.
 

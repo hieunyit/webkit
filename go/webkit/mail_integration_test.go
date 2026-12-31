@@ -138,7 +138,7 @@ func TestNTF01_MailpitPasswordResetRetryAndLink(t *testing.T) {
 	if link.Host != base.Host || !regexp.MustCompile(`^/reset/[A-Za-z0-9_-]{20,}$`).MatchString(link.Path) {
 		t.Fatalf("link %s does not match base_url %s and /reset/<token>", link, base)
 	}
-	spa, err := os.ReadFile("../../web/packages/webkit-app/src/createApp.tsx")
+	spa, err := os.ReadFile("../../web/packages/webkit-app/src/app/publicRoutes.tsx")
 	if err != nil {
 		t.Fatal(err)
 	}

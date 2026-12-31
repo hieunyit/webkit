@@ -108,7 +108,7 @@ export function JobDetailDialog({ jobId, onClose }: { jobId: string | null; onCl
               <>
                 <dt className="text-[var(--wk-muted-fg)]">{t('admin.system.jobResult')}</dt>
                 <dd>
-                  <pre className="max-h-48 overflow-auto rounded bg-[var(--wk-subtle)] p-2 font-mono text-[length:var(--wk-text-xs)]">
+                  <pre className="max-h-48 overflow-auto rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-subtle)] p-2 font-mono text-[length:var(--wk-text-xs)]">
                     {JSON.stringify(job.result, null, 2)}
                   </pre>
                 </dd>
@@ -117,7 +117,7 @@ export function JobDetailDialog({ jobId, onClose }: { jobId: string | null; onCl
             {job.payload !== undefined && job.payload !== null && (
               <>
                 <dt className="text-[var(--wk-muted-fg)]">{t('admin.system.jobPayload')}</dt>
-                <dd><pre className="max-h-48 overflow-auto rounded bg-[var(--wk-subtle)] p-2 font-mono text-[length:var(--wk-text-xs)]">{JSON.stringify(job.payload, null, 2)}</pre></dd>
+                <dd><pre className="max-h-48 overflow-auto rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-subtle)] p-2 font-mono text-[length:var(--wk-text-xs)]">{JSON.stringify(job.payload, null, 2)}</pre></dd>
               </>
             )}
           </dl>

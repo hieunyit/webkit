@@ -205,7 +205,7 @@ export function CapabilityList({ caps }: { caps: PluginCapabilities }) {
         const values = capabilityValues(caps, kind, formatStorage);
         return (
           <li key={kind} className="flex flex-wrap items-start gap-3 py-2.5" data-kind={kind}>
-            <div className="w-56 shrink-0">
+            <div className="w-full shrink-0 sm:w-56">
               <div className="text-[length:var(--wk-text-sm)] font-medium">{t(`plugins.cap.kind.${kind}`, { defaultValue: kind })}</div>
               {isSensitive(kind) && values.length > 0 && (
                 <Badge variant="warning" className="mt-1">
@@ -213,14 +213,14 @@ export function CapabilityList({ caps }: { caps: PluginCapabilities }) {
                 </Badge>
               )}
             </div>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 basis-full sm:basis-0">
               {values.length === 0 ? (
                 <span className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{t('plugins.cap.none')}</span>
               ) : (
                 <ul className="flex flex-wrap gap-1.5">
                   {values.map((v) => (
                     <li key={v}>
-                      <code className="rounded-[var(--wk-r-1)] bg-[var(--wk-subtle)] px-1.5 py-0.5 text-[length:var(--wk-text-xs)]">
+                      <code className="break-all rounded-[var(--wk-r-1)] bg-[var(--wk-subtle)] px-1.5 py-0.5 text-[length:var(--wk-text-xs)]">
                         {v === '✓' ? t('plugins.cap.yes') : v}
                       </code>
                       <ValueBadges kind={kind} value={v} />
@@ -254,7 +254,7 @@ export function CapabilityDiffView({ diff }: { diff: CapabilityDiff[] }) {
               </Badge>
             )}
           </dt>
-          <dd className="mt-1 space-y-0.5 font-mono text-[length:var(--wk-text-xs)]">
+          <dd className="mt-1 space-y-0.5 break-all font-mono text-[length:var(--wk-text-xs)]">
             {d.added.map((v) => (
               <div key={`+${v}`} className="text-[var(--wk-success)]">
                 <span aria-hidden="true">+</span>

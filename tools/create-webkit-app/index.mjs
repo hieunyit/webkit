@@ -6,6 +6,12 @@ import { fileURLToPath } from 'node:url';
 
 const APP_NAME_RE = /^[a-z][a-z0-9-]{1,40}$/;
 const MODULE_NAME_RE = /^[a-z][a-z0-9_]{1,30}$/;
+// Go language keywords cannot name a package (or appear as its selector).
+const GO_KEYWORDS = new Set([
+  'break', 'case', 'chan', 'const', 'continue', 'default', 'defer', 'else', 'fallthrough', 'for',
+  'func', 'go', 'goto', 'if', 'import', 'interface', 'map', 'package', 'range', 'return',
+  'select', 'struct', 'switch', 'type', 'var',
+]);
 const OWNER_RE = /^(@[A-Za-z0-9-]+(\/[A-Za-z0-9_.-]+)?|[^\s@]+@[^\s@]+)$/;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
@@ -72,6 +78,9 @@ export function parseArgs(argv) {
     }
     if (!MODULE_NAME_RE.test(opts.moduleName)) {
       throw new Error(`Invalid module name "${opts.moduleName}" (expected ${MODULE_NAME_RE})`);
+    }
+    if (GO_KEYWORDS.has(opts.moduleName)) {
+      throw new Error(`Invalid module name "${opts.moduleName}": a Go keyword. Choose a name such as "orders".`);
     }
     if (!HEX_COLOR_RE.test(opts.primary)) {
       throw new Error(`Invalid primary color "${opts.primary}" (expected #rrggbb)`);

@@ -72,7 +72,7 @@ export default function MfaPage() {
     >
       <FormErrorSummary errors={topErrors} />
 
-      <Button variant="primary" size="lg" className="w-full" onClick={() => void handlePasskey()}>
+      <Button variant="primary" size="lg" className="min-h-11 w-full" onClick={() => void handlePasskey()}>
         <KeyRound className="h-4 w-4" aria-hidden="true" />
         {t('auth.usePasskey')}
       </Button>
@@ -86,7 +86,7 @@ export default function MfaPage() {
       <form onSubmit={onSubmit} className="space-y-4" noValidate>
         {useRecovery ? (
           <FormField label={t('auth.recoveryCode')} error={form.formState.errors.code?.message}>
-            <Input autoFocus autoComplete="one-time-code" className="font-mono" {...form.register('code')} />
+            <Input autoFocus autoComplete="one-time-code" className="h-11 font-mono" {...form.register('code')} />
           </FormField>
         ) : (
           <Controller
@@ -109,7 +109,7 @@ export default function MfaPage() {
           type="submit"
           variant="outline"
           size="lg"
-          className="w-full"
+          className="min-h-11 w-full"
           disabled={form.formState.isSubmitting}
           aria-busy={form.formState.isSubmitting || undefined}
         >
@@ -117,7 +117,7 @@ export default function MfaPage() {
         </Button>
       </form>
 
-      <div className="flex items-center justify-between text-[length:var(--wk-text-xs)]">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 text-[length:var(--wk-text-sm)] [&>button]:min-h-10">
         <button
           type="button"
           onClick={() => {

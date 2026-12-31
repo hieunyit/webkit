@@ -29,15 +29,15 @@
 :root {
   color-scheme: light;
   /* Surface & text semantic tokens (mockup light palette) */
-  --wk-bg: #f5f7fa;
+  --wk-bg: #f4f6fb;
   --wk-surface: #ffffff;
   /* Email previews render a document canvas, which intentionally remains white in dark UI mode. */
   --wk-email-canvas: #ffffff;
   --wk-subtle: #f1f4f8;
-  --wk-fg: #111318;
-  --wk-muted-fg: #5c6370;
+  --wk-fg: #16243c;
+  --wk-muted-fg: #53627a;
   --wk-muted: #f2f4f7; /* alias for subtle surface hover compatibility */
-  --wk-border: #e3e8ef;
+  --wk-border: #dce3ef;
   /* Sole boundary of form controls: >= 3:1 on bg/surface/subtle (WCAG 1.4.11). Cards/dividers keep --wk-border. */
   --wk-control-border: #7b8494;
 
@@ -106,23 +106,30 @@
   --wk-space-16: 64px;
 
   /* 3 radius levels */
-  --wk-r-1: 4px;
-  --wk-r-2: 8px;
-  --wk-r-3: 12px;
+  --wk-r-1: 6px;
+  --wk-r-2: 9px;
+  --wk-r-3: 14px;
   --wk-radius-sm: var(--wk-r-1);
   --wk-radius-md: var(--wk-r-2);
   --wk-radius-lg: var(--wk-r-3);
   --wk-radius-pill: 9999px;
 
   /* Application shell layout */
+  --wk-nav-bg: #122441;
+  --wk-nav-base: #0c192f;
+  --wk-nav-fg: #e7eefb;
+  --wk-nav-muted: #aec0dd;
+  --wk-nav-hover: #233958;
+  --wk-nav-accent: #87ccff;
+  --wk-nav-selected: #223e66;
   --wk-sidebar-width: 240px;
   --wk-sidebar-collapsed-width: 64px;
-  --wk-topbar-height: 56px;
+  --wk-topbar-height: 64px;
   --wk-page-padding: 24px;
   --wk-page-max-width: 1400px;
 
   /* 3 shadow levels */
-  --wk-shadow-1: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.035);
+  --wk-shadow-1: 0 1px 2px rgba(23, 43, 78, 0.045), 0 5px 16px rgba(23, 43, 78, 0.035);
   --wk-shadow-2: 0 6px 18px rgba(16, 24, 40, 0.09), 0 2px 5px rgba(16, 24, 40, 0.04);
   --wk-shadow-3: 0 18px 48px rgba(16, 24, 40, 0.2), 0 4px 10px rgba(16, 24, 40, 0.06);
   --wk-shadow-sm: var(--wk-shadow-1);
@@ -133,6 +140,12 @@
   --wk-row-py: var(--wk-space-2);
   --wk-cell-px: var(--wk-space-3);
   --wk-control-h: 36px;
+}
+
+@media (max-width: 1023px) {
+  :root {
+    --wk-cell-px: var(--wk-space-2);
+  }
 }
 
 @media (max-width: 767px) {
@@ -204,6 +217,21 @@ body {
 *:focus-visible {
   outline: 2px solid var(--wk-focus);
   outline-offset: 2px;
+}
+
+@keyframes wk-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes wk-dialog-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes wk-drawer-in {
+  from { opacity: 0; transform: translateX(-12px); }
+  to { opacity: 1; transform: translateX(0); }
 }
 
 @media (prefers-reduced-motion: reduce) {

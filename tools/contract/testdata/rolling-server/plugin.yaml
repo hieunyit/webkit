@@ -16,4 +16,5 @@ capabilities:
   routes: [/rollfix]
   permissions: ["rollfix:*"]
   jobs: [rollfix.hold]
+  human_tx: true
   machine_tx: true

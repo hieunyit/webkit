@@ -16,10 +16,8 @@ export default function AdminSecurityPage() {
   const canSystem = usePermission('system:manage');
   const canGroup = usePermission('group:manage');
   const canAudit = usePermission('audit:read');
-  const [dialog, setDialog] = useState<'mapping' | 'scim' | null>(null);
+  const [dialog, setDialog] = useState<'scim' | null>(null);
   const lazyTab = (node: React.ReactNode) => <Suspense fallback={<LoadingState rows={3} />}>{node}</Suspense>;
-  const denied = (allowed: boolean, permission: string) =>
-    allowed ? undefined : t('admin.requiresPermission', { permission });
   const tabs: HubTab[] = [
     ...(canAudit.allowed ? [{ id: 'audit', label: t('admin.auditLog'), content: <AuditSection /> }] : []),
     ...(canSystem.allowed || canGroup.allowed
@@ -27,15 +25,7 @@ export default function AdminSecurityPage() {
           {
             id: 'sso',
             label: t('admin.sso'),
-            content: lazyTab(
-              <SsoSection createOpen={dialog === 'mapping'} onCreateOpenChange={(open) => setDialog(open ? 'mapping' : null)} />,
-            ),
-            actions: (
-              <Button disabledReason={denied(canGroup.allowed, 'group:manage')} onClick={() => setDialog('mapping')}>
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                {t('admin.addMapping')}
-              </Button>
-            ),
+            content: lazyTab(<SsoSection />),
           },
         ]
       : []),

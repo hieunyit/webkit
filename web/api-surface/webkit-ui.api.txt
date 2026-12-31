@@ -273,6 +273,7 @@ member FormPageProps isDirty?: boolean
 member FormPageProps isSubmitting?: boolean
 member FormPageProps onCancel?: () => void
 member FormPageProps onSubmit: (e: React.FormEvent<HTMLFormElement>) => void
+member FormPageProps stickyFooter?: boolean
 member FormPageProps submitDisabled?: boolean
 member FormPageProps submitLabel?: string
 member FormPageProps title: string

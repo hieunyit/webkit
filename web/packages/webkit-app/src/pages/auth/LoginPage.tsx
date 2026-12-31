@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { z } from 'zod';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
@@ -37,13 +37,19 @@ export default function LoginPage() {
   const { t } = useTranslation('core');
   const { api, login } = useAuth();
   const navigate = useNavigate();
-  const privacyUrl = safePrivacyUrl(useTheme().brand.privacyPolicyUrl);
+  const { brand } = useTheme();
+  const privacyUrl = safePrivacyUrl(brand.privacyPolicyUrl);
 
   const signIn = usePublicSignInConfig().data;
   const ssoMode = signIn?.mode ?? 'optional';
   const providers = signIn?.providers ?? [];
   const [topErrors, setTopErrors] = useState<string[]>([]);
   const [showPassword, setShowPassword] = useState(false);
+
+  const errorSummary = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (topErrors.length) errorSummary.current?.focus();
+  }, [topErrors]);
 
   const searchParams =
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
@@ -75,11 +81,14 @@ export default function LoginPage() {
     } catch (err) {
       const unmapped = applyProblemErrorsToForm(err, form.setError, ['email', 'password']);
       setTopErrors(unmapped);
+      if (!unmapped.length) {
+        form.setFocus(form.getFieldState('email').error ? 'email' : 'password');
+      }
     }
   });
 
   return (
-    <AuthCardShell title={t('auth.loginTitle')} subtitle={t('auth.loginSubtitle')}>
+    <AuthCardShell title={t('auth.loginTitle')} subtitle={t('auth.loginSubtitle', { brand: brand.name })}>
       {providers.length > 0 && (
         <div className="space-y-3">
           <div className="space-y-2">
@@ -112,14 +121,19 @@ export default function LoginPage() {
       )}
 
       {ssoErrorMessage && <Alert variant="danger">{ssoErrorMessage}</Alert>}
-      <FormErrorSummary errors={topErrors} />
+      {topErrors.length > 0 && (
+        <div ref={errorSummary} tabIndex={-1} className="rounded-[var(--wk-r-2)] focus:outline-2 focus:outline-offset-2 focus:outline-[var(--wk-focus)]">
+          <FormErrorSummary errors={topErrors} />
+        </div>
+      )}
 
       {ssoMode !== 'enforced' && (
-        <form onSubmit={onSubmit} className="space-y-4" noValidate>
+        <form onSubmit={onSubmit} className="space-y-4" aria-busy={form.formState.isSubmitting} noValidate>
           <FormField label={t('auth.email')} error={form.formState.errors.email?.message}>
             <Input
               type="email"
               autoComplete="email"
+              className="h-11"
               placeholder="name@congty.vn"
               {...form.register('email')}
             />
@@ -131,7 +145,7 @@ export default function LoginPage() {
               <button
                 type="button"
                 onClick={() => void navigate({ to: '/forgot' })}
-                className="text-[length:var(--wk-text-xs)] text-[var(--wk-primary)] hover:underline"
+                className="rounded-sm py-1 text-[length:var(--wk-text-sm)] font-medium text-[var(--wk-primary)] underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]"
               >
                 {t('auth.forgotPassword')}
               </button>
@@ -140,7 +154,7 @@ export default function LoginPage() {
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
-                className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]"
+                className="min-h-8 min-w-10 rounded-sm text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)] focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]"
               >
                 {showPassword ? t('app.hide') : t('app.show')}
               </button>
@@ -150,7 +164,7 @@ export default function LoginPage() {
             <Input
               type={showPassword ? 'text' : 'password'}
               autoComplete="current-password"
-              className="pr-14"
+              className="h-11 pr-16"
               {...form.register('password')}
             />
           </FormField>
@@ -158,7 +172,7 @@ export default function LoginPage() {
           <Button
             type="submit"
             size="lg"
-            className="w-full"
+            className="h-11 w-full"
             disabled={form.formState.isSubmitting}
             aria-busy={form.formState.isSubmitting || undefined}
           >

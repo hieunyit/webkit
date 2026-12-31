@@ -54,7 +54,7 @@ describe('demo app with inventory module', () => {
     render(<App />);
 
     expect(await screen.findByText('pg-main-01')).toBeInTheDocument();
-    expect(screen.getByText('database')).toBeInTheDocument();
+    expect(screen.getByText('Cơ sở dữ liệu')).toBeInTheDocument();
     expect(document.querySelector('[data-env-tier="prod"]')).toHaveTextContent('PROD');
     // The switcher lists the customers the user holds a role on (real scope ids the API accepts).
     const switcher = await screen.findByTestId('inventory-context-switcher');

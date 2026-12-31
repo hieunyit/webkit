@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useUrlState } from '../../lib/urlState';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { KeyRound, Lock, LogOut, Monitor, Plus, Smartphone } from 'lucide-react';
+import { ArrowDown, ArrowUp, KeyRound, Laptop, Lock, LogOut, Monitor, Moon, Plus, Smartphone, Sun } from 'lucide-react';
 import { z } from 'zod';
 import {
   Slot,
@@ -174,42 +174,49 @@ function ProfileTab() {
   });
 
   return (
-    <FormPage
-      headingLevel={2}
-      title={t('settings.profile.title')}
-      onSubmit={onSubmit}
-      isSubmitting={form.formState.isSubmitting}
-      isDirty={form.formState.isDirty}
-      conflict={conflict}
-      banner={
-        <>
-          <FormErrorSummary errors={errors} />
-        </>
-      }
-      footerStart={
-        <Button variant="outline" onClick={() => window.open(`${api.getBaseUrl()}/me/personal-data`, '_blank', 'noopener,noreferrer')}>
-          {t('settings.downloadPersonalData')}
-        </Button>
-      }
-    >
-      <FormField label={t('auth.email')}>
-        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-          <Input value={user?.email ?? ''} readOnly disabled aria-label={t('auth.email')} />
-          <ChangeEmailButton />
+    <div className="max-w-3xl space-y-4">
+      <FormPage
+        headingLevel={2}
+        title={t('settings.profile.title')}
+        onSubmit={onSubmit}
+        isSubmitting={form.formState.isSubmitting}
+        isDirty={form.formState.isDirty}
+        conflict={conflict}
+        banner={
+          <>
+            <FormErrorSummary errors={errors} />
+          </>
+        }
+      >
+        <FormField label={t('auth.email')}>
+          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+            <Input value={user?.email ?? ''} readOnly disabled aria-label={t('auth.email')} />
+            <ChangeEmailButton />
+          </div>
+        </FormField>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField label={t('auth.fullName')} error={form.formState.errors.name?.message} required>
+            <Input {...form.register('name')} />
+          </FormField>
+          <FormField label={t('settings.language')}>
+            <Select {...form.register('locale')}>
+              <option value="vi">{t('app.localeVietnamese')}</option>
+              <option value="en">{t('app.localeEnglish')}</option>
+            </Select>
+          </FormField>
         </div>
-      </FormField>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <FormField label={t('auth.fullName')} error={form.formState.errors.name?.message} required>
-          <Input {...form.register('name')} />
-        </FormField>
-        <FormField label={t('settings.language')}>
-          <Select {...form.register('locale')}>
-            <option value="vi">{t('app.localeVietnamese')}</option>
-            <option value="en">{t('app.localeEnglish')}</option>
-          </Select>
-        </FormField>
-      </div>
-    </FormPage>
+      </FormPage>
+      <Card>
+        <CardHeader bordered>
+          <CardTitle>{t('settings.personalDataTitle')}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Button variant="outline" onClick={() => window.open(`${api.getBaseUrl()}/me/personal-data`, '_blank', 'noopener,noreferrer')}>
+            {t('settings.downloadPersonalData')}
+          </Button>
+        </CardContent>
+      </Card>
+    </div>
   );
 }
 
@@ -335,7 +342,7 @@ function SecurityTab() {
   });
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 max-w-full space-y-4">
       {stepUp && <Alert variant="info">{t('settings.mfaReauthBanner')}</Alert>}
 
       {/* Password section */}
@@ -501,7 +508,7 @@ function SecurityTab() {
       </Card>
 
       {/* Active sessions table */}
-      <Card className="overflow-hidden">
+      <Card className="min-w-0 max-w-full overflow-hidden">
         <CardHeader bordered className="flex-row flex-wrap items-center justify-between gap-3">
           <CardTitle>{t('settings.activeSessions')}</CardTitle>
           <Button variant="danger" size="sm" onClick={askRevokeOthers}>
@@ -509,14 +516,14 @@ function SecurityTab() {
             {t('settings.revokeOthers')}
           </Button>
         </CardHeader>
-        <CardContent className="p-0">
+        <CardContent className="min-w-0 max-w-full overflow-x-auto p-0">
           <DataRegion
             isLoading={sessionsQuery.isLoading}
             error={sessionsQuery.error}
             isEmpty={(sessionsQuery.data?.items.length ?? 0) === 0}
           >
-            <Table>
-              <TableHeader>
+            <Table className="max-lg:block">
+              <TableHeader className="max-lg:sr-only">
                 <TableRow>
                   <TableHead>{t('settings.device')}</TableHead>
                   <TableHead className="w-[180px]">{t('settings.ipAddress')}</TableHead>
@@ -526,23 +533,25 @@ function SecurityTab() {
                   </TableHead>
                 </TableRow>
               </TableHeader>
-              <TableBody>
+              <TableBody className="max-lg:block">
                 {(sessionsQuery.data?.items ?? []).map((s) => (
-                  <TableRow key={s.id}>
+                  <TableRow key={s.id} className="max-lg:grid max-lg:gap-3 max-lg:p-4 max-lg:[&>td]:min-w-0 max-lg:[&>td]:p-0 max-lg:[overflow-wrap:anywhere]">
                     <TableCell>
-                      <span className="inline-flex items-center gap-3">
+                      <span className="flex flex-wrap items-center gap-2">
                         <Monitor className="h-[18px] w-[18px] shrink-0 text-[var(--wk-muted-fg)]" aria-hidden="true" />
-                        <span className="font-medium text-[var(--wk-fg)]">{s.user_agent || s.id}</span>
+                        <span className="min-w-0 flex-1 font-medium text-[var(--wk-fg)] [overflow-wrap:anywhere]">{s.user_agent || s.id}</span>
                         {s.is_current && <Badge variant="primary">{t('settings.currentSession')}</Badge>}
                       </span>
                     </TableCell>
                     <TableCell>
+                      <span aria-hidden="true" className="mb-1 block text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] lg:hidden">{t('settings.ipAddress')}</span>
                       {s.ip ? <CopyableValue value={s.ip} /> : <span className="text-[var(--wk-muted-fg)]">—</span>}
                     </TableCell>
                     <TableCell className="text-[var(--wk-muted-fg)]">
+                      <span aria-hidden="true" className="mb-1 block text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] lg:hidden">{t('settings.activity')}</span>
                       {s.is_current ? t('settings.activeNow') : <RelativeTime value={s.created_at} />}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className={s.is_current ? 'max-lg:hidden' : 'text-right'}>
                       {!s.is_current && (
                         <Button size="sm" variant="outline" onClick={() => askRevokeSession(s)}>
                           {t('nav.signOut')}
@@ -656,14 +665,28 @@ function AppearanceTab() {
       <CardHeader bordered>
         <CardTitle>{t('settings.appearance')}</CardTitle>
       </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <FormField label={t('settings.theme')}>
-          <Select value={theme} onChange={(e) => persist(actions.setTheme(e.target.value as 'light' | 'dark' | 'system'))}>
-            <option value="light">{t('settings.themeLight')}</option>
-            <option value="dark">{t('settings.themeDark')}</option>
-            <option value="system">{t('settings.themeSystem')}</option>
-          </Select>
-        </FormField>
+      <CardContent className="border-b border-[var(--wk-border)] bg-[var(--wk-subtle)]">
+        <p id="appearance-theme" className="mb-3 font-medium">{t('settings.theme')}</p>
+        <div role="group" aria-labelledby="appearance-theme" className="grid grid-cols-3 gap-2 sm:gap-4">
+          {([
+            { id: 'light', icon: Sun, label: t('settings.themeLight') },
+            { id: 'dark', icon: Moon, label: t('settings.themeDark') },
+            { id: 'system', icon: Laptop, label: t('settings.themeSystem') },
+          ] as const).map(({ id, icon: Icon, label }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={theme === id}
+              onClick={() => { if (theme !== id) persist(actions.setTheme(id)); }}
+              className="flex min-w-0 flex-col items-center justify-center gap-2 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-1 py-3 text-[length:var(--wk-text-xs)] font-medium text-[var(--wk-muted-fg)] transition-colors hover:border-[var(--wk-control-border)] aria-pressed:border-[var(--wk-primary)] aria-pressed:bg-[var(--wk-primary-soft)] aria-pressed:text-[var(--wk-primary)] sm:flex-row sm:text-[length:var(--wk-text-sm)]"
+            >
+              <Icon aria-hidden="true" className="h-5 w-5 shrink-0" />
+              {label}
+            </button>
+          ))}
+        </div>
+      </CardContent>
+      <CardContent className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <FormField label={t('settings.density')}>
           <Select value={density} onChange={(e) => persist(actions.setDensity(e.target.value as 'comfortable' | 'compact'))}>
             <option value="comfortable">{t('settings.densityComfortable')}</option>
@@ -698,7 +721,7 @@ function AppearanceTab() {
           <h3 className="text-[length:var(--wk-text-sm)] font-semibold">{t('settings.navigationTitle')}</h3>
           <p className="mt-1 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('settings.navigationHint')}</p>
         </div>
-        <ol className="divide-y divide-[var(--wk-border)] rounded-[var(--wk-r-2)] border border-[var(--wk-border)]">
+        <ol className="divide-y divide-[var(--wk-border)] overflow-hidden rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)]">
           {[...navEntries]
             .sort((a, b) => {
               if (a.section !== b.section) return a.section === 'main' ? -1 : 1;
@@ -721,10 +744,10 @@ function AppearanceTab() {
                 saveNavigation(next, navigation.hidden);
               };
               return (
-                <li key={entry.to} className="flex items-center gap-3 px-3 py-2">
+                <li key={entry.to} className="flex flex-wrap items-center gap-2 px-3 py-2.5 transition-colors hover:bg-[var(--wk-subtle)] sm:gap-3">
                   <span className={`min-w-0 flex-1 truncate text-[length:var(--wk-text-sm)] ${hidden ? 'text-[var(--wk-muted-fg)] line-through' : ''}`}>{entry.label}</span>
-                  <Button type="button" variant="ghost" size="sm" disabled={entry.to === '/' || index === 0 || ordered[index - 1]?.section !== entry.section} aria-label={t('settings.navigationMoveUp', { name: entry.label })} onClick={() => move(-1)}>↑</Button>
-                  <Button type="button" variant="ghost" size="sm" disabled={entry.to === '/' || index === ordered.length - 1 || ordered[index + 1]?.section !== entry.section} aria-label={t('settings.navigationMoveDown', { name: entry.label })} onClick={() => move(1)}>↓</Button>
+                  <Button type="button" variant="ghost" size="sm" disabled={entry.to === '/' || index === 0 || ordered[index - 1]?.section !== entry.section} aria-label={t('settings.navigationMoveUp', { name: entry.label })} onClick={() => move(-1)}><ArrowUp className="h-4 w-4" aria-hidden="true" /></Button>
+                  <Button type="button" variant="ghost" size="sm" disabled={entry.to === '/' || index === ordered.length - 1 || ordered[index + 1]?.section !== entry.section} aria-label={t('settings.navigationMoveDown', { name: entry.label })} onClick={() => move(1)}><ArrowDown className="h-4 w-4" aria-hidden="true" /></Button>
                   <Switch checked={!hidden} disabled={entry.to === '/'} aria-label={hidden ? t('settings.navigationShow', { name: entry.label }) : t('settings.navigationHide', { name: entry.label })} onCheckedChange={toggleHidden} />
                 </li>
               );
@@ -931,8 +954,8 @@ function ApiTokensTab({
             isEmpty={items.length === 0}
             onRetry={() => void query.refetch()}
           >
-            <Table>
-              <TableHeader>
+            <Table className="max-lg:block">
+              <TableHeader className="max-lg:sr-only">
                 <TableRow>
                   <TableHead>{t('settings.tokenName')}</TableHead>
                   <TableHead>{t('settings.tokenPermissions')}</TableHead>
@@ -942,18 +965,20 @@ function ApiTokensTab({
                   </TableHead>
                 </TableRow>
               </TableHeader>
-              <TableBody>
+              <TableBody className="max-lg:block">
                 {items.map((tok) => (
-                  <TableRow key={tok.id}>
+                  <TableRow key={tok.id} className="max-lg:grid max-lg:gap-3 max-lg:p-4 max-lg:[&>td]:min-w-0 max-lg:[&>td]:p-0 max-lg:[overflow-wrap:anywhere]">
                     <TableCell className="font-medium text-[var(--wk-fg)]">{tok.name}</TableCell>
                     <TableCell>
+                      <span aria-hidden="true" className="mb-1 block text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] lg:hidden">{t('settings.tokenPermissions')}</span>
                       <div className="flex flex-wrap gap-1">
                         {(tok.permissions ?? []).map((p) => (
-                          <Badge key={p}>{p}</Badge>
+                          <Badge key={p} className="h-auto min-h-6 max-w-full whitespace-normal [overflow-wrap:anywhere]">{p}</Badge>
                         ))}
                       </div>
                     </TableCell>
                     <TableCell className="text-[var(--wk-muted-fg)]">
+                      <span aria-hidden="true" className="mb-1 block text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] lg:hidden">{t('settings.tokenExpiresAt')}</span>
                       <RelativeTime value={tok.expires_at} />
                     </TableCell>
                     <TableCell className="text-right">
@@ -1049,7 +1074,7 @@ export default function PersonalSettingsPage({
   const extraTabs = useSlot('settings.personal.tabs');
   const [{ tab: activeExtra }, setUrl] = useUrlState({ tab: { default: '', oneOf: extraTabs.map((slot) => slot.id) } });
   const [createTokenOpen, setCreateTokenOpen] = useState(false);
-  const wrap = (node: React.ReactNode) => <div className="w-full">{node}</div>;
+  const wrap = (node: React.ReactNode) => <div className="min-w-0 w-full max-w-full">{node}</div>;
 
   const tabs: HubTab[] = [
     { id: 'profile', label: t('settings.profile.title'), content: wrap(<ProfileTab />) },

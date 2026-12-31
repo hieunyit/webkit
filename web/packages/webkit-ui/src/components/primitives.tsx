@@ -13,16 +13,16 @@ import { formatDateTime, formatRelativeTime, useUserTimeZone } from '@hieunyit/w
 import { cn } from '../lib/cn';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium transition-[color,background-color,border-color,box-shadow,transform,filter] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)] disabled:pointer-events-none disabled:opacity-55',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium transition-[color,background-color,border-color,box-shadow,transform,filter] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)] disabled:pointer-events-none disabled:opacity-55',
   {
     variants: {
       variant: {
         primary:
-          'border border-[var(--wk-primary)] bg-[var(--wk-primary)] text-[var(--wk-primary-fg)] font-semibold [box-shadow:var(--wk-shadow-1)] hover:brightness-[0.97] active:translate-y-px active:brightness-95',
+          'border border-[var(--wk-primary)] bg-[var(--wk-primary)] text-[var(--wk-primary-fg)] font-semibold [box-shadow:var(--wk-shadow-1)] motion-safe:hover:-translate-y-px hover:brightness-95 hover:shadow-md motion-safe:active:translate-y-0 active:brightness-95',
         secondary:
-          'border border-[var(--wk-border)] bg-[var(--wk-surface)] text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)]',
+          'border border-[var(--wk-control-border)] bg-[var(--wk-surface)] text-[var(--wk-fg)] shadow-sm hover:border-[var(--wk-primary)] hover:bg-[var(--wk-subtle)]',
         outline:
-          'border border-[var(--wk-border)] bg-[var(--wk-surface)] text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)]',
+          'border border-[var(--wk-border)] bg-[var(--wk-surface)] text-[var(--wk-fg)] shadow-sm hover:border-[var(--wk-control-border)] hover:bg-[var(--wk-subtle)]',
         ghost:
           'border border-transparent bg-transparent text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)]',
         danger:
@@ -30,7 +30,7 @@ const buttonVariants = cva(
           'border border-[var(--wk-danger)] bg-[var(--wk-surface)] font-semibold text-[var(--wk-danger)] hover:bg-[var(--wk-danger)] hover:text-[var(--wk-danger-fg)]',
       },
       size: {
-        sm: 'h-7 rounded-[var(--wk-r-1)] px-2 text-[length:var(--wk-text-xs)]',
+        sm: 'h-8 rounded-[var(--wk-r-2)] px-2.5 text-[length:var(--wk-text-xs)]',
         md: 'h-[var(--wk-control-h)] rounded-[var(--wk-r-2)] px-3 text-[length:var(--wk-text-sm)]',
         lg: 'h-10 rounded-[var(--wk-r-2)] px-4 text-[length:var(--wk-text-sm)]',
         icon: 'h-[var(--wk-control-h)] w-[var(--wk-control-h)] rounded-[var(--wk-r-2)] p-0',
@@ -81,7 +81,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     if (disabledReason) {
       return (
         <span
-          className="inline-flex items-center gap-2"
+          className="inline-flex max-w-full flex-wrap items-center gap-2"
           title={disabledReason}
           data-disabled-reason={disabledReason}
         >
@@ -110,7 +110,7 @@ export const Input = React.forwardRef<
   <input
     ref={ref}
     className={cn(
-      'flex h-[var(--wk-control-h)] w-full rounded-[var(--wk-r-2)] border border-[var(--wk-control-border)] bg-[var(--wk-surface)] px-3 py-1.5 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)] placeholder:text-[var(--wk-muted-fg)] transition-shadow focus-visible:border-[var(--wk-primary)] focus-visible:shadow-[0_0_0_3px_var(--wk-primary-soft)] focus-visible:outline-none aria-[invalid=true]:border-[var(--wk-danger)] aria-[invalid=true]:shadow-[0_0_0_3px_var(--wk-danger-soft)] read-only:bg-[var(--wk-subtle)] read-only:text-[var(--wk-muted-fg)] disabled:cursor-not-allowed disabled:bg-[var(--wk-subtle)] disabled:text-[var(--wk-muted-fg)]',
+      'flex h-[var(--wk-control-h)] w-full rounded-[var(--wk-r-2)] border border-[var(--wk-control-border)] bg-[var(--wk-surface)] px-3 py-1.5 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)] placeholder:text-[var(--wk-muted-fg)] motion-safe:transition-[border-color,box-shadow,background-color] enabled:hover:border-[var(--wk-fg)] focus-visible:border-[var(--wk-primary)] focus-visible:shadow-[0_0_0_3px_var(--wk-primary-soft)] focus-visible:outline-none aria-[invalid=true]:border-[var(--wk-danger)] aria-[invalid=true]:shadow-[0_0_0_3px_var(--wk-danger-soft)] read-only:bg-[var(--wk-subtle)] read-only:text-[var(--wk-muted-fg)] disabled:cursor-not-allowed disabled:bg-[var(--wk-subtle)] disabled:text-[var(--wk-muted-fg)]',
       className,
     )}
     {...props}
@@ -125,7 +125,7 @@ export const Textarea = React.forwardRef<
   <textarea
     ref={ref}
     className={cn(
-      'flex min-h-[84px] w-full rounded-[var(--wk-r-2)] border border-[var(--wk-control-border)] bg-[var(--wk-surface)] px-3 py-2 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)] placeholder:text-[var(--wk-muted-fg)] transition-shadow focus-visible:border-[var(--wk-primary)] focus-visible:shadow-[0_0_0_3px_var(--wk-primary-soft)] focus-visible:outline-none aria-[invalid=true]:border-[var(--wk-danger)] aria-[invalid=true]:shadow-[0_0_0_3px_var(--wk-danger-soft)] disabled:cursor-not-allowed disabled:bg-[var(--wk-subtle)] disabled:text-[var(--wk-muted-fg)]',
+      'flex min-h-[84px] w-full rounded-[var(--wk-r-2)] border border-[var(--wk-control-border)] bg-[var(--wk-surface)] px-3 py-2 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)] placeholder:text-[var(--wk-muted-fg)] motion-safe:transition-[border-color,box-shadow,background-color] enabled:hover:border-[var(--wk-fg)] focus-visible:border-[var(--wk-primary)] focus-visible:shadow-[0_0_0_3px_var(--wk-primary-soft)] focus-visible:outline-none aria-[invalid=true]:border-[var(--wk-danger)] aria-[invalid=true]:shadow-[0_0_0_3px_var(--wk-danger-soft)] disabled:cursor-not-allowed disabled:bg-[var(--wk-subtle)] disabled:text-[var(--wk-muted-fg)]',
       className,
     )}
     {...props}
@@ -140,7 +140,7 @@ export const Select = React.forwardRef<
   <select
     ref={ref}
     className={cn(
-      'flex h-[var(--wk-control-h)] w-full rounded-[var(--wk-r-2)] border border-[var(--wk-control-border)] bg-[var(--wk-surface)] px-3 py-1 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)] transition-shadow focus-visible:border-[var(--wk-primary)] focus-visible:shadow-[0_0_0_3px_var(--wk-primary-soft)] focus-visible:outline-none aria-[invalid=true]:border-[var(--wk-danger)] aria-[invalid=true]:shadow-[0_0_0_3px_var(--wk-danger-soft)] disabled:cursor-not-allowed disabled:bg-[var(--wk-subtle)] disabled:text-[var(--wk-muted-fg)]',
+      'flex h-[var(--wk-control-h)] w-full rounded-[var(--wk-r-2)] border border-[var(--wk-control-border)] bg-[var(--wk-surface)] px-3 py-1 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)] motion-safe:transition-[border-color,box-shadow,background-color] enabled:hover:border-[var(--wk-fg)] focus-visible:border-[var(--wk-primary)] focus-visible:shadow-[0_0_0_3px_var(--wk-primary-soft)] focus-visible:outline-none aria-[invalid=true]:border-[var(--wk-danger)] aria-[invalid=true]:shadow-[0_0_0_3px_var(--wk-danger-soft)] disabled:cursor-not-allowed disabled:bg-[var(--wk-subtle)] disabled:text-[var(--wk-muted-fg)]',
       className,
     )}
     {...props}
@@ -443,18 +443,18 @@ export function CopyableValue({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 font-mono text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]',
+        'inline-flex min-w-0 max-w-full items-center gap-1 font-mono text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]',
         className,
       )}
     >
-      <span>{value}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{value}</span>
       <button
         type="button"
         onClick={(e) => void handleCopy(e)}
         onKeyDown={(e) => e.stopPropagation()}
         aria-label={copied ? t('app.copied') : `${t('app.copy')} ${value}`}
         title={copied ? t('app.copied') : t('app.copy')}
-        className="inline-flex h-6 w-6 items-center justify-center rounded-[var(--wk-r-1)] text-[var(--wk-muted-fg)] hover:bg-[var(--wk-subtle)] hover:text-[var(--wk-fg)]"
+        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--wk-r-1)] text-[var(--wk-muted-fg)] hover:bg-[var(--wk-subtle)] hover:text-[var(--wk-fg)]"
       >
         {copied ? <Check className="h-3.5 w-3.5 text-[var(--wk-success)]" /> : <Copy className="h-3.5 w-3.5" />}
       </button>

@@ -1,6 +1,6 @@
 # Quy trình phát hành webkit
 
-> **TRẠNG THÁI:** bản đầu tiên là 1.0.0 (tag `v1.0.0`): Go module và image GHCR do CI build, quét và ký khi push tag.
+> Go module được cung cấp từ kho mã công khai. Job phát hành image chạy sau khi CI đạt trên tag phát hành đã push.
 > Gói npm và Helm chart vẫn tạm dừng theo quyết định của chủ dự án: chưa có workflow publish trong `.github/workflows`.
 > Không chạy các lệnh `publish`/`push` của npm và Helm bên dưới cho tới khi có quyết định kích hoạt.
 
@@ -11,7 +11,7 @@
 | Go module | GitHub repo public | `github.com/hieunyit/webkit` (tag `vX.Y.Z`) |
 | Gói npm | GitHub Packages (`https://npm.pkg.github.com`) | `@hieunyit/webkit-core`, `@hieunyit/webkit-ui`, `@hieunyit/webkit-app`, `@hieunyit/webkit-testkit` |
 | Scaffold CLI | GitHub Packages | `@hieunyit/create-webkit-app` (`tools/create-webkit-app`, ngoài workspaces) |
-| Image | GHCR | `ghcr.io/hieunyit/webkit` (CI hiện đã build/ký image khi push tag `v*`) |
+| Image | GHCR | `ghcr.io/hieunyit/webkit` |
 | Helm chart | GHCR (OCI) | `oci://ghcr.io/hieunyit/charts/webkit` |
 
 Version và quan hệ giữa các sản phẩm: [COMPATIBILITY.md](COMPATIBILITY.md#chính-sách-version).
@@ -166,12 +166,21 @@ Mọi PR thêm mục `### Breaking` vào CHANGELOG phải cập nhật [guides/u
 3. Commit "Release vX.Y.Z". Khi CI của PR xanh, merge bằng merge commit. Không tag trước khi merge: tag luôn gắn vào commit
    đã nằm trên `master`, vì Go proxy giữ một version mãi mãi và không dời tag được. Sau khi merge, chạy
    `Perf large (pre-release)` trên `master` (bắt buộc, xem dưới) và chờ CI của `master` xanh trên đúng merge commit đó.
-4. Tag merge commit đó `vX.Y.Z` và push. Job `build-image` từ chối tag không nằm trên `master`. CI hiện có build image, quét Trivy, chỉ khi đạt mới push `ghcr.io/hieunyit/webkit:X.Y.Z`, rồi SBOM và ký cosign.
+4. Gắn tag `vX.Y.Z` cho merge commit đó rồi push. Job `build-image` kiểm tra commit của tag thuộc `master`, quét image cục bộ bằng Trivy và tạo SBOM SPDX. Sau khi `ci-gate` đạt, job `publish` kiểm tra các artifact của bản build và push image ứng viên. Job dùng Cosign để ký digest image và chứng thực SBOM, sau đó xác minh cả hai trước khi phát hành tag phiên bản, tag commit và `latest` cho bản ổn định.
 5. Workflow release (cần viết; npm đang tạm dừng, xem `WEB_PUBLISHED` ở mục 2): `changeset publish`, publish `create-webkit-app`, `helm package` + `helm push`,
    tạo GitHub release kèm phần CHANGELOG.
 6. Kiểm: `go list -m github.com/hieunyit/webkit@vX.Y.Z`, `npm view @hieunyit/webkit-core@X.Y.Z`,
    `helm show chart oci://ghcr.io/hieunyit/charts/webkit --version X.Y.Z`, rồi sinh một dự án bằng
    `create-webkit-app` và build thử.
+
+### Xác minh bản phát hành
+
+| Bằng chứng | Cách xác minh |
+|---|---|
+| Tag Git | Kiểm tra tag có chú thích `vX.Y.Z` trỏ tới commit dự kiến trên `master`. Lệnh phát hành tạo tag có chú thích và CI kiểm tra commit thuộc nhánh này. |
+| Go module | Tải `github.com/hieunyit/webkit@vX.Y.Z` khi bật cơ sở dữ liệu checksum mặc định của Go. Công cụ Go đối chiếu nội dung module với `sum.golang.org`. |
+| Image | Lấy digest trên registry từ phần tóm tắt của job publish. Cosign xác minh chữ ký không dùng khoá dài hạn theo định danh workflow CI trên tag phát hành. |
+| SBOM | Cosign xác minh chứng thực SPDX JSON cho cùng digest image và định danh workflow. Job publish đối chiếu nội dung chứng thực với tệp SPDX JSON được sinh từ image đã quét. |
 
 ### Kiểm hiệu năng Large (bắt buộc trước khi tag)
 

@@ -46,10 +46,10 @@ export function DataTableToolbar<T>({
   };
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex flex-wrap items-center gap-2">{toolbarLeft}</div>
+    <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+      <div className="contents sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:gap-2">{toolbarLeft}</div>
 
-      <div className="relative ml-auto flex items-center gap-2">
+      <div className="relative ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
         {toolbarRight}
         {showExport && (
           <Button variant="outline" size="md" onClick={onExport}>
@@ -109,11 +109,11 @@ function DataTableColumnMenu<T>({
     <div
       ref={menuRef}
       data-testid="wk-column-menu"
-      className="absolute right-0 top-10 z-30 w-64 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-3 [box-shadow:var(--wk-shadow-2)]"
+      className="absolute right-0 top-full z-30 mt-2 w-72 max-w-[calc(100vw-2rem)] motion-safe:animate-[wk-fade-in_120ms_ease-out] rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-3 [box-shadow:var(--wk-shadow-2)]"
       role="group"
       aria-label={t('app.columns')}
     >
-      <div className="mb-2 flex items-center justify-between">
+      <div className="mb-3 flex items-center justify-between border-b border-[var(--wk-border)] pb-3">
         <span className="text-[length:var(--wk-text-xs)] font-semibold">{t('app.columns')}</span>
         <button
           type="button"
@@ -130,7 +130,7 @@ function DataTableColumnMenu<T>({
           .map((col) => {
             const isPinned = col.getIsPinned();
             return (
-              <div key={col.id} className="flex items-center justify-between gap-2 text-[length:var(--wk-text-xs)]">
+              <div key={col.id} className="flex items-center justify-between gap-2 rounded-[var(--wk-r-1)] px-1 py-1.5 text-[length:var(--wk-text-xs)] hover:bg-[var(--wk-subtle)]">
                 <label className="flex items-center gap-2">
                   <Checkbox
                     checked={col.getIsVisible()}
@@ -143,7 +143,7 @@ function DataTableColumnMenu<T>({
                     type="button"
                     aria-label={t('app.moveColumnLeft', { column: headerText(col) })}
                     onClick={() => moveColumn(col.id, -1)}
-                    className="inline-flex h-6 w-6 items-center justify-center text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--wk-r-1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)] text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]"
                   >
                     ↑
                   </button>
@@ -151,7 +151,7 @@ function DataTableColumnMenu<T>({
                     type="button"
                     aria-label={t('app.moveColumnRight', { column: headerText(col) })}
                     onClick={() => moveColumn(col.id, 1)}
-                    className="inline-flex h-6 w-6 items-center justify-center text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--wk-r-1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)] text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]"
                   >
                     ↓
                   </button>
@@ -159,7 +159,7 @@ function DataTableColumnMenu<T>({
                     type="button"
                     aria-label={t(isPinned ? 'app.unpinColumn' : 'app.pinColumn', { column: headerText(col) })}
                     onClick={() => col.pin(isPinned ? false : 'left')}
-                    className="inline-flex h-6 w-6 items-center justify-center text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--wk-r-1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)] text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]"
                   >
                     {isPinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
                   </button>

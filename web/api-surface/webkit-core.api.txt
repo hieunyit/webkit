@@ -584,6 +584,7 @@ member SlotProvider#0 modules: WebkitModule[]
 type SsoErrorCode = (typeof SSO_ERROR_CODES)[number]
 type SsoProviderAdmin = S['SsoProvider']
 const SsoProviderSchema: z.ZodObject<…>
+type StrictTypedClient<Paths = paths> = { [M in HttpMethod as Uppercase<M>]: <P extends PathsFor<M, Paths> & keyof Paths>(...args: [ path: P, init?: unknown ] & StrictArgs<NoInfer<P>, M, Paths>) => Promise<TypedResponse<P, M, Paths>>; }
 type SupportedLocale = (typeof SUPPORTED_LOCALES)[number]
 type SystemSettings = S['Settings']
 type SystemSettingsPatch = S['SettingsPatch']
@@ -725,6 +726,7 @@ member createApiClient#0 fetchImpl?: typeof fetch
 member createApiClient#0 hooks?: ApiClientHooks
 member createApiClient#0 xhrImpl?: () => XMLHttpRequest
 function createModuleI18nResource(instance: I18nInstance, modules: WebkitModule[]): ModuleI18nResource
+function createStrictTypedClient<Paths = paths>(client: Pick<WebkitApiClient, 'requestRaw'>): StrictTypedClient<Paths>
 function createTypedClient<Paths>(client: Pick<WebkitApiClient, 'requestRaw'>): TypedClient<Paths>
 function createWebkitI18n(defaultLocale?: SupportedLocale): I18nInstance
 function defineBulkAction<T = any, P = any>(def: BulkActionContribution<T, P>): BulkActionContribution<T, P>
@@ -804,3 +806,5 @@ type ~PathParams<O> = ParamsOf<O> extends { path: infer X; } ? X : never
 type ~QueryParams<O> = ParamsOf<O> extends { query?: infer X; } ? NonNullable<X> : never
 type ~Responses<O> = O extends { responses: infer R; } ? R : never
 type ~S = components['schemas']
+type ~StrictArgs<P extends keyof Paths, M extends HttpMethod, Paths> = P extends keyof Paths ? Record<never, never> extends StrictInit<Op<P, M, Paths>> ? [ path: P, init?: StrictInit<Op<P, M, Paths>> ] : [ path: P, init: StrictInit<Op<P, M, Paths>> ] : never
+type ~StrictInit<O> = TypedInit<O> & O extends { parameters: { query: infer Q; }; } ? { query: Q; } : unknown & O extends { requestBody: unknown; } ? { body: BodyOf<O>; } : unknown

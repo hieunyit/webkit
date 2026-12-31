@@ -59,6 +59,17 @@ test('danh sách Users: lọc theo tìm kiếm gọi lại API và URL giữ tr�
   expect(reqs.some((u) => u.includes('q=thu.ha'))).toBe(true);
 });
 
+test('Users: không có kết quả tìm kiếm có lối quay về danh sách', async () => {
+  await page.goto('/admin/iam');
+  await expect(page.getByText('minh.anh@e2e.test')).toBeVisible();
+  const search = page.getByRole('searchbox').or(page.getByPlaceholder(/Tên hoặc email/)).first();
+  await search.fill('wk-no-matching-user');
+  await expect(page.getByText('Không có kết quả phù hợp', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Xoá bộ lọc', exact: true }).click();
+  await expect(search).toHaveValue('');
+  await expect(page.getByText('minh.anh@e2e.test')).toBeVisible();
+});
+
 test('tạo nhóm và thêm thành viên', async () => {
   await page.goto('/admin/iam?tab=groups');
   await page.getByRole('button', { name: /Tạo nhóm/ }).first().click();
@@ -113,6 +124,8 @@ test('export CSV nhật ký kiểm toán tải được file chứa sự kiện'
   const csv = await exportCsv('/admin/security?tab=audit');
   expect(csv.split('\n').length).toBeGreaterThan(2);
   expect(csv).toContain('group.created');
+  await page.goto('/admin/system?tab=data-history');
+  await expect(page.getByRole('cell', { name: 'Nhật ký kiểm toán (Audit)', exact: true }).first()).toBeVisible();
 });
 
 test('export CSV người dùng tải được file (users.csv) chứa dữ liệu mồi', async () => {
@@ -338,10 +351,19 @@ test('trình tạo dashboard: xem trước tự chạy theo chỉnh sửa, lưu 
   // A new widget title shows up in the preview without any click.
   await builder.getByLabel('Tiêu đề thẻ (tùy chọn)').fill('Audit mỗi ngày');
   await expect(preview.getByRole('heading', { name: 'Audit mỗi ngày' })).toBeVisible();
+  await builder.getByRole('button', { name: 'Thêm nguồn', exact: true }).click();
+  const inventorySource = builder.getByTestId('source-1');
+  await inventorySource.getByLabel('Dataset', { exact: true }).selectOption('inventory.resources');
+  await inventorySource.getByLabel('Tiêu đề thẻ (tùy chọn)').fill('Tài nguyên hiện có');
+  await expect(preview.getByRole('heading', { name: 'Tài nguyên hiện có' })).toBeVisible();
   await builder.getByRole('button', { name: 'Lưu', exact: true }).click();
   await expect(builder).toBeHidden();
-  await expect(page.getByRole('navigation', { name: /dashboard/i }).getByRole('button', { name })).toHaveAttribute('aria-current', /page|true/);
-  await expect(page.getByRole('heading', { name: 'Audit mỗi ngày' })).toBeVisible();
+  const dashboard = page.getByRole('region', { name, exact: true });
+  await expect(dashboard.getByRole('heading', { name: 'Audit mỗi ngày' })).toBeVisible();
+  const inventoryCard = dashboard.getByTestId('dashboard-widget-1');
+  await expect(inventoryCard.getByRole('heading', { name: 'Tài nguyên hiện có' })).toBeVisible();
+  await expect(inventoryCard).not.toHaveAttribute('aria-busy', 'true');
+  await expect(inventoryCard.getByTestId('source-error')).toHaveCount(0);
   await page.getByRole('button', { name: 'Thao tác khác' }).click();
   await page.getByRole('menuitem', { name: 'Sửa' }).click();
   await expect(builder.getByLabel('Tên', { exact: true })).toHaveValue(name);
@@ -367,4 +389,136 @@ test('đổi ngôn ngữ từ menu người dùng áp ngay và giữ khi chuyể
   await page.getByRole('button', { name: /User menu/ }).click();
   await page.getByRole('menuitem', { name: /Language/ }).click();
   await expect(nav.getByText('Người dùng và nhóm', { exact: true })).toBeVisible();
+});
+
+
+test('390 px: chọn tab IAM và thao tác tài nguyên ngay trong vùng nhìn', async () => {
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  try {
+    await page.goto('/admin/iam');
+    await expect(page.getByText('minh.anh@e2e.test')).toBeVisible();
+    const picker = page.locator('main').getByRole('combobox', { name: 'Mở menu' });
+    await expect(picker).toBeInViewport();
+    await picker.selectOption('service-accounts');
+    await expect(picker).toHaveValue('service-accounts');
+    await expect(page.getByRole('tablist')).toHaveCount(0);
+    await expect(page.getByRole('tabpanel')).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.getByRole('tab', { name: /Tài khoản dịch vụ/ })).toHaveAttribute('aria-selected', 'true');
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    await page.goto('/resources');
+    const row = page.getByRole('row', { name: /e2e-db-chinh/ });
+    await expect(row.getByText('Đang hoạt động').filter({ visible: true })).toBeVisible();
+    await expect(row.getByText('PROD').filter({ visible: true })).toBeVisible();
+    await expect(row.getByRole('button', { name: 'Tệp của e2e-db-chinh' })).toBeInViewport();
+    await expect(row.getByRole('button', { name: 'Sửa e2e-db-chinh' })).toBeInViewport();
+    await expect(row.getByText('Sửa', { exact: true })).toBeVisible();
+    await expect(row.getByText('Tệp', { exact: true })).toBeVisible();
+    await row.getByRole('link', { name: 'e2e-db-chinh' }).click();
+    await expect(page).toHaveURL(/\/resources\/[^/?]+/);
+    await expect(page.getByRole('heading', { name: 'e2e-db-chinh', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+    await page.setViewportSize({ width: 768, height: 900 });
+    await page.goto('/resources');
+    const header = page.getByRole('heading', { name: 'Danh sách tài nguyên', exact: true });
+    await expect(header).toBeVisible();
+    expect((await header.boundingBox())!.height).toBeLessThanOrEqual(72);
+    await expect(page.getByRole('row', { name: /e2e-db-chinh/ }).getByRole('button', { name: 'Tệp của e2e-db-chinh' })).toBeInViewport();
+    const drawer = page.getByRole('button', { name: 'Mở menu', exact: true });
+    await drawer.click();
+    await expect(page.getByTestId('wk-mobile-drawer')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeFocused();
+  } finally {
+    await page.setViewportSize(viewport);
+  }
+});
+
+test('390 px: bảng phiên đăng nhập không đẩy trang ra ngoài khung nhìn', async () => {
+  const viewport = page.viewportSize()!;
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/settings/security');
+    await expect(page.getByText('Phiên này', { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  } finally {
+    await page.setViewportSize(viewport);
+  }
+});
+
+test('360 px: danh mục quyền, API và hàng đợi hiển thị đủ cột trong khung bảng', async () => {
+  const viewport = page.viewportSize()!;
+  try {
+    await page.setViewportSize({ width: 360, height: 800 });
+    for (const [route, id] of [
+      ['/admin/rbac?tab=permissions', 'admin.permissions'],
+      ['/admin/system?tab=api-catalog', 'admin.api-catalog'],
+      ['/admin/system?tab=jobs', 'admin.jobs'],
+    ] as const) {
+      await page.goto(route);
+      const table = page.locator(`[data-table-id="${id}"] table`);
+      await expect(table.locator('tbody tr').first()).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      expect(await table.evaluate((el) => el.parentElement!.scrollWidth - el.parentElement!.clientWidth), route).toBeLessThanOrEqual(1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), route).toBe(360);
+    }
+  } finally {
+    await page.setViewportSize(viewport);
+  }
+});
+
+test('390 px: trình tạo Dashboard có thanh thao tác và đi đến vùng xem trước', async () => {
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  try {
+    await page.goto('/reports');
+    await page.getByRole('button', { name: 'Dashboard mới' }).click();
+    const builder = page.getByTestId('report-builder');
+    const save = builder.getByRole('button', { name: 'Lưu', exact: true });
+    const previewButton = builder.getByRole('button', { name: 'Xem trước', exact: true });
+    await expect(save).toBeInViewport();
+    await expect(save).toBeDisabled();
+    await builder.getByLabel('Tên', { exact: true }).fill('Dashboard gọn');
+    await builder.getByLabel('Dataset', { exact: true }).selectOption({ label: 'Sự kiện audit theo ngày' });
+    await expect(save).toBeEnabled();
+    await previewButton.click();
+    const preview = builder.getByRole('region', { name: 'Xem trước' });
+    await expect(preview).toBeFocused();
+    await expect(preview.getByRole('heading', { name: 'Xem trước' })).toBeInViewport();
+    await expect(builder.getByTestId('report-preview')).toBeVisible();
+    await expect(save).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  } finally {
+    await page.setViewportSize(viewport);
+  }
+});
+
+test('Inventory: tạo, sửa ở màn chi tiết và tải lại dữ liệu', async () => {
+  await page.goto('/resources');
+  const name = `ux-audit-${Date.now().toString(36)}`;
+  await page.getByRole('button', { name: 'Thêm tài nguyên', exact: true }).click();
+  let form = page.getByRole('dialog', { name: 'Thêm tài nguyên' });
+  await form.getByLabel('Tên tài nguyên').fill(name);
+  const create = page.waitForResponse(r => r.url().endsWith('/api/v1/resources') && r.request().method() === 'POST');
+  await form.getByRole('button', { name: 'Tạo tài nguyên', exact: true }).click();
+  expect((await create).status()).toBe(201);
+  await page.getByRole('link', { name, exact: true }).click();
+  await page.getByRole('button', { name: 'Sửa tài nguyên', exact: true }).click();
+  form = page.getByRole('dialog', { name: 'Sửa tài nguyên' });
+  await form.getByLabel('Tên tài nguyên').fill(`${name}-edited`);
+  const update = page.waitForResponse(r => r.request().method() === 'PATCH' && r.url().includes('/api/v1/resources/'));
+  await form.getByRole('button', { name: 'Lưu', exact: true }).click();
+  expect((await update).status()).toBe(200);
+  await expect(form).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: `${name}-edited`, exact: true })).toBeVisible();
+});
+
+test('SSO thiếu nhà cung cấp hướng dẫn cấu hình trước khi tạo ánh xạ', async () => {
+  await page.goto('/admin/security?tab=sso');
+  await expect(page.getByText(/Chưa cấu hình nhà cung cấp SSO/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Thêm ánh xạ' })).toHaveCount(0);
 });

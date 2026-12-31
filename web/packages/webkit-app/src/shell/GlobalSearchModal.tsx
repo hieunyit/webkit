@@ -18,7 +18,7 @@ function DefaultResult({ item, onSelect }: { item: SearchResultItem; onSelect: (
     // Không lồng nút trong option (axe nested-interactive): bàn phím đi qua combobox, chuột bấm cả dòng.
     <div
       onClick={onSelect}
-      className="flex w-full cursor-pointer flex-col items-start gap-0.5 px-2 py-2 text-left hover:bg-[var(--wk-subtle)]"
+      className="flex w-full cursor-pointer flex-col items-start gap-1 rounded-[var(--wk-r-2)] px-3 py-2.5 text-left [overflow-wrap:anywhere] motion-safe:transition-colors hover:bg-[var(--wk-subtle)]"
     >
       <span className="text-[length:var(--wk-text-sm)] font-medium text-[var(--wk-fg)]">{item.title}</span>
       {item.subtitle && <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{item.subtitle}</span>}
@@ -181,7 +181,7 @@ export function GlobalSearchModal({
           id={listId}
           role="listbox"
           aria-label={t('shortcuts.globalSearch')}
-          className="max-h-[min(60vh,420px)] divide-y divide-[var(--wk-border)] overflow-y-auto"
+          className="max-h-[min(55dvh,420px)] space-y-1 overflow-y-auto"
         >
           {results.map((item, i) => {
             const mod = moduleMap.get(item.module);
@@ -194,7 +194,7 @@ export function GlobalSearchModal({
                 role="option"
                 aria-selected={isActive}
                 onMouseEnter={() => setActive(i)}
-                className={isActive ? 'bg-[var(--wk-subtle)]' : undefined}
+                className={isActive ? 'rounded-[var(--wk-r-2)] bg-[var(--wk-primary-soft)]' : undefined}
               >
                 {CustomRenderer ? (
                   // EXTERNAL-6 P1-7: renderer của plugin ném lỗi chỉ làm hỏng dòng của nó (hiện dòng mặc định),

@@ -184,6 +184,17 @@ describe('O4: Inbox cập nhật chấm chưa đọc ngay', () => {
     expect(screen.queryByText('Mật khẩu của bạn vừa thay đổi.')).toBeNull();
   });
 
+  it('hiển thị tên dễ hiểu cho tác vụ gửi email trong thông báo cũ', async () => {
+    setup('/inbox', {
+      'GET /me/notifications': () => json({ items: [{
+        id: 'n1', type: 'core.job_finished', is_read: true,
+        title: 'Tác vụ hoàn tất: notify.send_email', created_at: '2026-01-01T00:00:00Z',
+      }] }),
+    });
+    expect(await screen.findByText('Tác vụ hoàn tất: Gửi email')).toBeVisible();
+    expect(screen.queryByText('Tác vụ hoàn tất: notify.send_email')).not.toBeInTheDocument();
+  });
+
   it('đánh dấu đã đọc → refetch số chưa đọc ngay, chấm tắt (không chờ poll 60s)', async () => {
     let unread = 1;
     const note = { id: 'n1', type: 'system', title: 'Hello', is_read: false, created_at: '2026-01-01T00:00:00Z' };

@@ -132,7 +132,7 @@ function DataTableHeaderCell<T>({
       aria-sort={sortDirection === 'asc' ? 'ascending' : sortDirection === 'desc' ? 'descending' : 'none'}
       style={style}
       className={cn(
-        'relative select-none whitespace-nowrap border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-[var(--wk-cell-px)] py-2 text-[length:var(--wk-text-xs)] font-semibold uppercase tracking-[0.045em] text-[var(--wk-muted-fg)]',
+        'relative select-none whitespace-nowrap border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-[var(--wk-cell-px)] py-3 text-[length:var(--wk-text-xs)] font-semibold tracking-[0.015em] text-[var(--wk-muted-fg)]',
         isPinned && 'sticky z-10 overflow-hidden text-ellipsis bg-[var(--wk-subtle)]',
         metaOf(header.column.columnDef).hideOnMobile && 'max-md:hidden',
       )}
@@ -142,7 +142,7 @@ function DataTableHeaderCell<T>({
           <button
             type="button"
             onClick={() => clientSide ? header.column.toggleSorting(undefined, false) : toggleSort(header.column.id)}
-            className="inline-flex items-center gap-1 hover:text-[var(--wk-fg)]"
+            className="inline-flex items-center gap-2 rounded-[var(--wk-r-1)] text-left transition-colors hover:text-[var(--wk-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]"
           >
             {flexRender(header.column.columnDef.header, header.getContext())}
             {sortDirection === 'asc' ? (
@@ -221,7 +221,7 @@ function DataTableRow<T extends { id: string }>({
         }
       }}
       className={cn(
-        'transition-colors hover:bg-[var(--wk-subtle)]/60',
+        'group transition-colors duration-150 hover:bg-[var(--wk-subtle)]',
         onRowClick &&
           'cursor-pointer focus-visible:outline-none focus-visible:[box-shadow:inset_0_0_0_2px_var(--wk-focus)]',
         isSelected && 'bg-[var(--wk-primary-soft)] hover:bg-[var(--wk-primary-soft)]',
@@ -285,7 +285,7 @@ function DataTableCell<T extends { id: string }>({
         isPinned &&
           (isSelected
             ? 'sticky z-10 overflow-hidden text-ellipsis bg-[var(--wk-primary-soft)]'
-            : 'sticky z-10 overflow-hidden text-ellipsis bg-[var(--wk-surface)]'),
+            : 'sticky z-10 overflow-hidden text-ellipsis bg-[var(--wk-surface)] transition-colors group-hover:bg-[var(--wk-subtle)]'),
       )}
     >
       {isEditing ? (

@@ -63,6 +63,8 @@ Hai migration chạy cùng các migration khác, kể cả khi bạn không dùn
 
 ## Rollback
 
+**Dùng `machine_tx` và cần quay về v1.0.0?** Trước migration `202612291601`, tạm dừng đăng ký mới và đăng ký lại runner theo [runbook mục 2.0b](../runbook.md#20b-nâng-cấp-rollback-và-nhiều-replica). Pod v1.0.0 không nhận runner có ID mới được cấp theo mô hình mới. Nếu đã cấp, giữ bản tương thích và tiến tới bản vá.
+
 - **Được hỗ trợ:** chỉ rollback **image** (`helm rollback` hoặc đặt lại `image.tag`), schema giữ ở bản mới. Phạm vi đã kiểm: [runbook mục 2.0b](../runbook.md#20b-nâng-cấp-rollback-và-nhiều-replica).
 - **Không hỗ trợ:** `goose down` trên database thật. Phần Down của `202612290505` xoá bảng credential máy. Muốn về trạng thái cũ thì khôi phục từ sao lưu hoặc PITR.
 - Giữ các khoá mới trong Secret và cấu hình khi rollback image, trừ khi mục bên dưới nói khác.

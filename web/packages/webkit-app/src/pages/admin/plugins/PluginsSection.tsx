@@ -60,7 +60,7 @@ export default function PluginsSection({ onOpen }: { onOpen: (id: string) => voi
         header: t('plugins.col.name'),
         accessorFn: (p) => pick(p.name, lang) || p.id,
         cell: ({ row }) => (
-          <div className="min-w-0">
+          <div className="min-w-0 [overflow-wrap:anywhere]">
             <button
               type="button"
               className="text-left font-semibold text-[var(--wk-primary)] hover:underline"
@@ -72,11 +72,18 @@ export default function PluginsSection({ onOpen }: { onOpen: (id: string) => voi
               {pick(row.original.name, lang) || row.original.id}
             </button>
             <div className="font-mono text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{row.original.id}</div>
+            <div className="mt-1 space-y-1 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] md:hidden">
+              <p>{pick(row.original.description, lang)}</p>
+              <p>{t('plugins.col.version')} · {row.original.plugin_version || row.original.version_installed || '—'}</p>
+              {row.original.requires.length > 0 && <p>{t('plugins.col.requires')} · {row.original.requires.join(', ')}</p>}
+              {row.original.required_by.length > 0 && <p>{t('plugins.col.usedBy')} · {row.original.required_by.join(', ')}</p>}
+            </div>
           </div>
         ),
       },
       {
         id: 'description',
+        meta: { hideOnMobile: true },
         header: t('plugins.col.description'),
         accessorFn: (p) => pick(p.description, lang),
         cell: ({ getValue }) => {
@@ -90,6 +97,7 @@ export default function PluginsSection({ onOpen }: { onOpen: (id: string) => voi
       },
       {
         id: 'version',
+        meta: { hideOnMobile: true },
         header: t('plugins.col.version'),
         accessorFn: (p) => p.plugin_version || p.version_installed,
         cell: ({ getValue }) => <span className="font-mono text-[length:var(--wk-text-xs)]">{String(getValue() || '—')}</span>,
@@ -105,12 +113,14 @@ export default function PluginsSection({ onOpen }: { onOpen: (id: string) => voi
       },
       {
         id: 'requires',
+        meta: { hideOnMobile: true },
         header: t('plugins.col.requires'),
         accessorFn: (p) => p.requires.join(', '),
         cell: ({ row }) => <IdChips ids={row.original.requires} empty={t('plugins.none')} />,
       },
       {
         id: 'required_by',
+        meta: { hideOnMobile: true },
         header: t('plugins.col.usedBy'),
         accessorFn: (p) => p.required_by.join(', '),
         cell: ({ row }) => <IdChips ids={row.original.required_by} empty={t('plugins.none')} />,

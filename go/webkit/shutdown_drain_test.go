@@ -1,12 +1,23 @@
 package webkit
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/hieunyit/webkit/go/internal/platform/pluginiso"
+	"github.com/hieunyit/webkit/go/internal/plugins"
+	"github.com/hieunyit/webkit/go/internal/testdb"
+	"github.com/hieunyit/webkit/go/module"
+	"github.com/hieunyit/webkit/go/platform/config"
 )
 
 func t2Addr(t *testing.T) string {
@@ -29,7 +40,15 @@ func TestT_2_ShutdownDrainsThenCuts(t *testing.T) {
 	if err := a.Build(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	a.pool = t2Pool(t)
+	a.pool = extPool(t) // readyz checks the applied core migrations even on a fresh database
+	var logs bytes.Buffer
+	a.SetLogger(newLogger(&logs, cfg))
+	drain := newPluginDrain(t, a)
+	held := drain.hold(t)
+	defer held.Release()
+	worker := workerShutdownTimeout
+	workerShutdownTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { workerShutdownTimeout = worker })
 	h1, p1 := httpShutdownTimeout, poolCloseTimeout
 	httpShutdownTimeout, poolCloseTimeout = 500*time.Millisecond, 300*time.Millisecond
 	t.Cleanup(func() { httpShutdownTimeout, poolCloseTimeout = h1, p1 })
@@ -78,6 +97,7 @@ func TestT_2_ShutdownDrainsThenCuts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer conn.Release()
 	start := time.Now()
 	sigterm()
 	time.Sleep(200 * time.Millisecond)
@@ -88,8 +108,11 @@ func TestT_2_ShutdownDrainsThenCuts(t *testing.T) {
 		t.Errorf("request during the delay: %d %v, want 200", code, err)
 	}
 	select {
-	case <-served:
-	case <-time.After(10 * time.Second):
+	case err := <-served:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(4 * time.Second):
 		t.Fatal("Serve did not return")
 	}
 	if d := time.Since(start); d < time.Second {
@@ -108,4 +131,142 @@ func TestT_2_ShutdownDrainsThenCuts(t *testing.T) {
 		t.Error("Close waits forever for a connection in use")
 	}
 	conn.Release()
+	drain.check(t, held, logs.String())
+}
+
+const pluginDrainWarning = "shutdown: plugin pool close continuing after timeout"
+
+type pluginDrain struct {
+	builder    *pluginiso.Builder
+	idle, busy *pgxpool.Pool
+}
+
+func newPluginDrain(t *testing.T, a *App) pluginDrain {
+	t.Helper()
+	b := pluginiso.New(pluginiso.Config{MainURL: testdb.URL(t)})
+	a.pluginDeps = b
+	for _, id := range []string{"idle", "busy"} {
+		if _, err := b.BuildTrusted(t.Context(), id, &module.PluginManifest{}, 1, module.Deps{}, func() module.Capabilities { return module.Capabilities{} }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return pluginDrain{b, b.Pool("idle"), b.Pool("busy")}
+}
+
+func (d pluginDrain) hold(t *testing.T) *pgxpool.Conn {
+	t.Helper()
+	c, err := d.busy.Acquire(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func (d pluginDrain) check(t *testing.T, held *pgxpool.Conn, logs string) {
+	t.Helper()
+	if strings.Count(logs, pluginDrainWarning) != 1 || strings.Contains(logs, testdb.URL(t)) {
+		t.Error("expected one plugin drain warning without a DSN")
+	}
+	if len(d.builder.IDs()) != 0 || d.builder.Stats("busy") != nil {
+		t.Fatal("draining pools still registered")
+	}
+	if d.idle.Stat().TotalConns() != 0 {
+		t.Error("idle pool blocked by busy pool")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := d.builder.Close(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("pending drain lost after timeout: %v", err)
+	}
+	held.Release()
+	wait, stop := context.WithTimeout(t.Context(), 2*time.Second)
+	defer stop()
+	if err := d.builder.Close(wait); err != nil || d.busy.Stat().TotalConns() != 0 {
+		t.Fatalf("late release did not finish drain: %v", err)
+	}
+}
+
+func TestPluginPoolDirectClose(t *testing.T) {
+	old := poolCloseTimeout
+	poolCloseTimeout = 500 * time.Millisecond
+	t.Cleanup(func() { poolCloseTimeout = old })
+	for _, busy := range []bool{false, true} {
+		name := "idle"
+		if busy {
+			name = "busy"
+		}
+		t.Run(name, func(t *testing.T) {
+			cfg := &config.Config{}
+			cfg.App.DeployEnv = "prod"
+			a := New(cfg)
+			var logs bytes.Buffer
+			a.SetLogger(newLogger(&logs, cfg))
+			d := newPluginDrain(t, a)
+			a.pool = t2Pool(t)
+			var held *pgxpool.Conn
+			if busy {
+				held = d.hold(t)
+				defer held.Release()
+				core, err := a.pool.Acquire(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer core.Release()
+			}
+			done := make(chan struct{})
+			go func() { a.Close(); a.Close(); close(done) }()
+			select {
+			case <-done:
+			case <-time.After(poolCloseTimeout + 350*time.Millisecond):
+				t.Fatal("Close exceeded shared pool budget")
+			}
+			if busy {
+				d.check(t, held, logs.String())
+			} else if strings.Contains(logs.String(), pluginDrainWarning) || d.idle.Stat().TotalConns() != 0 || d.busy.Stat().TotalConns() != 0 {
+				t.Error("idle pools should close without warnings")
+			}
+		})
+	}
+}
+
+// Observe the exact context passed to the pool closer when the last module
+// has exhausted the worker budget. App.Close must not grant it another wait.
+type drainObserver struct {
+	plugins.SharedDeps
+	calls int
+	err   error
+}
+
+func (d *drainObserver) Close(ctx context.Context) error {
+	d.calls++
+	d.err = ctx.Err()
+	return d.err
+}
+
+type slowCloser struct{ module.Base }
+
+func (slowCloser) Name() string                    { return "slowcloser" }
+func (slowCloser) Close(ctx context.Context) error { <-ctx.Done(); return nil }
+
+func TestPluginPoolExpiredWorkers(t *testing.T) {
+	old := workerShutdownTimeout
+	workerShutdownTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { workerShutdownTimeout = old })
+	cfg := &config.Config{}
+	cfg.HTTP.Addr = "127.0.0.1:0"
+	a := New(cfg).Use(slowCloser{})
+	if err := a.Build(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	observer := &drainObserver{}
+	a.pluginDeps = observer
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := a.Serve(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.Close()
+	if observer.calls != 1 || !errors.Is(observer.err, context.DeadlineExceeded) {
+		t.Fatalf("plugin closes=%d, budget error=%v", observer.calls, observer.err)
+	}
 }

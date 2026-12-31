@@ -16,7 +16,7 @@ import (
 // TestB7N08_JobLeaseReclaimWhileWorkersBusy: the reclaim of expired job leases has its own loop, so it still runs
 // when every job worker of the process is stuck in a handler.
 func TestB7N08_JobLeaseReclaimWhileWorkersBusy(t *testing.T) {
-	defer jobs.SetReclaimEvery(50 * time.Millisecond)()
+	jobs.SetReclaimEvery(t, 50*time.Millisecond)
 	pool := testPool(t)
 	release := make(chan struct{})
 	var started atomic.Int32

@@ -5,6 +5,12 @@
   "resources": {
     "title": "Danh sách tài nguyên",
     "description": "Quản lý máy chủ, cơ sở dữ liệu và dịch vụ hạ tầng",
+    "detail": "Chi tiết tài nguyên",
+    "back": "Về danh sách tài nguyên",
+    "actions": "Thao tác",
+    "createSubmit": "Tạo tài nguyên",
+    "editShort": "Sửa",
+    "editNamed": "Sửa {{name}}",
     "create": "Thêm tài nguyên",
     "edit": "Sửa tài nguyên",
     "importCsv": "Nhập CSV",
@@ -21,6 +27,15 @@
     "scopeLabel": "Phạm vi",
     "summaryEmpty": "Chưa có tài nguyên nào",
     "summaryNoEnv": "Chưa gán"
+  },
+  "kind": {
+    "server": "Máy chủ",
+    "database": "Cơ sở dữ liệu",
+    "cluster": "Cụm máy chủ"
+  },
+  "status": {
+    "active": "Đang hoạt động",
+    "archived": "Đã lưu trữ"
   },
   "bulk": {
     "setEnv": "Đổi môi trường",

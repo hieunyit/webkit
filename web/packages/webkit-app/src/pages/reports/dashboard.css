@@ -8,3 +8,17 @@
     grid-row: var(--rg-row) / span var(--rg-h);
   }
 }
+
+.reports-dashboard-item {
+  container-type: inline-size;
+}
+
+@container (max-width: 340px) {
+  .reports-dashboard-header {
+    justify-content: flex-start;
+  }
+
+  .reports-dashboard-title {
+    flex-basis: 100%;
+  }
+}

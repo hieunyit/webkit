@@ -115,30 +115,59 @@ func TestL4_WriteRealRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close()
-	if _, err := pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS l4_write (id uuid PRIMARY KEY)`); err != nil {
-		t.Fatal(err)
+	t.Cleanup(pool.Close)
+	tableName := "l4_write_" + uuid.NewString()
+	table := pgx.Identifier{tableName}.Sanitize()
+	if _, err := pool.Exec(ctx, `CREATE TABLE `+table+` (id uuid PRIMARY KEY)`); err != nil {
+		t.Fatalf("create fixture table: %v", err)
 	}
-	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DROP TABLE IF EXISTS l4_write`) })
+	t.Cleanup(func() {
+		if _, err := pool.Exec(ctx, `DROP TABLE `+table); err != nil {
+			t.Errorf("drop fixture table %s: %v", tableName, err)
+		}
+		conn, err := pgx.Connect(ctx, url)
+		if err != nil {
+			t.Fatalf("connect to verify fixture cleanup: %v", err)
+		}
+		defer func() {
+			if err := conn.Close(ctx); err != nil {
+				t.Errorf("close fixture verification connection: %v", err)
+			}
+		}()
+		var exists bool
+		if err := conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_class WHERE relname = $1)`, tableName).Scan(&exists); err != nil {
+			t.Fatalf("verify fixture cleanup: %v", err)
+		}
+		if exists {
+			t.Errorf("fixture table %s still exists after cleanup", tableName)
+		}
+	})
 	insert := func(id uuid.UUID) func(tx pgx.Tx) (uuid.UUID, *module.Change, error) {
 		return func(tx pgx.Tx) (uuid.UUID, *module.Change, error) {
-			_, err := tx.Exec(ctx, `INSERT INTO l4_write (id) VALUES ($1)`, id)
+			_, err := tx.Exec(ctx, `INSERT INTO `+table+` (id) VALUES ($1)`, id)
 			return id, &module.Change{Audit: module.AuditEntry{Action: "x", TargetID: id}}, err
 		}
 	}
-	bad, good := uuid.New(), uuid.New()
-	if _, err := module.Write(ctx, module.Deps{DB: pool, Audit: &fakeAudit{err: errors.New("audit down")}}, insert(bad)); err == nil {
-		t.Fatal("audit failure must fail the write")
-	}
-	if _, err := module.Write(ctx, module.Deps{DB: pool, Audit: &fakeAudit{}}, insert(good)); err != nil {
-		t.Fatal(err)
+	auditErr := errors.New("audit down")
+	if got, err := module.Write(ctx, module.Deps{DB: pool, Audit: &fakeAudit{err: auditErr}}, insert(uuid.New())); !errors.Is(err, auditErr) || got != uuid.Nil {
+		t.Fatalf("write with audit failure: got (%s, %v), want zero UUID and %v", got, err, auditErr)
 	}
 	var n int
-	_ = pool.QueryRow(ctx, `SELECT count(*) FROM l4_write WHERE id = $1`, bad).Scan(&n)
-	var m int
-	_ = pool.QueryRow(ctx, `SELECT count(*) FROM l4_write WHERE id = $1`, good).Scan(&m)
-	if n != 0 || m != 1 {
-		t.Fatalf("rolled back row present=%d, committed row present=%d", n, m)
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM `+table).Scan(&n); err != nil {
+		t.Fatalf("count rows after rollback: %v", err)
+	}
+	if n != 0 {
+		t.Fatalf("rows after rollback: got %d, want 0", n)
+	}
+	good := uuid.New()
+	if got, err := module.Write(ctx, module.Deps{DB: pool, Audit: &fakeAudit{}}, insert(good)); err != nil || got != good {
+		t.Fatalf("write with successful audit: got (%s, %v), want (%s, nil)", got, err, good)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM `+table).Scan(&n); err != nil {
+		t.Fatalf("count rows after commit: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("rows after commit: got %d, want 1", n)
 	}
 }
 

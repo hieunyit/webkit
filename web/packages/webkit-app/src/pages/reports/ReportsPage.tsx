@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Copy, Eye, EyeOff, LayoutGrid, Maximize2, Minimize2, MoreHorizontal, Pencil, Plus, RefreshCw, Save, Trash2, Undo2 } from 'lucide-react';
-import { collectPages, useAuth, usePermission } from '@hieunyit/webkit-core';
+import { collectPages, isApiError, useAuth, usePermission } from '@hieunyit/webkit-core';
 import {
   Alert,
   Button,
@@ -106,25 +106,27 @@ export default function ReportsPage() {
     refetchInterval: autoRefresh > 0 && !editLayout ? autoRefresh * 1000 : false,
     // Another range or version of the same dashboard: keep the figures on screen until the new ones arrive.
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === current?.id ? prev : undefined),
-    queryFn: () =>
-      api.GET('/reports/{report_id}/results', {
+    queryFn: async () => ({
+      sources: current!.definition.sources,
+      result: await api.GET('/reports/{report_id}/results', {
         path: { report_id: current!.id },
         query: {
           ...(effectiveRangeDays > 0 ? { range_days: effectiveRangeDays } : {}),
           ...(filterParam.length ? { filter: filterParam } : {}),
         },
       }),
+    }),
   });
 
   const draftQueryKey = useMemo(() => {
     if (!draftSources) return null;
-    return JSON.stringify(draftSources.map((s) => ({ dataset_id: s.dataset_id, query: s.query })));
+    return JSON.stringify(draftSources.map(sourceKey));
   }, [draftSources]);
 
   const savedQueryKey = useMemo(() => {
     if (!current) return '';
     return JSON.stringify(
-      current.definition.sources.map((s) => ({ dataset_id: s.dataset_id, query: s.query })),
+      current.definition.sources.map(sourceKey),
     );
   }, [current]);
 
@@ -141,8 +143,9 @@ export default function ReportsPage() {
     queryKey: ['reports', 'preview-draft', current?.id, current?.version, effectiveRangeDays, draftQueryKey, filterParam],
     enabled: needsPreview,
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === current?.id ? prev : undefined),
-    queryFn: () =>
-      api.POST('/reports:preview', {
+    queryFn: async () => ({
+      sources: draftSources!,
+      result: await api.POST('/reports:preview', {
         body: {
           definition: {
             ...current!.definition,
@@ -152,22 +155,26 @@ export default function ReportsPage() {
           ...(appliedFilters.length ? { filters: appliedFilters } : {}),
         },
       }),
+    }),
   });
   const activeRun = needsPreview ? previewRun : run;
-  // Results are matched to the rendered sources by identity (dataset + query), never by position: while the draft
-  // preview loads, a widget the saved run cannot answer stays loading instead of showing another widget's figures.
+  const activeError = activeRun.error;
+  const cachedAfterFailure = Boolean(
+    activeRun.data && isApiError(activeError) && (activeError.isNetworkError || activeError.status >= 500),
+  );
+  const awaitingResults = activeRun.isPending || activeRun.isFetching;
+  // Keep each response with its original sources so a pending version cannot relabel old figures.
   const gridResults = useMemo(() => {
+    const snapshot = activeRun.data ?? (needsPreview && activeRun.isPending ? run.data : undefined);
     const byKey = new Map<string, SourceResult>();
-    const collect = (from: ReportSource[] | undefined, got: SourceResult[] | undefined) =>
-      from?.forEach((s, i) => {
-        const r = got?.[i];
-        const k = sourceKey(s);
-        if (r && !byKey.has(k)) byKey.set(k, r);
-      });
-    if (needsPreview && !previewRun.isPlaceholderData) collect(draftSources ?? undefined, previewRun.data?.sources);
-    collect(current?.definition.sources, run.data?.sources);
-    return activeSources.map((s) => byKey.get(sourceKey(s)));
-  }, [needsPreview, previewRun.isPlaceholderData, previewRun.data, draftSources, current, run.data, activeSources]);
+    snapshot?.sources.forEach((source, index) => {
+      const result = snapshot.result.sources[index];
+      const key = sourceKey(source);
+      if (result?.dataset_id === source.dataset_id && !byKey.has(key)) byKey.set(key, result);
+    });
+    return activeSources.map((source) => byKey.get(sourceKey(source)));
+  }, [activeRun.data, activeRun.isPending, activeSources, needsPreview, run.data]);
+  const failedSources = gridResults.filter((result) => !result || result.error).length;
   const timeFmt = useMemo(() => new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit' }), [lang]);
 
   const nextSlotDefault = useMemo(
@@ -331,14 +338,18 @@ export default function ReportsPage() {
 
   return (
     <PageContainer className="col-span-full min-w-0">
-      <section className="space-y-5" aria-label={t('dashboard.homeTitle')}>
+      <section className="space-y-4 sm:space-y-5" aria-label={t('dashboard.homeTitle')}>
       <UnsavedChangesGuard when={layoutDirty && !savingLayout} />
       <PageHeader
         title={t('dashboard.homeTitle')}
         description={t('subtitle')}
+        className="items-center gap-x-2 max-sm:[&>div:first-child]:basis-0 max-sm:[&>div:first-child>p]:hidden"
         actions={
-          canWrite && editing === null ? (
-            <Button onClick={() => setEditing('new')}>{t('new')}</Button>
+          canWrite && editing === null && !editLayout && reports.length > 0 ? (
+            <Button onClick={() => setEditing('new')} title={t('new')} aria-label={t('new')} className="shadow-sm">
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span className="max-sm:sr-only">{t('new')}</span>
+            </Button>
           ) : undefined
         }
       />
@@ -360,13 +371,33 @@ export default function ReportsPage() {
           error={list.error}
           isEmpty={!reports.length}
           emptyTitle={t('empty')}
+          emptyDescription={canWrite ? t('emptyCreate') : t('emptyRead')}
+          onCreate={canWrite ? () => setEditing('new') : undefined}
+          createLabel={t('new')}
           onRetry={() => void list.refetch()}
         >
-          <div className="space-y-4">
-            {/* Dashboard switcher: underline tabs, like the rest of the app. Built-ins carry no badge; a user's own
-                dashboards say whether they are shared. */}
-            <div className="flex items-end gap-2 [box-shadow:inset_0_-1px_0_var(--wk-border)]">
-              <nav aria-label={t('listLabel')} className="flex min-w-0 flex-1 gap-1 overflow-x-auto [scrollbar-width:thin]">
+          <div className="space-y-5">
+            {/* Use the native picker on small screens and for long dashboard lists. */}
+            <div className="flex flex-wrap items-end gap-2">
+              {current && (
+                <Select
+                  aria-label={t('listLabel')}
+                  value={current.id}
+                  disabled={layoutDirty}
+                  onChange={(event) => switchDashboard(event.target.value)}
+                  className={cn('min-w-0 flex-1 basis-60 font-semibold', visibleReports.length <= 3 && 'md:hidden')}
+                >
+                  {visibleReports.map((report) => (
+                    <option key={report.id} value={report.id}>
+                      {textOf(report).name}{!report.is_builtin && ` · ${report.is_shared ? t('shared') : t('private')}`}
+                    </option>
+                  ))}
+                </Select>
+              )}
+              <nav aria-label={t('listLabel')} className={cn(
+                'hidden min-w-0 flex-1 flex-wrap gap-1 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-1 [box-shadow:var(--wk-shadow-1)]',
+                visibleReports.length <= 3 && 'md:flex',
+              )}>
                 {visibleReports.map((r) => {
                   const active = current?.id === r.id;
                   return (
@@ -374,13 +405,14 @@ export default function ReportsPage() {
                       key={r.id}
                       type="button"
                       disabled={layoutDirty && !active}
+                      title={textOf(r).name}
                       aria-current={active ? 'true' : undefined}
                       onClick={() => switchDashboard(r.id)}
                       className={cn(
-                        'inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2 text-[length:var(--wk-text-sm)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--wk-focus)] disabled:pointer-events-none disabled:opacity-45',
+                        'inline-flex min-h-9 max-w-full items-center gap-2 rounded-[var(--wk-r-2)] px-3 py-2 text-[length:var(--wk-text-sm)] transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)] disabled:pointer-events-none disabled:opacity-45',
                         active
-                          ? 'border-[var(--wk-primary)] font-semibold text-[var(--wk-fg)]'
-                          : 'border-transparent text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]',
+                          ? 'bg-[var(--wk-primary-soft)] font-semibold text-[var(--wk-primary)]'
+                          : 'text-[var(--wk-muted-fg)] hover:bg-[var(--wk-subtle)] hover:text-[var(--wk-fg)]',
                       )}
                     >
                       <span className="max-w-xs truncate">{textOf(r).name}</span>
@@ -396,7 +428,7 @@ export default function ReportsPage() {
               {hiddenReports.length > 0 && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="sm" className="mb-1 shrink-0 text-[var(--wk-muted-fg)]">
+                    <Button variant="ghost" size="sm" className="ml-auto h-9 shrink-0 text-[var(--wk-muted-fg)]" disabled={layoutDirty}>
                       <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
                       {t('dashboard.hiddenCount', { count: hiddenReports.length })}
                     </Button>
@@ -425,36 +457,27 @@ export default function ReportsPage() {
                 className="min-w-0 space-y-4 data-[wallboard]:overflow-auto data-[wallboard]:bg-[var(--wk-bg)] data-[wallboard]:p-6"
               >
                 {wallboard.active && <h2 className="text-[length:var(--wk-text-xl)] font-semibold">{textOf(current).name}</h2>}
-                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                <div className="flex flex-col gap-3 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-3 [box-shadow:var(--wk-shadow-1)] sm:px-4 lg:flex-row lg:items-center lg:justify-between">
                   <div className="min-w-0 space-y-0.5">
-                    {textOf(current).description && (
-                      <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-fg)]">{textOf(current).description}</p>
+                    {(editLayout || textOf(current).description) && (
+                      <p className="break-words text-[length:var(--wk-text-sm)] font-medium text-[var(--wk-fg)]">
+                        {editLayout ? t('dashboard.readonlyHint') : textOf(current).description}
+                      </p>
                     )}
-                    <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
-                      {editLayout ? t('dashboard.readonlyHint') : t('liveResults')}
-                      {!editLayout && activeRun.dataUpdatedAt > 0 && (
-                        <> · {t('dashboard.updatedAt', { time: timeFmt.format(activeRun.dataUpdatedAt) })}</>
-                      )}
-                    </p>
+                    {layoutDirty && <p role="status" className="text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-warning)]">{t('dashboard.unsaved')}</p>}
+                    {!editLayout && !activeError && (
+                      <p role="status" className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+                        {activeRun.isPlaceholderData
+                          ? t('dashboard.previousResults')
+                          : awaitingResults ? t(activeRun.isPending ? 'dashboard.loading' : 'refreshing') : t('liveResults')}
+                        {activeRun.dataUpdatedAt > 0 && (
+                          <> · {t('dashboard.updatedAt', { time: timeFmt.format(activeRun.dataUpdatedAt) })}</>
+                        )}
+                      </p>
+                    )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    {hasTimeDimension && (
-                      <Select
-                        aria-label={t('builder.rangeDays')}
-                        value={String(rangeDays)}
-                        onChange={(e) => setRangeDays(Number(e.target.value) || 0)}
-                        className="h-8 w-auto text-[length:var(--wk-text-xs)]"
-                      >
-                        <option value="0">{t('dashboard.rangeDefault')}</option>
-                        {[7, 30, 90, 365].map((days) => (
-                          <option key={days} value={String(days)}>
-                            {t('dashboard.rangeDaysOption', { days })}
-                          </option>
-                        ))}
-                      </Select>
-                    )}
-
+                  <div className="flex flex-wrap items-center gap-1 sm:gap-2 lg:justify-end">
                     <Select
                       aria-label={t('dashboard.autoRefresh')}
                       title={t('dashboard.autoRefresh')}
@@ -480,7 +503,7 @@ export default function ReportsPage() {
                       onClick={() => void activeRun.refetch()}
                       disabled={activeRun.isFetching}
                     >
-                      <RefreshCw className={cn('h-3.5 w-3.5', activeRun.isFetching && 'animate-spin')} aria-hidden="true" />
+                      <RefreshCw className={cn('h-3.5 w-3.5', activeRun.isFetching && 'motion-safe:animate-spin')} aria-hidden="true" />
                     </Button>
 
                     {wallboard.supported && !editLayout && (
@@ -528,14 +551,18 @@ export default function ReportsPage() {
                       </Button>
                     )}
 
-                    {canWrite && !wallboard.active && (
-                      <Button variant={editLayout ? 'primary' : 'outline'} size="sm" onClick={toggleEditLayout}>
+                    {canWrite && !wallboard.active && !layoutDirty && (
+                      <Button variant={editLayout ? 'primary' : 'outline'} size="sm" className="h-8" onClick={toggleEditLayout}
+                        aria-label={editLayout ? t('dashboard.doneLayout') : t('dashboard.editLayout')}
+                        title={editLayout ? t('dashboard.doneLayout') : t('dashboard.editLayout')}>
                         <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
-                        {editLayout ? t('dashboard.doneLayout') : t('dashboard.editLayout')}
+                        <span className={editLayout ? undefined : 'hidden sm:inline'}>
+                          {editLayout ? t('dashboard.doneLayout') : t('dashboard.editLayout')}
+                        </span>
                       </Button>
                     )}
 
-                    {(current.is_builtin || canWrite) && !wallboard.active && (
+                    {(current.is_builtin || canWrite) && !wallboard.active && !layoutDirty && (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button variant="outline" size="icon" className="h-8 w-8" aria-label={t('dashboard.more')} title={t('dashboard.more')}>
@@ -579,30 +606,54 @@ export default function ReportsPage() {
                   </div>
                 </div>
 
-                <DashboardFilters options={filterOptions} value={appliedFilters} onChange={setDashFilters} />
+                {(hasTimeDimension || filterOptions.length > 0) && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {hasTimeDimension && (
+                      <Select
+                        aria-label={t('builder.rangeDays')}
+                        value={String(rangeDays)}
+                        onChange={(e) => setRangeDays(Number(e.target.value) || 0)}
+                        className="h-8 w-auto text-[length:var(--wk-text-xs)]"
+                      >
+                        <option value="0">{t('dashboard.rangeDefault')}</option>
+                        {[7, 30, 90, 365].map((days) => (
+                          <option key={days} value={String(days)}>
+                            {t('dashboard.rangeDaysOption', { days })}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                    <DashboardFilters key={current.id} options={filterOptions} value={appliedFilters} onChange={setDashFilters} />
+                  </div>
+                )}
+                {!activeError && !awaitingResults && failedSources > 0 && (
+                  <Alert variant="warning">{t('dashboard.partial', { failed: failedSources, total: gridResults.length })}</Alert>
+                )}
 
                 {editLayout && !current.is_mine && <Alert variant="info">{t('dashboard.saveAsCopyHint')}</Alert>}
                 {layoutError && <Alert variant="danger">{layoutError}</Alert>}
 
-                {activeRun.isLoading && !(needsPreview && run.data) ? (
-                  <DashboardSkeleton count={activeSources.length} label={t('refreshing')} />
-                ) : activeRun.error ? (
-                  <ErrorState error={activeRun.error} onRetry={() => activeRun.refetch()} />
+                {cachedAfterFailure && (
+                  <Alert variant="warning">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span>{t('dashboard.refreshFailed')}</span>
+                      <Button size="sm" variant="outline" disabled={activeRun.isFetching} onClick={() => void activeRun.refetch()}>
+                        {t('dashboard.retry')}
+                      </Button>
+                    </div>
+                  </Alert>
+                )}
+                {activeError && !cachedAfterFailure ? (
+                  <ErrorState error={activeError} onRetry={() => activeRun.refetch()} />
                 ) : (
-                  // While another range or a refresh loads, the previous figures stay (dimmed) instead of a blank page.
-                  <div
-                    aria-busy={activeRun.isPlaceholderData || undefined}
-                    className={cn('transition-opacity duration-200', activeRun.isPlaceholderData && 'opacity-60')}
-                  >
+                  <div aria-busy={awaitingResults || undefined}>
                     <DashboardGrid
                       reportId={current.id}
                       sources={activeSources}
                       results={gridResults}
-                      defaultChart={
-                        needsPreview
-                          ? (previewRun.data?.chart ?? run.data?.chart ?? current.definition.chart)
-                          : (run.data?.chart ?? current.definition.chart)
-                      }
+                      defaultChart={activeRun.isPlaceholderData ? current.definition.chart : (activeRun.data?.result.chart ?? current.definition.chart)}
+                      loadingResults={awaitingResults}
+                      allowDrill={!activeRun.isPlaceholderData && !cachedAfterFailure}
                       datasetByID={datasetByID}
                       lang={lang}
                       filters={appliedFilters}
@@ -710,23 +761,5 @@ function useWallboard() {
 }
 
 function sourceKey(s: ReportSource): string {
-  return JSON.stringify({ dataset_id: s.dataset_id, query: s.query });
-}
-
-/** First load of a dashboard: card placeholders in the grid's shape instead of a spinner. */
-function DashboardSkeleton({ count, label }: { count: number; label: string }) {
-  return (
-    <div role="status" aria-label={label} aria-busy="true" className="grid grid-cols-1 gap-4 md:grid-cols-2">
-      {Array.from({ length: Math.max(1, Math.min(count, 4)) }, (_, i) => (
-        <div key={i} className="h-64 animate-pulse rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-4">
-          <div className="h-3.5 w-1/3 rounded bg-[var(--wk-subtle)]" />
-          <div className="mt-6 flex h-40 items-end gap-3">
-            {[60, 85, 40, 70, 30].map((h) => (
-              <div key={h} className="flex-1 rounded-t bg-[var(--wk-subtle)]" style={{ height: `${h}%` }} />
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
+  return JSON.stringify([s.dataset_id, s.query, s.has_previous_period ?? false]);
 }

@@ -61,23 +61,23 @@ export function ForgotPasswordPage() {
       {sent ? (
         <div className="space-y-4">
           <Alert variant="success">{t('auth.forgotSent')}</Alert>
-          <Button variant="outline" size="lg" className="w-full" onClick={() => void navigate({ to: '/login' })}>
+          <Button variant="outline" size="lg" className="min-h-11 w-full whitespace-normal" onClick={() => void navigate({ to: '/login' })}>
             {t('auth.backToLogin')}
           </Button>
         </div>
       ) : (
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <FormField label={t('auth.email')} error={form.formState.errors.email?.message} required>
-            <Input type="email" {...form.register('email')} />
+            <Input className="h-11" type="email" autoComplete="email" {...form.register('email')} />
           </FormField>
-          <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting} aria-busy={form.formState.isSubmitting || undefined}>
+          <Button type="submit" size="lg" className="min-h-11 w-full whitespace-normal" disabled={form.formState.isSubmitting} aria-busy={form.formState.isSubmitting || undefined}>
             {form.formState.isSubmitting ? t('app.loading') : t('app.confirm')}
           </Button>
           <div className="text-center">
             <button
               type="button"
               onClick={() => void navigate({ to: '/login' })}
-              className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)] hover:underline"
+              className="min-h-10 text-[length:var(--wk-text-sm)] font-medium text-[var(--wk-primary)] hover:text-[var(--wk-fg)] hover:underline"
             >
               {t('auth.backToLogin')}
             </button>
@@ -120,9 +120,9 @@ export function ResetPasswordPage() {
       <FormErrorSummary errors={errors} />
       <form onSubmit={onSubmit} className="space-y-4" noValidate>
         <FormField label={t('auth.newPassword')} error={form.formState.errors.new_password?.message} required>
-          <Input type="password" {...form.register('new_password')} />
+          <Input className="h-11" type="password" autoComplete="new-password" {...form.register('new_password')} />
         </FormField>
-        <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting} aria-busy={form.formState.isSubmitting || undefined}>
+        <Button type="submit" size="lg" className="min-h-11 w-full whitespace-normal" disabled={form.formState.isSubmitting} aria-busy={form.formState.isSubmitting || undefined}>
           {form.formState.isSubmitting ? t('app.loading') : t('app.save')}
         </Button>
       </form>
@@ -171,16 +171,16 @@ export function ReactivatePage() {
       <FormErrorSummary errors={errors} />
       <form onSubmit={onSubmit} className="space-y-4" noValidate>
         <FormField label={t('auth.newPassword')} error={form.formState.errors.new_password?.message} required>
-          <Input type="password" autoComplete="new-password" {...form.register('new_password')} />
+          <Input className="h-11" type="password" autoComplete="new-password" {...form.register('new_password')} />
         </FormField>
         <FormField
           label={t('auth.confirmPassword')}
           error={mismatch === 'passwordMismatch' ? t('auth.passwordMismatch') : mismatch}
           required
         >
-          <Input type="password" autoComplete="new-password" {...form.register('confirm_password')} />
+          <Input className="h-11" type="password" autoComplete="new-password" {...form.register('confirm_password')} />
         </FormField>
-        <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting} aria-busy={form.formState.isSubmitting || undefined}>
+        <Button type="submit" size="lg" className="min-h-11 w-full whitespace-normal" disabled={form.formState.isSubmitting} aria-busy={form.formState.isSubmitting || undefined}>
           {form.formState.isSubmitting ? t('app.loading') : t('auth.reactivateSubmit')}
         </Button>
       </form>
@@ -215,12 +215,12 @@ export function AcceptInvitePage() {
       <FormErrorSummary errors={errors} />
       <form onSubmit={onSubmit} className="space-y-4" noValidate>
         <FormField label={t('auth.fullName')} error={form.formState.errors.name?.message} required>
-          <Input {...form.register('name')} />
+          <Input className="h-11" autoComplete="name" {...form.register('name')} />
         </FormField>
         <FormField label={t('auth.newPassword')} error={form.formState.errors.password?.message} required>
-          <Input type="password" {...form.register('password')} />
+          <Input className="h-11" type="password" autoComplete="new-password" {...form.register('password')} />
         </FormField>
-        <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting} aria-busy={form.formState.isSubmitting || undefined}>
+        <Button type="submit" size="lg" className="min-h-11 w-full whitespace-normal" disabled={form.formState.isSubmitting} aria-busy={form.formState.isSubmitting || undefined}>
           {form.formState.isSubmitting ? t('app.loading') : t('auth.inviteTitle')}
         </Button>
       </form>
@@ -258,11 +258,11 @@ export function ConfirmEmailPage() {
       {done && <Alert variant="success">{t('auth.emailConfirmed')}</Alert>}
       {error && <Alert variant="danger">{error}</Alert>}
       {!done && (
-        <Button size="lg" className="w-full" disabled={busy} onClick={() => void confirm()}>
+        <Button size="lg" className="min-h-11 w-full whitespace-normal" disabled={busy} onClick={() => void confirm()}>
           {t('auth.emailConfirmAction')}
         </Button>
       )}
-      <Button variant="outline" size="lg" className="w-full" onClick={() => void navigate({ to: '/login' })}>
+      <Button variant="outline" size="lg" className="min-h-11 w-full whitespace-normal" onClick={() => void navigate({ to: '/login' })}>
         {t('auth.loginTitle')}
       </Button>
     </AuthCardShell>
@@ -291,12 +291,12 @@ export function ConfirmSsoLinkPage() {
       <FormErrorSummary errors={errors} />
       <form onSubmit={onSubmit} className="space-y-4" noValidate>
         <FormField label={t('auth.password')} error={form.formState.errors.password?.message} required>
-          <Input type="password" {...form.register('password')} />
+          <Input className="h-11" type="password" autoComplete="current-password" {...form.register('password')} />
         </FormField>
         <FormField label={t('auth.mfaCode')} error={form.formState.errors.code?.message}>
-          <Input inputMode="numeric" {...form.register('code')} />
+          <Input className="h-11" inputMode="numeric" autoComplete="one-time-code" {...form.register('code')} />
         </FormField>
-        <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting} aria-busy={form.formState.isSubmitting || undefined}>
+        <Button type="submit" size="lg" className="min-h-11 w-full whitespace-normal" disabled={form.formState.isSubmitting} aria-busy={form.formState.isSubmitting || undefined}>
           {form.formState.isSubmitting ? t('app.loading') : t('app.confirm')}
         </Button>
       </form>

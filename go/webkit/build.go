@@ -31,6 +31,13 @@ var paramRe = regexp.MustCompile(`\{[^}/]*\}`)
 func (a *App) Build(ctx context.Context) (err error) {
 	defer func() {
 		if err != nil {
+			a.stopGoroutines(context.Background())
+			a.life = nil
+			if a.workspaces != nil {
+				_ = a.workspaces.Close()
+				a.workspaces = nil
+				a.pm().SetWorkspaces(nil)
+			}
 			a.closePrivacy()
 		}
 	}()
@@ -85,7 +92,8 @@ func (a *App) Build(ctx context.Context) (err error) {
 			d.Pages = pagination.NewKeysetCodec(pagination.KeyFor(c.mod.Name()))
 		}
 		if d.Go == nil {
-			d.Go = a.pm().GoFunc(a.lifetime(), c.mod.Name(), &a.goWG)
+			life := a.lifetime()
+			d.Go = a.pm().GoFunc(life.ctx, c.mod.Name(), &life.wg)
 		}
 		if d.Storage == nil { // R3: per-module namespace and quota
 			d.Storage = a.storageFor(c)

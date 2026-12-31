@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
 import { axe } from 'vitest-axe';
@@ -44,10 +44,45 @@ describe('O3 HubPage', () => {
     await userEvent.setup().click(screen.getByRole('tab', { name: 'Nhóm' }));
     expect(within(screen.getByTestId('wk-hub-actions')).getByRole('button', { name: 'Tạo nhóm' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Mời' })).toBeNull();
-    // Thanh tab cuộn ngang, không gãy dòng (tablet).
-    expect(screen.getByRole('tablist').className).toContain('overflow-x-auto');
-    expect(screen.getByRole('tablist').className).not.toContain('flex-wrap');
+    expect(screen.queryByRole('combobox', { name: 'Mở menu' })).not.toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('chuyển sang bộ chọn khi thiếu chỗ rồi khôi phục thanh tab khi đủ chỗ', async () => {
+    let measure!: () => void;
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { measure = cb; }
+      observe() {}
+      disconnect() {}
+    });
+    try {
+      function Demo() {
+        const [tab, setTab] = useState('a');
+        return (
+          <HubPage title="IAM" activeTab={tab} onTabChange={setTab} tabs={[
+            { id: 'a', label: 'Nhóm', content: 'A' },
+            { id: 'b', label: 'Người dùng', content: 'B' },
+          ]} />
+        );
+      }
+      withI18n(<Demo />);
+      const list = screen.getByRole('tablist');
+      let width = 360;
+      Object.defineProperty(list, 'clientWidth', { get: () => width });
+      Object.defineProperty(list, 'scrollWidth', { value: 880 });
+      act(() => measure());
+      const picker = screen.getByRole('combobox', { name: 'Mở menu' });
+      expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+      await userEvent.setup().selectOptions(picker, 'b');
+      expect(picker).toHaveValue('b');
+      expect(screen.getByRole('tabpanel')).toHaveTextContent('B');
+      width = 1000;
+      act(() => measure());
+      expect(screen.queryByRole('combobox', { name: 'Mở menu' })).not.toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Người dùng' })).toHaveAttribute('aria-selected', 'true');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('detail thay header + thanh tab', () => {
@@ -81,6 +116,39 @@ describe('O3 DetailPage', () => {
 });
 
 describe('O3 ListPage', () => {
+  it('tìm phía máy chủ không có kết quả cho phép xoá từ khoá', async () => {
+    const change = vi.fn();
+    withI18n(<ListPage searchValue="abc" onSearchChange={change} tableProps={{ tableId: 't.search', data: [], columns }} />);
+    expect(await screen.findByText('Không có kết quả phù hợp')).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Xoá bộ lọc' }));
+    expect(change).toHaveBeenCalledWith('');
+  });
+
+  it('xoá bộ lọc huỷ từ khoá đang chờ gửi lên máy chủ', async () => {
+    const change = vi.fn();
+    const reset = vi.fn();
+    withI18n(<ListPage
+      searchValue=""
+      onSearchChange={change}
+      searchDebounceMs={250}
+      filterChips={[{ key: 'status', label: 'Trạng thái', value: 'Bị khoá', onRemove: vi.fn() }]}
+      onClearAllFilters={reset}
+      tableProps={{ tableId: 't.debounce', data: rows, columns }}
+    />);
+    const input = await screen.findByRole('textbox', { name: 'Tìm kiếm' });
+    vi.useFakeTimers();
+    try {
+      fireEvent.change(input, { target: { value: 'abc' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Xoá bộ lọc' }));
+      act(() => { vi.advanceTimersByTime(250); });
+      expect(reset).toHaveBeenCalledOnce();
+      expect(change).not.toHaveBeenCalled();
+      expect(input).toHaveValue('');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('description hiện cả khi không có title', () => {
     withI18n(<ListPage description="Danh mục quyền" tableProps={{ tableId: 't.desc', data: rows, columns }} />);
     expect(screen.getByText('Danh mục quyền')).toBeInTheDocument();

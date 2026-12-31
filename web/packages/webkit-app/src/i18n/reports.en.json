@@ -3,9 +3,11 @@
     "reports": "Reports"
   },
   "title": "Dashboard",
-  "subtitle": "Interactive dashboards built from datasets. Every number is computed with your current permissions.",
+  "subtitle": "Track activity and explore your charts.",
   "new": "New dashboard",
   "empty": "No dashboards yet",
+  "emptyCreate": "Create a dashboard to track the metrics you need.",
+  "emptyRead": "Dashboards shared with you will appear here.",
   "listLabel": "Dashboards",
   "builtin": "Built-in",
   "shared": "Shared",
@@ -14,12 +16,19 @@
   "delete": "Delete",
   "refresh": "Refresh data",
   "refreshing": "Refreshing…",
-  "liveResults": "Live results · calculated with your current permissions",
+  "liveResults": "Data you can access",
   "deleteTitle": "Delete report?",
   "deleteBody": "The report \"{{name}}\" will be deleted. This cannot be undone.",
   "deleteBuiltinBody": "The built-in report or dashboard \"{{name}}\" will be permanently removed for every user. This cannot be undone.",
   "dashboard": {
+    "loading": "Loading widgets…",
+    "previousResults": "Updating the dashboard. Widgets still show the previous results.",
+    "refreshFailed": "Refresh failed. Widgets show the last successful results.",
+    "retry": "Retry",
+    "sourceUnavailable": "This source did not return data.",
     "homeTitle": "My dashboards",
+    "partial": "{{failed}} of {{total}} sources unavailable. Check the affected panels for details.",
+    "unsaved": "Unsaved changes",
     "more": "More actions",
     "updatedAt": "updated {{time}}",
     "rangeDefault": "Report default",
@@ -32,7 +41,7 @@
     "duplicate": "Duplicate & customize",
     "copySuffix": " (Copy)",
     "layoutSaved": "Dashboard layout saved.",
-    "readonlyHint": "Drag cards to move, drag the bottom-right corner to resize widgets, or drag column borders to resize table widths.",
+    "readonlyHint": "Select a panel to move, resize or change its chart.",
     "addPanel": "Add panel",
     "saveAsCopy": "Save customized copy",
     "saveAsCopyHint": "This is a built-in or shared dashboard — saving creates your own editable copy without modifying the original.",
@@ -178,11 +187,11 @@
   "builtinReports": {
     "01900000-0000-7000-8000-00000000a001": {
       "name": "Overview: users and resources",
-      "description": "Users by status next to resources by kind."
+      "description": "Check account status and resource counts by type."
     },
     "01900000-0000-7000-8000-00000000a002": {
       "name": "System operations",
-      "description": "Key figures, sign-in trends, resource breakdown and recent audit activity."
+      "description": "Review sign-in trends and recent audit activity."
     }
   }
 }

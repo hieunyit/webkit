@@ -63,10 +63,10 @@ function PolicySummary({ policy }: { policy: IntegrationPolicy }) {
     [t("plugins.integrations.maxResponse"), `${policy.max_response_mb} MB`],
   ];
   return (
-    <dl className="grid grid-cols-[minmax(8rem,auto)_1fr] gap-x-4 gap-y-1 text-[length:var(--wk-text-sm)]">
+    <dl className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-[minmax(8rem,auto)_minmax(0,1fr)] text-[length:var(--wk-text-sm)]">
       {rows.map(([k, v]) => (
         <React.Fragment key={k}>
-          <dt className="text-[var(--wk-muted-fg)]">{k}</dt>
+          <dt className="mt-2 text-[var(--wk-muted-fg)] sm:mt-0">{k}</dt>
           <dd className="min-w-0 break-words font-mono text-[length:var(--wk-text-xs)]">
             {v}
           </dd>
@@ -92,7 +92,7 @@ function IntegrationCard({
     >
       <CardHeader bordered>
         <CardTitle className="flex flex-wrap items-center gap-2">
-          <span className="font-mono">{it.id}</span>
+          <span className="min-w-0 break-all font-mono">{it.id}</span>
           <Badge variant={STATUS_VARIANT[it.status]}>
             {t(`plugins.integrations.status.${it.status}`)}
           </Badge>

@@ -48,7 +48,7 @@ function SidebarFallback({ collapsed }: { collapsed: boolean }) {
   return (
     <aside
       aria-hidden="true"
-      className={`hidden shrink-0 border-r border-[var(--wk-border)] md:block ${collapsed ? 'w-[var(--wk-sidebar-collapsed-width)]' : 'w-[var(--wk-sidebar-width)]'}`}
+      className={`hidden shrink-0 bg-[var(--wk-nav-bg)] lg:block ${collapsed ? 'w-[var(--wk-sidebar-collapsed-width)]' : 'w-[var(--wk-sidebar-width)]'}`}
     />
   );
 }
@@ -87,7 +87,7 @@ const DEFAULT_ICONS: Record<string, React.ComponentType<{ className?: string }>>
   key: KeyRound,
 };
 
-/** Drawer thanh bên (dưới breakpoint md): focus trap, Esc đóng, trả focus về nút mở. */
+/** Drawer thanh bên (dưới breakpoint lg): focus trap, Esc đóng, trả focus về nút mở. */
 function MobileDrawer({ label, closeLabel, onClose, children }: { label: string; closeLabel: string; onClose: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   // Lock page scroll behind the drawer (own attribute: Radix dialogs manage data-scroll-locked themselves).
@@ -95,9 +95,9 @@ function MobileDrawer({ label, closeLabel, onClose, children }: { label: string;
     document.body.setAttribute('data-wk-drawer-locked', '');
     return () => document.body.removeAttribute('data-wk-drawer-locked');
   }, []);
-  // The drawer is CSS-hidden from md up: close it there, or the page would stay locked.
+  // The drawer is CSS-hidden from lg up: close it there, or the page would stay locked.
   useEffect(() => {
-    const wide = window.matchMedia?.('(min-width: 768px)');
+    const wide = window.matchMedia?.('(min-width: 1024px)');
     if (!wide) return;
     const onChange = () => {
       if (wide.matches) onClose();
@@ -142,17 +142,17 @@ function MobileDrawer({ label, closeLabel, onClose, children }: { label: string;
     };
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-40 md:hidden" data-testid="wk-mobile-drawer">
-      <div className="absolute inset-0 bg-[var(--wk-overlay)]" onClick={onClose} aria-hidden="true" />
+    <div className="fixed inset-0 z-40 lg:hidden" data-testid="wk-mobile-drawer">
+      <div className="absolute inset-0 bg-[var(--wk-overlay)] motion-safe:animate-[wk-fade-in_150ms_ease-out]" onClick={onClose} aria-hidden="true" />
       <div
         ref={ref}
         role="dialog"
         aria-modal="true"
         aria-label={label}
-        className="absolute inset-y-0 left-0 flex w-[var(--wk-sidebar-width)] max-w-[85vw] flex-col overflow-y-auto bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-3)]"
+        className="absolute inset-y-0 left-0 flex w-[var(--wk-sidebar-width)] max-w-[85vw] flex-col overflow-y-auto bg-[var(--wk-nav-bg)] [box-shadow:var(--wk-shadow-3)] motion-safe:animate-[wk-drawer-in_160ms_ease-out]"
       >
         <div className="flex justify-end px-2 pt-2">
-          <Button variant="ghost" size="icon" aria-label={closeLabel} onClick={onClose}>
+          <Button variant="ghost" size="icon" className="text-[var(--wk-nav-fg)] hover:bg-[var(--wk-nav-hover)]" aria-label={closeLabel} onClick={onClose}>
             <X className="h-4 w-4" aria-hidden="true" />
           </Button>
         </div>
@@ -507,7 +507,7 @@ export function AppShell({
           <Sidebar {...sidebarProps} collapsed={collapsedDesktop} onToggleCollapse={toggleSidebar} />
         </Suspense>
 
-        <main id="wk-main" tabIndex={-1} className="min-w-0 flex-1 focus:outline-none px-[var(--wk-page-padding)] py-6">
+        <main id="wk-main" tabIndex={-1} className="min-w-0 flex-1 focus:outline-none px-[var(--wk-page-padding)] py-5 sm:py-7">
           <PageContainer>
             <Breadcrumb items={breadcrumbItems} label={t('nav.breadcrumb')} onNavigate={navigateTo} />
             <BreadcrumbTailContext.Provider value={setCrumbTail}>{children}</BreadcrumbTailContext.Provider>
@@ -517,7 +517,7 @@ export function AppShell({
 
       {drawerOpen && (
         <MobileDrawer label={t('nav.mainNav')} closeLabel={t('nav.closeMenu')} onClose={closeDrawer}>
-          <Suspense fallback={<div className="flex-1 bg-[var(--wk-surface)]" />}>
+          <Suspense fallback={<div className="flex-1 bg-[var(--wk-nav-bg)]" />}>
             <Sidebar {...sidebarProps} mobile />
           </Suspense>
         </MobileDrawer>

@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  CircleAlert,
   Copy,
   FilterX,
   GripVertical,
@@ -59,6 +60,8 @@ export function DashboardGrid({
   sources,
   results,
   defaultChart,
+  loadingResults,
+  allowDrill,
   datasetByID,
   lang,
   editMode,
@@ -73,6 +76,8 @@ export function DashboardGrid({
   /** Per rendered source; undefined while that source's figures are still loading. */
   results: (SourceResult | undefined)[];
   defaultChart: ChartType;
+  loadingResults: boolean;
+  allowDrill: boolean;
   datasetByID: Map<string, Dataset>;
   lang: 'vi' | 'en';
   editMode: boolean;
@@ -109,6 +114,18 @@ export function DashboardGrid({
       const lb = layouts[b]!;
       return la.row !== lb.row ? la.row - lb.row : la.col - lb.col;
     });
+
+  // Pair consecutive KPI cards at tablet widths without opening gaps or reordering focus.
+  const pairedKpis = new Set<number>();
+  for (let position = 0; position < orderedIndices.length - 1; position++) {
+    const first = orderedIndices[position]!;
+    const second = orderedIndices[position + 1]!;
+    if ((sources[first]?.chart ?? defaultChart) === 'kpi' && (sources[second]?.chart ?? defaultChart) === 'kpi') {
+      pairedKpis.add(first);
+      pairedKpis.add(second);
+      position++;
+    }
+  }
 
   function commitLayouts(nextLayouts: WidgetLayout[]) {
     onChangeSources(
@@ -406,6 +423,7 @@ export function DashboardGrid({
           const src = sources[i]!;
           const loadedResult = results[i];
           const result = loadedResult ?? { dataset_id: src.dataset_id };
+          const pending = !loadedResult && loadingResults;
           const layout = layouts[i]!;
           const dataset = datasetByID.get(src.dataset_id);
           const widgetTitle = src.title || result.title?.[lang] || dataset?.title?.[lang] || src.dataset_id;
@@ -428,7 +446,7 @@ export function DashboardGrid({
               key={`${reportId}-${i}-${src.dataset_id}`}
               data-testid={`dashboard-widget-${i}`}
               aria-label={widgetTitle}
-              aria-busy={loadedResult ? undefined : true}
+              aria-busy={pending || undefined}
               style={
                 {
                   '--rg-col': layout.col,
@@ -440,7 +458,7 @@ export function DashboardGrid({
               onClick={() => editMode && onSelect(i)}
               className={cn(
                 'reports-dashboard-item relative flex min-w-0 flex-col overflow-hidden transition-shadow',
-                widgetChart !== 'kpi' && 'md:max-lg:col-span-2',
+                !pairedKpis.has(i) && 'md:max-lg:col-span-2',
                 editMode && 'cursor-pointer hover:border-[var(--wk-primary)]/60',
                 isSelected && 'ring-2 ring-[var(--wk-primary)]',
                 isDraggingThis && 'opacity-65 shadow-lg',
@@ -448,19 +466,19 @@ export function DashboardGrid({
             >
               <CardHeader
                 bordered
-                className="flex min-h-[52px] flex-row items-center justify-between gap-2 px-4 py-2.5"
+                className="reports-dashboard-header min-h-[52px] flex-row flex-wrap items-center justify-between gap-2 px-4 py-2.5"
               >
                 <div
                   onPointerDown={editMode ? (e) => startPointerDrag(e, i) : undefined}
                   className={cn(
-                    'flex min-w-0 flex-1 items-center gap-2',
+                    'reports-dashboard-title flex min-w-0 flex-1 items-center gap-2',
                     editMode && 'lg:cursor-grab lg:select-none lg:active:cursor-grabbing',
                   )}
                 >
                   {editMode && (
                     <GripVertical className="hidden h-4 w-4 shrink-0 text-[var(--wk-primary)] lg:block" aria-hidden="true" />
                   )}
-                  <CardTitle className="min-w-0 truncate text-[length:var(--wk-text-sm)]" title={widgetTitle}>
+                  <CardTitle className="min-w-0 text-[length:var(--wk-text-sm)] leading-snug [overflow-wrap:anywhere]" title={widgetTitle}>
                     {widgetTitle}
                   </CardTitle>
                   {dataset?.dimensions?.some((d) => d.type === 'date' && result.columns?.some((c) => c.name === d.name)) && (
@@ -518,21 +536,29 @@ export function DashboardGrid({
               </CardHeader>
 
               <CardContent className="flex min-h-0 flex-1 flex-col p-4">
-                {!loadedResult ? (
-                  <div role="status" aria-label={t('refreshing')} className="min-h-[120px] flex-1 animate-pulse rounded bg-[var(--wk-subtle)]" />
+                {pending ? (
+                  <div aria-hidden="true" className="space-y-3 motion-safe:animate-pulse">
+                    <div className={cn('rounded-[var(--wk-r-2)] bg-[var(--wk-subtle)]', widgetChart === 'kpi' ? 'h-9 w-24' : 'h-44 w-full')} />
+                    <div className="h-3 w-1/3 rounded bg-[var(--wk-subtle)]" />
+                  </div>
+                ) : !loadedResult ? (
+                  <p className="flex min-h-20 items-center justify-center gap-2 text-center text-[length:var(--wk-text-sm)] text-[var(--wk-warning)]">
+                    <CircleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {t('dashboard.sourceUnavailable')}
+                  </p>
                 ) : (
-                <ReportChart
-                  source={result}
-                  chart={widgetChart}
-                  title={widgetTitle}
-                  columnLabels={columnLabels}
-                  valueLabels={datasetValueLabels(dataset, lang)}
-                  columnWidths={src.column_widths}
-                  editableWidths={editMode}
-                  onColumnWidthsChange={(nextWidths) => updateWidget(i, { column_widths: nextWidths })}
-                  toolbarTarget={toolbarEls[i]}
-                  drill={editMode ? undefined : drillTargets(dataset, src, result, filters)}
-                />
+                  <ReportChart
+                    source={result}
+                    chart={widgetChart}
+                    title={widgetTitle}
+                    columnLabels={columnLabels}
+                    valueLabels={datasetValueLabels(dataset, lang)}
+                    columnWidths={src.column_widths}
+                    editableWidths={editMode}
+                    onColumnWidthsChange={(nextWidths) => updateWidget(i, { column_widths: nextWidths })}
+                    toolbarTarget={toolbarEls[i]}
+                    drill={editMode || !allowDrill ? undefined : drillTargets(dataset, src, result, filters)}
+                  />
                 )}
               </CardContent>
 

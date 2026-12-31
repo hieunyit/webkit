@@ -159,8 +159,14 @@ you must pass `--webkit-path` with the path of this checkout (it writes a `repla
 
 For the daily loop (run, regenerate code, test, gates), see [dev-loop.md](docs/en/guides/dev-loop.md). Read [module-authoring.md](docs/en/guides/module-authoring.md) (the contract, pagination, `module.Write`,
 validate, crud, import, services, OpenAPI, frontend) and [bulk-actions.md](docs/en/guides/bulk-actions.md).
-The sample plugin to copy is `plugins/inventory` (a module packaged as a plugin: `plugin.yaml` declares its capabilities, it has its own DB role and
-pool, and it is switched on and off in the UI; see [plugins.md](docs/en/guides/plugins.md)); the smallest module is `examples/hello`.
+To start a new business plugin from the repository root, follow the [creation tutorial](docs/en/guides/module-authoring.md#1-create).
+
+```sh
+npm ci --prefix tools/webkit-plugin --ignore-scripts
+node tools/webkit-plugin/bin/webkit-plugin.mjs new assets --crud
+```
+
+The generator creates `plugins/assets/` and syncs registration. Use Inventory as a [reference by feature](docs/en/guides/module-authoring.md#worked-example-inventory). The smallest plain Go module is [examples/hello](examples/hello/hello.go).
 
 ```go
 // plugins/inventory/backend/module.go (shortened)

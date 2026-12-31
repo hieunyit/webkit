@@ -35,7 +35,7 @@ export function FormField({
   });
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         <Label htmlFor={fieldId}>
           {label}
@@ -48,15 +48,15 @@ export function FormField({
         {labelRight}
       </div>
       {inputSuffix ? (
-        <div className="relative">
+        <div className="relative min-w-0">
           {child}
-          <div className="absolute right-3 top-1/2 -translate-y-1/2">{inputSuffix}</div>
+          <div className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--wk-muted-fg)]">{inputSuffix}</div>
         </div>
       ) : (
         child
       )}
       {description && !error && (
-        <p id={descId} className="text-[length:var(--wk-text-xs)] leading-4 text-[var(--wk-muted-fg)]">
+        <p id={descId} className="text-[length:var(--wk-text-xs)] leading-5 text-[var(--wk-muted-fg)]">
           {description}
         </p>
       )}

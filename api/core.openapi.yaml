@@ -6,6 +6,12 @@ info:
   # Changelog shown in /api/docs (newest first; Spectral wk-changelog). Add an entry with every API change.
   x-changelog:
     - version: 1.0.0
+      date: '2026-12-30'
+      changes:
+        - 'GET /scope-kinds lists registered scope kinds for authenticated callers. GET /scopes:search finds visible objects of a chosen kind for role assignment or API token creation, using member:manage by default or the requested permissions.'
+        - 'GET /auth/session reports is_step_up_required on the current session so clients can tell whether administrative changes require step-up authentication.'
+        - 'The experimental machine_tx capability supports dedicated machine enrollment and renewal. Audit actors can have type machine, with the runner id as the actor id.'
+    - version: 1.0.0
       date: '2026-12-24'
       changes:
         - 'Documentation only, no contract change: descriptions of the auth, me, users, audit and batch operations and the shared problem+json responses are now in English, with request, response and problem examples.'

@@ -85,7 +85,7 @@ export function errorText(err: unknown, t: (k: string, o?: Record<string, unknow
   return t('error.generic');
 }
 
-const SECTION_TITLE = 'text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-fg)]';
+const SECTION_TITLE = 'text-[length:var(--wk-text-base)] font-semibold text-[var(--wk-fg)]';
 const SUB_TITLE = 'text-[length:var(--wk-text-xs)] font-medium uppercase tracking-wide text-[var(--wk-muted-fg)]';
 
 function FilterRow({
@@ -269,8 +269,9 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
   };
   const canSave = !saving && Boolean(name.trim()) && hasSource;
 
+  const previewRef = useRef<HTMLElement>(null);
   const previewPanel = (
-    <section aria-labelledby="rep-preview-title" className="space-y-3 xl:sticky xl:top-20 xl:self-start">
+    <section ref={previewRef} tabIndex={-1} aria-labelledby="rep-preview-title" className="scroll-mt-20 space-y-3 xl:sticky xl:top-20 xl:self-start">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h3 id="rep-preview-title" className={SECTION_TITLE}>
@@ -292,7 +293,7 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
         </Button>
       </div>
       {!hasSource ? (
-        <div className="flex flex-col items-center gap-2 rounded-[var(--wk-r-3)] border border-dashed border-[var(--wk-border)] px-4 py-10 text-center text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
+        <div className="flex flex-col items-center gap-2 rounded-[var(--wk-r-3)] border border-dashed border-[var(--wk-border)] bg-[var(--wk-bg)] px-4 py-10 text-center text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
           <BarChart3 className="h-6 w-6" aria-hidden />
           {t('builder.previewEmpty')}
         </div>
@@ -344,16 +345,27 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
         isSubmitting={saving}
         submitLabel={t('builder.save')}
         submitDisabled={!canSave}
+        stickyFooter
         onCancel={() => onDone()}
         onSubmit={(event) => {
           event.preventDefault();
           if (canSave) void save();
         }}
-        footerStart={error ? (
-          <p role="alert" className="text-[length:var(--wk-text-sm)] text-[var(--wk-danger)]">
-            {error}
-          </p>
-        ) : undefined}
+        footerStart={
+          <>
+            <Button
+              variant="outline"
+              className="xl:hidden"
+              onClick={() => {
+                previewRef.current?.focus({ preventScroll: true });
+                previewRef.current?.scrollIntoView({ block: 'start' });
+              }}
+            >
+              {t('builder.preview')}
+            </Button>
+            {error && <p role="alert" className="text-[length:var(--wk-text-sm)] text-[var(--wk-danger)]">{error}</p>}
+          </>
+        }
       >
         <DataRegion
           compact

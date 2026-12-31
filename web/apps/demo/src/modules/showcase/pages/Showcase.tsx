@@ -71,7 +71,7 @@ function CsvWizard() {
               <div className="flex items-center gap-3 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] px-4 py-3">
                 <FileText className="h-5 w-5 text-[var(--wk-muted-fg)]" aria-hidden="true" />
                 <div className="min-w-0 flex-1">
-                  <div className="font-semibold">nhan-su-thang-12.csv</div>
+                  <div className="font-semibold [overflow-wrap:anywhere]">nhan-su-thang-12.csv</div>
                   <div className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
                     172 dòng · 18 KB · UTF-8 · ánh xạ 4 cột
                   </div>
@@ -81,13 +81,13 @@ function CsvWizard() {
                   Đổi file
                 </Button>
               </div>
-              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
                 <Stat label="Mời mới" value={42} />
                 <Stat label="Cập nhật nhóm" value={7} />
                 <Stat label="Không đổi" value={120} />
                 <Stat label="Lỗi" value={3} tone="danger" />
               </div>
-              <div className="overflow-hidden rounded-[var(--wk-r-3)] border border-[var(--wk-border)]">
+              <div className="overflow-x-auto rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)]">
                 <div className="flex items-center justify-between px-5 py-3">
                   <h2 className="text-[length:var(--wk-text-base)] font-semibold">3 dòng lỗi</h2>
                   <Button variant="outline" size="sm">
@@ -95,7 +95,7 @@ function CsvWizard() {
                     Tải file lỗi (CSV)
                   </Button>
                 </div>
-                <table className="w-full border-separate border-spacing-0 text-left text-[length:var(--wk-text-sm)]">
+                <table className="w-full min-w-[580px] border-separate border-spacing-0 text-left text-[length:var(--wk-text-sm)]">
                   <thead>
                     <tr className="bg-[var(--wk-subtle)] text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
                       {['Dòng', 'Cột', 'Giá trị', 'Lỗi'].map((h) => (
@@ -139,12 +139,12 @@ function CsvWizard() {
 function StatesGrid() {
   const err = new ApiError({ status: 500, requestId: '01JF2Q8M4ZK9P7W3', problem: { type: 'about:blank', title: 'Lỗi máy chủ', status: 500, code: 'internal', detail: 'Lỗi máy chủ (500). Gửi mã sau cho đội vận hành nếu lỗi lặp lại.' } });
   const cell = (title: string, hint: string, node: React.ReactNode) => (
-    <section className="space-y-2" key={title}>
+    <section className="min-w-0 space-y-2" key={title}>
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-[length:var(--wk-text-sm)] font-semibold">{title}</h2>
         <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{hint}</span>
       </div>
-      <div className="h-[300px] overflow-hidden rounded-[var(--wk-r-3)] [&>*]:h-full">{node}</div>
+      <div className="min-w-0 rounded-[var(--wk-r-3)] [&>*]:min-h-[300px]">{node}</div>
     </section>
   );
   return (

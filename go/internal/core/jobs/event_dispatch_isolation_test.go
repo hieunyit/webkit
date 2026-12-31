@@ -187,7 +187,7 @@ func TestCOR11_UnorderedRunsInParallel(t *testing.T) {
 
 // TestCOR11_ReclaimRunsWhileHandlerHangs: the delivery lease reclaim does not wait for the dispatcher.
 func TestCOR11_ReclaimRunsWhileHandlerHangs(t *testing.T) {
-	defer jobs.SetReclaimEvery(50 * time.Millisecond)()
+	jobs.SetReclaimEvery(t, 50*time.Millisecond)
 	pool := testPool(t)
 	ctx := context.Background()
 	release := make(chan struct{})
@@ -212,13 +212,14 @@ func TestCOR11_ReclaimRunsWhileHandlerHangs(t *testing.T) {
 func TestCOR11_RunningDeliveryKeepsItsLease(t *testing.T) {
 	for _, batch := range []bool{false, true} {
 		t.Run("batch="+strconv.FormatBool(batch), func(t *testing.T) {
-			defer jobs.SetReclaimEvery(100 * time.Millisecond)()
+			jobs.SetReclaimEvery(t, 100*time.Millisecond)
 			other := testPool(t) // another replica
 			own, err := db.Connect(context.Background(), testdb.URL(t), 5)
 			if err != nil {
 				t.Fatal(err)
 			}
 			closeOwn := sync.OnceFunc(own.Close)
+			defer closeOwn()
 			release := make(chan struct{})
 			var started atomic.Int32
 			sub := hungSub("demo.long", "demo.long", false, &started, release)
@@ -270,6 +271,7 @@ func TestCOR11_RunningDeliveryKeepsItsLease(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			defer dead.Close()
 			stop()
 			deadSvc := timeoutApp(t, dead, demoMod{subs: []module.Subscription{gone}})
 			deadSvc.DeliveryLease = lease
@@ -279,14 +281,13 @@ func TestCOR11_RunningDeliveryKeepsItsLease(t *testing.T) {
 				defer close(returned)
 				_, _ = deadSvc.DispatchEventsOnce(context.Background())
 			}()
+			defer func() { close(hang); <-returned }()
 			waitFor(t, "the second handler", func() bool { return started.Load() == before+1 })
 			dead.Close()
 			waitFor(t, "the reclaim", func() bool {
 				_, err := observer.ReclaimStuckDeliveries(context.Background())
 				return err == nil && count(`status='pending' AND last_error='delivery_lease_expired'`) == 1
 			})
-			close(hang)
-			<-returned
 		})
 	}
 }

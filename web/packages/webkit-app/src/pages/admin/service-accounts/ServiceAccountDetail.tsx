@@ -179,26 +179,26 @@ export function ServiceAccountDetail({ accountId, onClose }: { accountId: string
             content: (
               <Card>
                 <CardContent className="p-5">
-                  <dl className="grid grid-cols-1 gap-4 text-[length:var(--wk-text-sm)] sm:grid-cols-2">
-                    <div>
-                      <dt className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.colDescription')}</dt>
-                      <dd className="mt-1">{account.description || '—'}</dd>
+                  <dl className="grid grid-cols-1 gap-3 text-[length:var(--wk-text-sm)] sm:grid-cols-2">
+                    <div className="min-w-0 rounded-[var(--wk-r-2)] bg-[var(--wk-subtle)] p-4">
+                      <dt className="text-[length:var(--wk-text-xs)] font-medium text-[var(--wk-muted-fg)]">{t('admin.colDescription')}</dt>
+                      <dd className="mt-2 break-words font-medium text-[var(--wk-fg)]">{account.description || '—'}</dd>
                     </div>
-                    <div>
-                      <dt className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.colOwner')}</dt>
-                      <dd className="mt-1">
+                    <div className="min-w-0 rounded-[var(--wk-r-2)] bg-[var(--wk-subtle)] p-4">
+                      <dt className="text-[length:var(--wk-text-xs)] font-medium text-[var(--wk-muted-fg)]">{t('admin.colOwner')}</dt>
+                      <dd className="mt-2 break-all font-medium text-[var(--wk-fg)]">
                         <CopyableValue value={account.owner_user_id} />
                       </dd>
                     </div>
-                    <div>
-                      <dt className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.colCreated')}</dt>
-                      <dd className="mt-1">
+                    <div className="min-w-0 rounded-[var(--wk-r-2)] bg-[var(--wk-subtle)] p-4">
+                      <dt className="text-[length:var(--wk-text-xs)] font-medium text-[var(--wk-muted-fg)]">{t('admin.colCreated')}</dt>
+                      <dd className="mt-2 font-medium text-[var(--wk-fg)]">
                         <RelativeTime value={account.created_at} />
                       </dd>
                     </div>
-                    <div>
-                      <dt className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.common.updatedAt')}</dt>
-                      <dd className="mt-1">
+                    <div className="min-w-0 rounded-[var(--wk-r-2)] bg-[var(--wk-subtle)] p-4">
+                      <dt className="text-[length:var(--wk-text-xs)] font-medium text-[var(--wk-muted-fg)]">{t('admin.common.updatedAt')}</dt>
+                      <dd className="mt-2 font-medium text-[var(--wk-fg)]">
                         <RelativeTime value={account.updated_at} />
                       </dd>
                     </div>

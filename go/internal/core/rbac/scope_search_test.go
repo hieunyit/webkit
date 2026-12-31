@@ -3,6 +3,7 @@ package rbac_test
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -70,6 +71,10 @@ func TestScopePicker(t *testing.T) {
 	if got := ids(owner, "kind=inventory.customer"); !sameSet(got, []uuid.UUID{parent, child, grand}) {
 		t.Errorf("owner of the parent (its children inherit it): %v", got)
 	}
+	unicodeQuery := "kind=inventory.customer&q=" + url.QueryEscape(strings.Repeat("ế", 200))
+	if got := ids(owner, unicodeQuery); !sameSet(got, []uuid.UUID{parent, child, grand}) {
+		t.Errorf("owner with a 200-code-point query: %v", got)
+	}
 	if got := ids(super, "kind=inventory.customer&limit=2"); len(got) != 2 {
 		t.Errorf("limit: %v", got)
 	}
@@ -90,6 +95,7 @@ func TestScopePicker(t *testing.T) {
 		code  int
 	}{
 		{viewer, "kind=inventory.customer", 403},
+		{viewer, unicodeQuery, 403},
 		{owner, "kind=customer", 422},
 		{owner, "kind=", 422},
 		{owner, "kind=inventory.customer&limit=0", 422},

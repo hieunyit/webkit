@@ -56,16 +56,17 @@ export function Sidebar({
               aria-label={compact ? label : undefined}
               title={compact ? label : undefined}
               className={cn(
-                'relative flex h-9 w-full items-center gap-3 rounded-[var(--wk-r-2)] px-3 text-left text-[length:var(--wk-text-sm)] transition-[background-color,color] duration-150',
+                'relative flex min-h-11 lg:min-h-10 w-full items-center gap-3 rounded-[var(--wk-r-2)] px-3 text-left text-[length:var(--wk-text-sm)] transition-[background-color,color] duration-150 motion-reduce:transition-none',
+                compact && 'justify-center px-0',
                 active
-                  ? 'bg-[var(--wk-primary-soft)] font-semibold text-[var(--wk-primary)] before:absolute before:bottom-2 before:left-0 before:top-2 before:w-0.5 before:rounded-full before:bg-[var(--wk-primary)]'
-                  : 'text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)]',
+                  ? 'bg-[var(--wk-nav-selected)] font-semibold text-[var(--wk-nav-fg)] before:absolute before:bottom-2 before:left-0 before:top-2 before:w-[3px] before:rounded-full before:bg-[var(--wk-nav-accent)]'
+                  : 'text-[var(--wk-nav-fg)] hover:bg-[var(--wk-nav-hover)]',
               )}
             >
               <Icon
                 className={cn(
-                  'h-4 w-4 shrink-0',
-                  active ? 'text-[var(--wk-primary)]' : 'text-[var(--wk-muted-fg)]',
+                  'h-[18px] w-[18px] shrink-0',
+                  active ? 'text-[var(--wk-nav-accent)]' : 'text-[var(--wk-nav-muted)]',
                 )}
                 aria-hidden="true"
               />
@@ -82,22 +83,22 @@ export function Sidebar({
       aria-label={navLabel}
       data-mobile={mobile ? 'true' : undefined}
       className={cn(
-        'flex-col gap-1 bg-[var(--wk-surface)] px-3 py-4',
-        mobile ? 'flex flex-1' : 'hidden shrink-0 border-r border-[var(--wk-border)] transition-[width] md:flex',
+        'flex-col gap-1 bg-[linear-gradient(var(--wk-nav-bg),var(--wk-nav-base))] px-3 py-5 [--wk-focus:var(--wk-nav-accent)]',
+        mobile ? 'flex flex-1' : 'sticky top-[var(--wk-topbar-height)] hidden h-[calc(100dvh-var(--wk-topbar-height))] shrink-0 overflow-y-auto motion-safe:transition-[width] lg:flex',
         !mobile && (compact ? 'w-[var(--wk-sidebar-collapsed-width)]' : 'w-[var(--wk-sidebar-width)]'),
       )}
     >
       {!compact && (
-          <div className="px-3 pb-2 pt-1 text-[length:var(--wk-text-xs)] font-semibold uppercase tracking-[0.08em] text-[var(--wk-muted-fg)]">
+        <div className="px-3 pb-2 pt-1 text-[length:var(--wk-text-xs)] font-semibold uppercase tracking-[0.12em] text-[var(--wk-nav-muted)]">
           {mainHeading}
         </div>
       )}
       {renderItems(mainItems)}
 
       {adminItems.length > 0 && (
-        <div className="pt-4">
+        <div className="mb-4 mt-4 border-t border-[var(--wk-nav-hover)] pt-5">
           {!compact && (
-            <div className="px-3 pb-2 pt-1 text-[length:var(--wk-text-xs)] font-semibold uppercase tracking-[0.08em] text-[var(--wk-muted-fg)]">
+            <div className="px-3 pb-2 pt-1 text-[length:var(--wk-text-xs)] font-semibold uppercase tracking-[0.12em] text-[var(--wk-nav-muted)]">
               {adminHeading}
             </div>
           )}
@@ -110,12 +111,12 @@ export function Sidebar({
           type="button"
           onClick={onToggleCollapse}
           aria-label={compact ? expandLabel : collapseLabel}
-          className="mt-auto flex h-8 w-full items-center gap-3 rounded-[var(--wk-r-1)] px-2 text-left text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)] transition-colors hover:bg-[var(--wk-subtle)] hover:text-[var(--wk-fg)]"
+          className="mt-auto flex min-h-10 w-full items-center gap-3 rounded-[var(--wk-r-2)] px-3 text-left text-[length:var(--wk-text-sm)] text-[var(--wk-nav-muted)] transition-colors hover:bg-[var(--wk-nav-hover)] hover:text-[var(--wk-nav-fg)]"
         >
           {compact ? (
-            <PanelLeftOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <PanelLeftOpen className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
           ) : (
-            <PanelLeftClose className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <PanelLeftClose className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
           )}
           {!compact && <span>{collapseLabel}</span>}
         </button>

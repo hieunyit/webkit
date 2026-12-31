@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
@@ -71,8 +72,9 @@ func (s *Service) handleSearchScopes(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
+	// OpenAPI validates the raw parameter. The handler bounds the trimmed value passed to the provider.
 	q := strings.TrimSpace(qs.Get("q"))
-	if len(q) > 200 {
+	if utf8.RuneCountInString(q) > 200 {
 		httpx.Fail(w, r, apierr.Validation(apierr.FieldError{Parameter: "q", Code: "too_long", Message: "q is at most 200 characters"}))
 		return
 	}

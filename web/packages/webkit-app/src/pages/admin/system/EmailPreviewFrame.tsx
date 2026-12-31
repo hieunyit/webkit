@@ -1,4 +1,5 @@
 import React, { useMemo, useRef } from 'react';
+import { parse, serialize, type DefaultTreeAdapterTypes } from 'parse5';
 
 const STYLE_ATTR = 'data-wk-style';
 
@@ -7,14 +8,27 @@ const STYLE_ATTR = 'data-wk-style';
  * mọi `style="…"` và `<style>` trong khung xem trước; CSS được giữ riêng để áp lại qua CSSOM, thứ CSP cho phép.
  */
 function splitInlineStyles(html: string): { srcDoc: string; css: string } {
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  const css = [...doc.querySelectorAll('style')].map((s) => s.textContent ?? '').join('\n');
-  doc.querySelectorAll('style, script, base, meta[http-equiv]').forEach((el) => el.remove());
-  doc.querySelectorAll('[style]').forEach((el) => {
-    el.setAttribute(STYLE_ATTR, el.getAttribute('style') ?? '');
-    el.removeAttribute('style');
-  });
-  return { srcDoc: `<!doctype html>${doc.documentElement.outerHTML}`, css };
+  // WebKit kiểm tra CSP ngay khi DOMParser đọc thuộc tính style, trước khi ta có thể gỡ nó.
+  const doc = parse(html, { scriptingEnabled: false });
+  const css: string[] = [];
+  function prepare(parent: DefaultTreeAdapterTypes.ParentNode) {
+    parent.childNodes = parent.childNodes.filter((node) => {
+      if (!('tagName' in node)) return node.nodeName !== '#documentType';
+      if (node.tagName === 'style') {
+        css.push(serialize(node));
+        return false;
+      }
+      if (['script', 'base'].includes(node.tagName) ||
+          (node.tagName === 'meta' && node.attrs.some((attr) => attr.name === 'http-equiv'))) return false;
+      node.attrs = node.attrs.filter((attr) => attr.name !== STYLE_ATTR);
+      const style = node.attrs.find((attr) => attr.name === 'style');
+      if (style) style.name = STYLE_ATTR;
+      prepare(node);
+      return true;
+    });
+  }
+  prepare(doc);
+  return { srcDoc: `<!doctype html>${serialize(doc, { scriptingEnabled: false })}`, css: css.join('\n') };
 }
 
 function applyInlineStyles(doc: Document, css: string): void {

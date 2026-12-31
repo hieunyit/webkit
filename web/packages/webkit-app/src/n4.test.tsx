@@ -63,6 +63,23 @@ it('chuyển /settings tới trang cài đặt cá nhân mặc định', async (
   expect(screen.queryByTestId('wk-page-404')).not.toBeInTheDocument();
 });
 
+it('chọn chế độ hiển thị cập nhật nút đang chọn và lưu đúng một lần', async () => {
+  const { calls } = setup({
+    entry: '/settings/appearance',
+    permissions: [],
+    preferences: { theme: 'light' },
+    extra: { 'PATCH /me/preferences': ({ body }) => json(body) },
+  });
+  const modes = within(await screen.findByRole('group', { name: 'Chế độ hiển thị' }));
+  const dark = modes.getByRole('button', { name: 'Tối' });
+  const user = userEvent.setup();
+  await user.click(dark);
+  await waitFor(() => expect(dark).toHaveAttribute('aria-pressed', 'true'));
+  expect(modes.getByRole('button', { name: 'Sáng' })).toHaveAttribute('aria-pressed', 'false');
+  await user.click(dark);
+  expect(calls.filter((c) => c.method === 'PATCH' && c.path === '/me/preferences').map((c) => c.body)).toEqual([{ theme: 'dark' }]);
+});
+
 it('chuyển từ múi giờ đã lưu sang múi giờ trình duyệt', async () => {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const saved = tz === 'Europe/Paris' ? 'Asia/Tokyo' : 'Europe/Paris';
