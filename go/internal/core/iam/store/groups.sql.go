@@ -74,6 +74,50 @@ func (q *Queries) DeleteGroupMember(ctx context.Context, arg DeleteGroupMemberPa
 	return err
 }
 
+const deleteGroupScopedBindings = `-- name: DeleteGroupScopedBindings :many
+DELETE FROM core.role_bindings rb
+USING core.machine_group_scopes gs
+WHERE rb.scope_module = gs.plugin_id AND rb.scope_kind = gs.scope_kind AND rb.scope_id = $1::uuid
+RETURNING rb.id, rb.subject_type, rb.subject_id, rb.role_id, rb.scope_module, rb.scope_kind
+`
+
+type DeleteGroupScopedBindingsRow struct {
+	ID          uuid.UUID
+	SubjectType string
+	SubjectID   uuid.UUID
+	RoleID      uuid.UUID
+	ScopeModule *string
+	ScopeKind   *string
+}
+
+// Bindings on a plugin scope that is backed by the group (core.machine_group_scopes): they go with the group.
+func (q *Queries) DeleteGroupScopedBindings(ctx context.Context, groupID uuid.UUID) ([]DeleteGroupScopedBindingsRow, error) {
+	rows, err := q.db.Query(ctx, deleteGroupScopedBindings, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeleteGroupScopedBindingsRow{}
+	for rows.Next() {
+		var i DeleteGroupScopedBindingsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SubjectType,
+			&i.SubjectID,
+			&i.RoleID,
+			&i.ScopeModule,
+			&i.ScopeKind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getGroup = `-- name: GetGroup :one
 SELECT g.id, g.name, g.description,
        (SELECT count(*) FROM core.group_members gm WHERE gm.group_id = g.id AND (gm.expires_at IS NULL OR gm.expires_at > $1::timestamptz))::bigint AS member_count,

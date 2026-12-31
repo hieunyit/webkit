@@ -66,7 +66,10 @@ func TestP_P1_ManifestValidateRejects(t *testing.T) {
 		"public w/o reason": {"capabilities:\n", "capabilities:\n  public_routes: [{method: GET, path: /demo/x}]\n", "reason is required"},
 		"foreign perm":      {`["demo:*"]`, `["user:manage"]`, "must start with"},
 		"reserved resource": {"resources: [widget]", "resources: [user]", "reserved"},
-		"foreign secret":    {"WEBKIT_PLUGIN_DEMO_TOKEN", "WEBKIT_KEYS_TOTP", "must start with WEBKIT_PLUGIN_DEMO_"},
+		// "scope" is reserved: scope.deleted/scope.archived drive the core's binding cleanup.
+		"reserved scope id":       {"id: demo", "id: scope", "reserved"},
+		"reserved scope resource": {"resources: [widget]", "resources: [scope]", "reserved"},
+		"foreign secret":          {"WEBKIT_PLUGIN_DEMO_TOKEN", "WEBKIT_KEYS_TOTP", "must start with WEBKIT_PLUGIN_DEMO_"},
 		// COR-06: below WEBKIT_PLUGIN_DEMO_ these are the DB credentials of demo itself or of a plugin demo_x.
 		"own db password":    {"WEBKIT_PLUGIN_DEMO_TOKEN", "WEBKIT_PLUGIN_DEMO_DB_PASSWORD", "database credential"},
 		"nested db password": {"WEBKIT_PLUGIN_DEMO_TOKEN", "WEBKIT_PLUGIN_DEMO_X_DB_PASSWORD", "database credential"},

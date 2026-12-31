@@ -101,3 +101,10 @@ GROUP BY g.id, rb.id, r.code;
 SELECT DISTINCT rb.subject_id::uuid AS group_id FROM core.role_bindings rb JOIN core.roles r ON r.id = rb.role_id
 WHERE rb.subject_type = 'group' AND rb.subject_id = ANY(@group_ids::uuid[]) AND r.code = 'super_admin'
   AND (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz);
+
+-- name: DeleteGroupScopedBindings :many
+-- Bindings on a plugin scope that is backed by the group (core.machine_group_scopes): they go with the group.
+DELETE FROM core.role_bindings rb
+USING core.machine_group_scopes gs
+WHERE rb.scope_module = gs.plugin_id AND rb.scope_kind = gs.scope_kind AND rb.scope_id = @group_id::uuid
+RETURNING rb.id, rb.subject_type, rb.subject_id, rb.role_id, rb.scope_module, rb.scope_kind;

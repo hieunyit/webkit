@@ -486,8 +486,8 @@ type CoreLoginEvent struct {
 type CoreMachineCredential struct {
 	PluginID         string
 	RunnerID         uuid.UUID
-	ServiceAccountID uuid.UUID
-	OwnerUserID      uuid.UUID
+	ServiceAccountID *uuid.UUID
+	OwnerUserID      *uuid.UUID
 	ScopeKind        string
 	ScopeID          uuid.UUID
 	Env              string
@@ -497,6 +497,12 @@ type CoreMachineCredential struct {
 	CertificateHash  []byte
 	ExpiresAt        time.Time
 	RevokedAt        *time.Time
+	EnrolledBy       *uuid.UUID
+}
+
+type CoreMachineGroupScope struct {
+	PluginID  string
+	ScopeKind string
 }
 
 type CoreMachineTxProof struct {
@@ -505,7 +511,7 @@ type CoreMachineTxProof struct {
 	TransactionID    *int64
 	Action           string
 	RunnerID         uuid.UUID
-	ServiceAccountID uuid.UUID
+	ServiceAccountID *uuid.UUID
 	ScopeKind        string
 	ScopeID          uuid.UUID
 	Env              string

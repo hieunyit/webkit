@@ -243,6 +243,23 @@ func (s *Service) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
 		if cnt > 0 {
 			return apierr.InUse(int(cnt))
 		}
+		// Bindings on a plugin scope backed by this group (module.GroupScope) go in the same transaction: authz matches
+		// a binding by scope id alone, so they would keep granting access to the plugin's data for the deleted group.
+		scoped, err := q.DeleteGroupScopedBindings(r.Context(), id)
+		if err != nil {
+			return err
+		}
+		for _, b := range scoped {
+			if err := s.auditInTx(r.Context(), tx, module.AuditEntry{
+				Action:     "role_binding.deleted",
+				TargetType: "role_binding",
+				TargetID:   b.ID,
+				Changes: map[string]any{"subject_type": b.SubjectType, "subject_id": b.SubjectID, "role_id": b.RoleID,
+					"scope_module": b.ScopeModule, "scope_kind": b.ScopeKind, "scope_id": id, "cause": "group_deleted"},
+			}); err != nil {
+				return err
+			}
+		}
 		if err := q.DeleteGroup(r.Context(), id); err != nil {
 			return err
 		}
