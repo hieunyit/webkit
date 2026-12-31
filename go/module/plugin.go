@@ -262,13 +262,13 @@ var corePrefixes = []string{"/auth", "/me", "/users", "/groups", "/service-accou
 	"/nav", "/health", "/system", "/api", "/files", "/datasets"}
 
 // reservedPluginNames are the core's permission/audit/event/job prefixes and names: no plugin id or
-// capabilities.resources entry may use one, or its actions would pass for core ones ("user.updated"). Shared with
+// capabilities.resources entry may use one, or its actions would pass for core ones ("user.updated", "scope.deleted"). Shared with
 // go/internal/platform/pluginiso (provisioning) through IsReservedPluginName.
 var reservedPluginNames = []string{
 	"api_token", "audit", "auth", "authz", "core", "core_api", "dataio", "email_template", "export", "group", "iam",
 	"import", "invitation", "job", "jobs", "me", "meta", "notification", "notify", "plugin", "plugins", "privacy",
-	"public", "rbac", "role", "role_binding", "saved_filter", "scim", "search", "security", "service_account",
-	"session", "settings", "sso", "storage", "system", "user", "webkit",
+	"public", "rbac", "role", "role_binding", "saved_filter", "scim", "scope", "search", "security",
+	"service_account", "session", "settings", "sso", "storage", "system", "user", "webkit",
 }
 
 // IsReservedPluginName reports whether name is reserved by the core and cannot be a plugin id or resource.

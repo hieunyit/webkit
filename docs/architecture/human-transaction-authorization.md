@@ -197,7 +197,7 @@ when the plugin no longer declares `<plugin>:runner` as a scoped permission, or 
 plugin or withdraws `machine_tx`. A plugin must revoke the runners of a scope it deletes. When the scope is a core
 group (the provider implements `module.GroupScope`, migration `202612311000`), the core does it: deleting the group
 revokes those runners in the same transaction, enrolling on a missing group is refused, and authentication and renewal
-refuse a credential whose group no longer exists.
+refuse a credential whose group no longer exists. The same transaction removes the role bindings on that scope.
 
 A credential is usable only while its plugin is `active` with `machine_tx` approved. While the plugin is `tripped`,
 `failed`, `missing` or `pending_approval`, authentication, renewal, enrollment exchange and `RequireInTx` all fail,

@@ -30,6 +30,8 @@ How to upgrade and roll back for each breaking change: [upgrading](docs/en/guide
 
 ### Fixed
 
+- Deleting a group now also removes, in the same transaction, the role bindings on plugin scopes backed by that group (`module.GroupScope`), and audits each one (`role_binding.deleted`, cause `group_deleted`). Before, they kept granting access to the plugin data of the deleted group.
+- `scope` is now a reserved name: a plugin id or `capabilities.resources` entry `scope` is refused, so a plugin cannot publish `scope.deleted` or `scope.archived`, which drive the core's binding cleanup.
 - Audit: the audit event query (`GET /api/v1/audit/events` and the audit export) now follows `limits.page_size_max` like every other list. Before, it always allowed up to 200 rows per page, whatever the configured ceiling.
 - Web tests on Node.js 25 and newer: Node's own `localStorage` and `sessionStorage` globals hid jsdom's, so every test that used storage failed. Vitest now starts its workers with `--no-experimental-webstorage`.
 - Rate limits on Redis: a call in the last millisecond of a window no longer counts on top of that window's total. Before, it was allowed even at the limit and started the next window one call short.
