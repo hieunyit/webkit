@@ -36,7 +36,8 @@ tables:
   known_devices: {owner: internal/core/auth, writers: [internal/core/privacy]}
   locks: {owner: internal/migrations, writers: [internal/core/privacy, internal/core/rbac, internal/platform/pluginiso, internal/plugins]}
   login_events: {owner: internal/core/auth, writers: [internal/core/jobs, internal/core/privacy]}
-  machine_credentials: {owner: internal/core/auth, writers: [internal/core/privacy, sql:core_api.machine_require, sql:core.machine_retire]}
+  machine_credentials: {owner: internal/core/auth, writers: [internal/core/privacy, sql:core_api.machine_require, sql:core.machine_retire, sql:core.machine_group_deleted]}
+  machine_group_scopes: {owner: internal/core/rbac, writers: []}
   machine_tx_proofs: {owner: internal/core/auth, writers: [internal/core/privacy, sql:core_api.machine_require]}
   mfa_factors: {owner: internal/core/auth, writers: [internal/core/iam, internal/core/privacy, webkit]}
   notification_preferences: {owner: internal/core/notify, writers: []}

@@ -515,6 +515,7 @@ func Write[T any](context.Context, Deps, func(github.com/jackc/pgx/v5.Tx) (T, *C
 [impl:user] ifacemethod ExportKind.Columns() []ColumnDef
 [impl:user] ifacemethod ExportKind.Permission() string
 [impl:user] ifacemethod ExportKind.Write(context.Context, map[string]any, func([]string) error) error
+[impl:user] ifacemethod GroupScope.GroupScope() bool
 [impl:framework] ifacemethod HTTPClient.Do(*net/http.Request) (*net/http.Response, error)
 [impl:framework] ifacemethod HTTPClient.Get(string) (*net/http.Response, error)
 [impl:framework] ifacemethod HTTPClient.Head(string) (*net/http.Response, error)
@@ -724,6 +725,7 @@ type Event struct
 [impl:user] type ExportKind interface
 type Extensions struct
 type GroupMembership comparable struct
+[impl:user] type GroupScope interface
 [impl:framework] type HTTPClient interface
 [exp] [impl:framework] type Human interface
 [exp] type HumanFunc func(context.Context, github.com/jackc/pgx/v5.Tx, HumanIntent) (HumanRef, error)

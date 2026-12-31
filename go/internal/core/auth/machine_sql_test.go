@@ -92,6 +92,12 @@ func TestMachineAuthSQLMatchesBinding(t *testing.T) {
 		{name: "permission no longer declared", sql: `DELETE FROM core.permissions WHERE code='msqlp:runner'`, tok: token[:], crt: cert[:]},
 		{name: "permission global only", sql: `UPDATE core.permissions SET is_global_only=true`, tok: token[:], crt: cert[:]},
 		{name: "permission of another module", sql: `UPDATE core.permissions SET module='other'`, tok: token[:], crt: cert[:]},
+		{name: "group-backed scope with its group", sql: `INSERT INTO core.groups(id,name) SELECT scope_id,'msql-g' FROM core.machine_credentials;
+ INSERT INTO core.machine_group_scopes VALUES('msqlp','group')`, tok: token[:], crt: cert[:]},
+		{name: "group-backed scope without a group", sql: `INSERT INTO core.machine_group_scopes VALUES('msqlp','group')`, tok: token[:], crt: cert[:]},
+		{name: "group deleted", sql: `INSERT INTO core.groups(id,name) SELECT scope_id,'msql-g' FROM core.machine_credentials;
+ INSERT INTO core.machine_group_scopes VALUES('msqlp','group');
+ DELETE FROM core.groups WHERE name='msql-g'`, tok: token[:], crt: cert[:], keep: true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -114,7 +120,13 @@ func TestMachineAuthSQLMatchesBinding(t *testing.T) {
 			if binding != auth {
 				t.Fatalf("machineBindingSQL accepts=%v, machineAuthSQL accepts=%v", binding, auth)
 			}
-			if want := c.name == "baseline accepted" || c.name == "enrolling user disabled"; auth != want {
+			if c.name == "group deleted" {
+				var revoked bool
+				if err := tx.QueryRow(ctx, `SELECT revoked_at IS NOT NULL FROM core.machine_credentials`).Scan(&revoked); err != nil || !revoked {
+					t.Fatalf("deleting the group did not revoke the credential: revoked=%v err=%v", revoked, err)
+				}
+			}
+			if want := c.name == "baseline accepted" || c.name == "enrolling user disabled" || c.name == "group-backed scope with its group"; auth != want {
 				t.Fatalf("accepts=%v, want %v", auth, want)
 			}
 		})

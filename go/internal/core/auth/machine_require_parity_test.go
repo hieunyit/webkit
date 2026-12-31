@@ -152,6 +152,9 @@ func TestARC09_MachineAuthSQLMatchesMachineRequire(t *testing.T) {
 		{name: "permission no longer declared", sql: `DELETE FROM core.permissions WHERE code='mreqp:runner'`},
 		{name: "permission global only", sql: `UPDATE core.permissions SET is_global_only=true`},
 		{name: "permission of another module", sql: `UPDATE core.permissions SET module='other'`},
+		{name: "group-backed scope with its group", sql: `INSERT INTO core.groups(id,name) SELECT scope_id,'mreq-g' FROM core.machine_credentials;
+ INSERT INTO core.machine_group_scopes SELECT plugin_id, scope_kind FROM core.machine_credentials`, auth: true, require: true},
+		{name: "group-backed scope without a group", sql: `INSERT INTO core.machine_group_scopes SELECT plugin_id, scope_kind FROM core.machine_credentials`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

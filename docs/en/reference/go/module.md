@@ -141,7 +141,7 @@ Delivery is **at least once**: handlers must be idempotent. Enqueue with `Deps.J
 | Field | Interface | Used for |
 |---|---|---|
 | `Search` | `SearchProvider` (plus `ScopedSearchProvider`) | `GET /search`. **The provider must filter by the actor's permissions itself.** |
-| `Scope` | `ScopeProvider` (plus `ScopeBatchGetter`) | Scope objects for role bindings. |
+| `Scope` | `ScopeProvider` (plus `ScopeBatchGetter`, `GroupScope`) | Scope objects for role bindings. `GroupScope`: the scope ids are core group ids; deleting the group revokes the `machine_tx` runners on it. |
 | `Ownership` | `OwnershipProvider` | Transferring ownership before a user is locked. |
 | `ImportKinds`, `ExportKinds` | `ImportKind` (`ImportKindV2`), `ExportKind` | `/imports`, `/exports`. See [crud.ImportKind](crud.md#import-by-natural-key). |
 | `Notifications` | `NotificationType` | Notification types sent through `Deps.Notify`. |

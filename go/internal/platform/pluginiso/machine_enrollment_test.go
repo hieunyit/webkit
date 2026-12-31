@@ -64,6 +64,34 @@ func (g *gateEnv) credentialScope(t *testing.T, runner uuid.UUID) uuid.UUID {
 // The runner identity is managed by the core: a manager of the scope enrolls a runner without a service account or a
 // runner binding; a runner id stays bound to its first scope, so a manager of another scope cannot take it over, not
 // even after a revocation; a user without <plugin>:manage on the scope cannot enroll.
+// A group-backed scope kind (module.GroupScope, synced into core.machine_group_scopes): enrolling needs the group, and
+// deleting the group revokes the runner in the same transaction.
+func TestGroupScopeRunnerFollowsGroup(t *testing.T) {
+	g := newGate(t)
+	_ = clientCA(t, g)
+	scope := g.intent.Human.Scope
+	g.exec(t, `INSERT INTO core.machine_group_scopes(plugin_id,scope_kind) VALUES($1,$2) ON CONFLICT DO NOTHING`, scope.Module, scope.Kind)
+	t.Cleanup(func() { g.exec(t, `DELETE FROM core.machine_group_scopes WHERE plugin_id=$1`, scope.Module) })
+	enroll := func() error {
+		return g.human(t, func(ctx context.Context, tx pgx.Tx) error {
+			_, err := g.deps.Machines.CreateEnrollmentInTx(replay(ctx), tx, g.intent)
+			return err
+		})
+	}
+	if err := enroll(); !errors.Is(err, module.ErrPermissionDenied) {
+		t.Fatalf("enrolling on a scope whose group does not exist: %v, want permission denied", err)
+	}
+	g.exec(t, `INSERT INTO core.groups(id,name) VALUES($1,$2)`, scope.ID, "runner-group-"+scope.ID.String()[:8])
+	if err := enroll(); err != nil {
+		t.Fatalf("enrolling on an existing group: %v", err)
+	}
+	g.exec(t, `DELETE FROM core.groups WHERE id=$1`, scope.ID)
+	var revoked bool
+	if err := g.core.QueryRow(t.Context(), `SELECT revoked_at IS NOT NULL FROM core.machine_credentials WHERE runner_id=$1`, g.intent.RunnerID).Scan(&revoked); err != nil || !revoked {
+		t.Fatalf("deleting the group left the runner live: revoked=%v err=%v", revoked, err)
+	}
+}
+
 func TestManagedRunnerIdentity(t *testing.T) {
 	g := newGate(t)
 	_ = clientCA(t, g)
