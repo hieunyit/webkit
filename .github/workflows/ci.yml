@@ -145,7 +145,7 @@ jobs:
 
       # An approved break is still reported, it only stops failing the job. review: false keeps the specs on the runner.
       - name: Check breaking changes against base branch
-        uses: oasdiff/oasdiff-action/breaking@4fc02a4f34e165ff69cb89d6f3e3794f6afeeb7a # main
+        uses: oasdiff/oasdiff-action/breaking@3fe3c9d05cf99c7b9e85983096bba7cfada9d1d9 # main
         continue-on-error: ${{ steps.approval.outputs.approved == 'true' }}
         with:
           base: origin/${{ github.base_ref }}:api/core.openapi.yaml
