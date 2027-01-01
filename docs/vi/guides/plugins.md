@@ -96,6 +96,8 @@ capabilities:
 
 **Lần cài đầu.** Plugin cài lần đầu chỉ được duyệt nhờ mục khớp đã commit trong `plugins.capabilities.json` (`approval_mode: git`). Nếu không có (không có mục, manifest khác, hoặc `approval_mode: ui`), nó bắt đầu ở `pending_approval` và chưa được duyệt gì (không route, job, event hay `core_api`), bất kể mức cách ly, cho tới khi super admin duyệt plugin cô lập ở System › Plugins hoặc một lần triển khai mang tới mục khớp (plugin trusted: chỉ bằng triển khai). Khi phát triển trên máy và trong bộ test, `plugins.approval.dev_auto_approve: true` (hoặc `WEBKIT_PLUGINS_APPROVAL_DEV_AUTO_APPROVE=true`, mặc định false) duyệt lần cài đầu của plugin cô lập theo manifest của nó; plugin trusted vẫn cần mục đã commit. Server từ chối khởi động với thiết lập này ở production (`app.deploy_env: production`). Plugin đã duyệt giữ phê duyệt qua các lần nâng cấp và khởi động lại: hash duyệt không đổi thì không cần gì, hash đổi thì chờ ở `pending_approval`.
 
+**Cổng lúc build.** Chạy `webkit-plugin check` trong repo build image server (ở repo này là job CI `plugins`). Lệnh báo lỗi khi `plugins.capabilities.json` không khớp manifest, ví dụ plugin xin thêm capability mà chưa ai chạy `sync`, hoặc file bị sửa tay. Thiếu cổng này thì chỉ sau khi deploy mới thấy lệch: plugin nằm ở `pending_approval` và chỉ giữ capability cũ. Job CI nào chép plugin vào bản checkout Webkit rồi chạy `sync` thì sinh lại file, nên không kiểm được gì: hãy chạy `check` trên cây đã commit dùng để build image.
+
 **Tier** đặt các giới hạn mặc định; mọi `limits.*` đều ghi đè được, luôn nằm trong trần của core:
 
 | tier | db_pool | concurrency | job_workers | rate_limit req/s | burst |

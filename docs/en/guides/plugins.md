@@ -159,6 +159,13 @@ from its manifest, as before; trusted plugins still need the entry. The server r
 (`app.deploy_env: production`). An approved plugin keeps its approval across upgrades and restarts: an unchanged
 approval hash needs nothing, a changed one waits in `pending_approval` as before.
 
+**Build gate.** Run `webkit-plugin check` in the repository that builds the server image (here: the `plugins` CI
+job). It fails when `plugins.capabilities.json` does not match the manifests, for example when a plugin asks for a
+new capability and nobody ran `sync`, or when the file was edited by hand. Without this gate the mismatch shows up only
+after the deploy, as a plugin in `pending_approval` that keeps its old capabilities. A CI job that copies plugins into
+a Webkit checkout and runs `sync` regenerates the file, so it checks nothing: run `check` on the committed tree that
+produces the image.
+
 **Tiers** set the default limits; any `limits.*` overrides them, always within the core ceilings:
 
 | tier | db_pool | concurrency | job_workers | rate_limit req/s | burst |
