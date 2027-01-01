@@ -6,6 +6,7 @@ bin/
 /server
 *.test
 .env
+.env.dev
 webkit.local.yaml
 .DS_Store
 coverage/

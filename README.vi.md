@@ -68,6 +68,18 @@ Chạy lần đầu, từng bước kèm kết quả mong đợi: [docs/vi/getti
 Yêu cầu: Docker, Node.js ^22.22.2, ^24.15.0 hoặc ≥ 26 (CI dùng 26), Go ≥ 1.26 (CI và image dùng 1.27; hoặc dùng image `golang:1.27` qua `make`). Phiên bản chi tiết:
 [docs/vi/COMPATIBILITY.md](docs/vi/COMPATIBILITY.md).
 
+### Cách nhanh: `make dev`
+
+```sh
+make dev                                  # .env.dev với khoá cục bộ, Postgres/Redis/Mailpit, migrate, API :8080 + Vite :5173
+make admin EMAIL=you@example.com          # terminal thứ hai: in link mời (cũng có trong Mailpit, http://localhost:8025)
+```
+
+Mở link, rồi mở http://localhost:5173 (dùng `localhost`, không dùng `127.0.0.1`: lệnh ghi phải đến từ `app.base_url`). Go chạy
+trong image `golang:1.27`, nên chỉ cần Docker, Node.js và `openssl`. `.env.dev` chứa khoá ngẫu nhiên chỉ dùng cho máy này
+(git bỏ qua); xoá file để sinh khoá mới. Từng bước cũng là một target: `env`, `dev-services`, `migrate`, `dev-server`,
+`dev-web`. Các bước dưới đây làm cùng việc đó bằng tay.
+
 ### 1. Hạ tầng dev
 
 ```sh
@@ -123,13 +135,14 @@ Lệnh CLI khác: `partitions`, `reset-mfa`, `anonymize-copy`, `rotate-keys`, `a
 cd web
 npm ci
 npm run build                                  # build các gói + apps/demo/dist
-npm run dev -w @hieunyit/webkit-demo             # Vite dev server, chỉ giao diện (vite.config không proxy /api)
+npm run dev -w @hieunyit/webkit-demo             # Vite dev server ở :5173, proxy /api tới :8080 (đổi bằng WEBKIT_API)
 npm run storybook                              # Storybook của @hieunyit/webkit-ui
 ```
 
-Chạy giao diện nối với server thật: cookie phiên luôn `Secure`/`__Host-`, nên phục vụ SPA qua HTTPS cùng origin với API.
-Script `web/e2e/real/serve.mjs` làm việc đó (chứng chỉ tự ký, proxy `/api` tới Go). Giữ server ở bước 3 đang chạy (đã đặt
-`WEBKIT_APP_BASE_URL=https://localhost:4174`) và mở terminal thứ hai:
+Vite dev server đủ để dùng giao diện với server ở bước 3 khi `WEBKIT_APP_BASE_URL=http://localhost:5173`: cookie phiên luôn
+`Secure`/`__Host-`, và Chromium, Firefox vẫn giữ nó trên `http://localhost` vì đây là ngữ cảnh an toàn. Tên máy khác thì cần
+HTTPS: script `web/e2e/real/serve.mjs` phục vụ bản build của SPA qua HTTPS (chứng chỉ tự ký, proxy `/api` tới Go). Giữ server
+ở bước 3 đang chạy (đã đặt `WEBKIT_APP_BASE_URL=https://localhost:4174`) và mở terminal thứ hai:
 
 ```sh
 cd web && E2E_API=http://127.0.0.1:8080 node e2e/real/serve.mjs   # mở https://localhost:4174
