@@ -10,6 +10,15 @@ Vì vậy:
 - **Plugin trong tiến trình là code tin cậy.** Hãy review như code core (CODEOWNERS trên `plugins.lock`, `plugins.capabilities.json`, `go.mod`/`go.sum`, `go/platform/**`, `go/module/**`; `webkit-plugin check` với pluginlint, govulncheck và diff dependency). Phần cách ly ở đây giới hạn thiệt hại của plugin **có lỗi** và làm plugin độc hại tốn công hơn; nó không phải sandbox.
 - **Code không tin cậy cần ranh giới ngoài tiến trình** (một tiến trình hoặc container riêng nói chuyện với core qua API có xác thực, với role DB riêng). Chế độ đó đã được duyệt và nằm trong kế hoạch (DECISIONS 2026-12-12); khi chưa có, chỉ chạy plugin nội bộ đã review.
 
+Lớp nào chặn được gì, xếp từ mạnh nhất:
+
+| Lớp | Ai thực thi | Chặn được |
+|---|---|---|
+| Review, CODEOWNERS, `webkit-plugin check` | con người và CI, trước khi build | kiểm soát duy nhất chống code độc hại |
+| Role database của plugin và các grant của nó | Postgres | plugin có lỗi, hoặc plugin nằm trong quy tắc pluginlint, dùng pool riêng và `core_api` |
+| Duyệt capability (`plugins.capabilities.json`, `pending_approval`) | core, ở Go và ở database | bản nâng cấp xin thêm egress, secret hoặc `core_read` ngoài phần đã duyệt |
+| `Deps` niêm phong, pluginlint, chốt chặn SQL của migration | core và analyzer | vô tình chạm vào core; chúng làm việc tấn công tốn công hơn, nhưng code lọt qua pluginlint thì cũng lọt qua chúng |
+
 Các biện pháp gia cố đảm bảo plugin nằm trong quy tắc của pluginlint không tìm thấy gì để leo thang:
 - `Deps` mà plugin nhận chỉ chứa closure (`plugins.Manager.Seal`): không field nào trỏ tới service của core, pool core, khoá hay cấu hình (`config.RootOf` trả nil), nên reflection (đằng nào cũng bị cấm) không tìm được gì;
 - pluginlint chỉ cho phép một danh sách package webkit cụ thể (`go/module`, `go/platform/{errors,httpx,validate,crud,pagination,query,batch,etag,idempotency}` và các hàm thuần của `go/platform/db`), và cấm `reflect`, `unsafe`, `go/platform/config`, `go/webkit`, `net/http/httputil`, `net/http/httptest`, `net.File*`, `os.NewFile`, `runtime/debug`, `debug/*`, `encoding/gob`, câu lệnh `go` trần;

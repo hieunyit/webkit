@@ -18,6 +18,15 @@ So:
 - **Untrusted code needs an out-of-process boundary** (a separate process or container talking to the core over an
   authenticated API, with its own DB role). That mode is approved and planned (DECISIONS 2026-12-12); until it exists, run only reviewed, internal plugins.
 
+Which layer stops what, strongest first:
+
+| Layer | Enforced by | Holds against |
+|---|---|---|
+| Review, CODEOWNERS, `webkit-plugin check` | people and CI, before the build | the only control against malicious code |
+| The plugin's database role and its grants | Postgres | a buggy plugin, or one that stays inside pluginlint, using its own pool and `core_api` |
+| Capability approval (`plugins.capabilities.json`, `pending_approval`) | the core, in Go and in the database | an upgrade that asks for more egress, secrets or `core_read` than was approved |
+| Sealed `Deps`, pluginlint, the migration SQL guard | the core and the analyzer | accidental reach into the core; they raise the cost, and code that gets past pluginlint gets past them |
+
 What hardening ensures so that a plugin that stays inside pluginlint's rules finds nothing to escalate with:
 - the `Deps` a plugin receives hold only closures (`plugins.Manager.Seal`): no field points at a core service, the
   core pool, a key or the configuration (`config.RootOf` returns nil), so reflection (banned anyway) finds nothing;
