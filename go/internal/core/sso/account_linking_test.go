@@ -17,7 +17,7 @@ import (
 	"github.com/hieunyit/webkit/go/module"
 )
 
-// Regression tests of docs/internal/review-ext/EXTERNAL-7.md section 2 (6, 7, 9): the attack and the legitimate path.
+// Regression tests (EXTERNAL-7 section 2 (6, 7, 9)): the attack and the legitimate path.
 
 // t1SignIn runs one whole SSO login and returns the redirect without its request_id and the session cookie.
 func t1SignIn(t *testing.T, h http.Handler, ik *idp, sub, email string, extra map[string]any) (string, *http.Cookie) {

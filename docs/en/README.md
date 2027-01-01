@@ -85,6 +85,4 @@ Decisions, measurements and history of the project. They are kept in one languag
 | [Open decisions of plan v2](../architecture/v2-open-decisions.md) | Vietnamese |
 | [Design plans](../plans/README.md) | Vietnamese and English files |
 | [Improvement plan](../improvement/README.md) | Vietnamese |
-| [Work log](../internal/progress/README.md) | Vietnamese |
-| [External review notes](../internal/review-ext/README.md) | Vietnamese |
 | [Archive](../archive/README.md) | Vietnamese |
