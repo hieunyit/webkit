@@ -244,6 +244,23 @@ describe('Đăng nhập', () => {
     expect(screen.getByRole('button', { name: /Quên mật khẩu/ })).toBeEnabled();
   });
 
+  it('đăng nhập bị chặn (429): hiện thời gian còn phải chờ và khoá nút', async () => {
+    start('/login', null, {
+      'GET /auth/sso/providers': () => json({ mode: 'off', providers: [] }),
+      'POST /auth/sessions': () =>
+        new Response(JSON.stringify({ type: 'about:blank', title: 'rate_limited', status: 429, code: 'rate_limited', request_id: 'r' }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/problem+json', 'Retry-After': '90' },
+        }),
+    });
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Email'), 'a@example.org');
+    await user.type(screen.getByLabelText('Mật khẩu'), 'bad-password');
+    await user.click(screen.getByRole('button', { name: 'Đăng nhập' }));
+    expect(await screen.findByText(/Hãy thử lại sau 1:(30|29)\./)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Đăng nhập' })).toBeDisabled();
+  });
+
   it('nhãn môi trường lấy từ API công khai, không gọi /meta khi chưa đăng nhập', async () => {
     const { calls } = start('/login', null, {
       'GET /auth/sso/providers': () => json({ mode: 'off', providers: [], deploy_env: 'staging' }),
