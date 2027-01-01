@@ -30,6 +30,7 @@ How to upgrade and roll back for each breaking change: [upgrading](docs/en/guide
 - Helm chart: `config.audit.tamper_evidence` now defaults to `""` (not chosen), which is left out of `webkit.yaml`; `none` and `hash_chain` behave as before. The install notes say when the chain is not enabled. A release upgraded with `--reuse-values`, or a values file that copied the old default, still sends `none` and shows no startup warning.
 - `webkit.yaml` of the repository and of `create-webkit-app` no longer sets `audit.tamper_evidence`, so that a configuration copied from them does not hide the warning. The effective value is the same.
 - Build and CI: Go 1.27 (`golang:1.27`, `golang:1.27-alpine` in the image) and Node.js 26 (`node:26-alpine`), golangci-lint v2.16.0, gosec v2.31.0 and govulncheck v1.11.0 in `webkit-plugin check` (the earlier versions cannot read Go 1.27 packages). The module still requires Go 1.26.0 or newer (`go.mod`), and `web/` still supports Node.js ^22.22.2, ^24.15.0 or >=26.
+- CI: the OWASP ZAP image of the `dast` job is pinned by digest (`ghcr.io/zaproxy/zaproxy:stable@sha256:...`, passed to `zaproxy/action-baseline` through `docker_name`), so a moved tag cannot change the scanner silently. The version and the scan rules are unchanged.
 
 ### Fixed
 
