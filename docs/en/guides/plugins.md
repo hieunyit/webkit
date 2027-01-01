@@ -306,7 +306,7 @@ deps := k.Deps() // module.Deps with those fakes, a discarding logger, empty con
    checks the whole budget at start (`db.expected_replicas` × per-pod connections, docs/PERF.md) and
    warns when `db.expected_replicas` exceeds `plugins.max_pods`.
 4. After the rollout, check Admin › System › Plugins (state, capabilities) and the "Plugin" row of the Grafana
-   dashboard; alerts `WebkitPluginFailed`, `WebkitPluginTripped`, `WebkitPluginBacklog` are in the PrometheusRule.
+   dashboard; alerts `WebkitPluginFailed`, `WebkitPluginTripped`, `WebkitPluginBacklog`, `WebkitPluginPendingApproval` are in the PrometheusRule.
 
 ## CLI: `webkit-plugin`
 
