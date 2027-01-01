@@ -68,6 +68,18 @@ For a first run, step by step with the expected results, see [getting started](d
 You need Docker, Node.js ^22.22.2, ^24.15.0 or ≥ 26 (CI uses 26), and Go ≥ 1.26 (CI and the image use 1.27; or use the `golang:1.27` image through `make`). Exact versions:
 [compatibility](docs/en/COMPATIBILITY.md).
 
+### The short way: `make dev`
+
+```sh
+make dev                                  # .env.dev with local keys, Postgres/Redis/Mailpit, migrate, API :8080 + Vite :5173
+make admin EMAIL=you@example.com          # second terminal: prints the invitation link (also in Mailpit, http://localhost:8025)
+```
+
+Open the link, then http://localhost:5173 (use `localhost`, not `127.0.0.1`: writes must come from `app.base_url`). Go runs
+in the `golang:1.27` image, so only Docker, Node.js and `openssl` are needed. `.env.dev` holds random keys for this machine
+only (git ignores it); delete it to get new ones. Each step is also a target: `env`, `dev-services`, `migrate`,
+`dev-server`, `dev-web`. The steps below do the same by hand.
+
 ### 1. Development services
 
 ```sh
@@ -126,13 +138,15 @@ Other CLI commands: `partitions`, `reset-mfa`, `anonymize-copy`, `rotate-keys`, 
 cd web
 npm ci
 npm run build                                  # builds the packages + apps/demo/dist
-npm run dev -w @hieunyit/webkit-demo             # Vite dev server, UI only (vite.config does not proxy /api)
+npm run dev -w @hieunyit/webkit-demo             # Vite dev server on :5173, /api proxied to :8080 (WEBKIT_API to change)
 npm run storybook                              # Storybook of @hieunyit/webkit-ui
 ```
 
-To run the UI against a real server, serve the SPA over HTTPS on the same origin as the API, because the session cookie is
-always `Secure`/`__Host-`. The script `web/e2e/real/serve.mjs` does this (self-signed certificate, `/api` proxied to Go).
-Keep the server of step 3 running (with `WEBKIT_APP_BASE_URL=https://localhost:4174`) and open a second terminal:
+The Vite dev server is enough to use the UI against the server of step 3 when `WEBKIT_APP_BASE_URL=http://localhost:5173`:
+the session cookie is always `Secure`/`__Host-`, and Chromium and Firefox keep it on `http://localhost` because it is a
+secure context. Any other host name needs HTTPS: the script `web/e2e/real/serve.mjs` serves the built SPA over HTTPS
+(self-signed certificate, `/api` proxied to Go). Keep the server of step 3 running (with
+`WEBKIT_APP_BASE_URL=https://localhost:4174`) and open a second terminal:
 
 ```sh
 cd web && E2E_API=http://127.0.0.1:8080 node e2e/real/serve.mjs   # open https://localhost:4174

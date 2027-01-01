@@ -21,6 +21,36 @@ golangci: ; docker run --rm $(DOCKER_NET) -v "$(PWD)":/src -w /src -v webkit-gom
 tidy: ; $(DOCKER_GO) go mod tidy
 db: ; docker compose up -d db
 
+# Local development in one command: `make dev` writes .env.dev if it is missing (random local keys; a name docker
+# compose does not read), starts Postgres, Redis and Mailpit, migrates, then runs the API (:8080, Go in Docker) and
+# the Vite dev server (:5173, /api proxied). Open http://localhost:5173. First admin: `make admin EMAIL=you@example.com` prints the invitation link (the mail is
+# also in Mailpit, http://localhost:8025). Each step is also its own target.
+DEV_GO = docker run --rm $(DOCKER_NET) --env-file .env.dev -v "$(PWD)":/src -w /src -v webkit-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false $(GO_IMG)
+.PHONY: dev env dev-services migrate admin dev-server dev-web
+dev: .env.dev dev-services migrate
+	@trap 'kill 0' INT TERM EXIT; $(MAKE) --no-print-directory dev-server & $(MAKE) --no-print-directory dev-web & wait
+# .env.dev holds random local keys for this machine only: git ignores it; never reuse it for a deployment.
+env: .env.dev
+.env.dev:
+	@umask 077; key() { printf '1:%s' "$$(openssl rand -base64 32)"; }; { \
+		echo "WEBKIT_APP_DEPLOY_ENV=dev"; \
+		echo "WEBKIT_APP_BASE_URL=http://localhost:5173"; \
+		echo "WEBKIT_DB_URL=postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable"; \
+		echo "WEBKIT_REDIS_URL=redis://localhost:6379/0"; \
+		echo "WEBKIT_SMTP_URL=smtp://localhost:1025?tls=none"; \
+		echo "WEBKIT_KEYS_PAGE_TOKEN=$$(openssl rand -base64 32)"; \
+		echo "WEBKIT_KEYS_TOTP=$$(key)"; echo "WEBKIT_KEYS_CSRF=$$(key)"; echo "WEBKIT_KEYS_SSO_COOKIE=$$(key)"; \
+		echo "WEBKIT_KEYS_AUDIT_HMAC=$$(openssl rand -hex 32)"; } > .env.dev
+	@echo "wrote .env.dev (local keys, not for a deployment)"
+dev-services: ; docker compose up -d --wait db redis mailpit
+migrate: .env.dev ; $(DEV_GO) go run ./cmd/server migrate
+admin: .env.dev
+	@test -n "$(EMAIL)" || { echo "usage: make admin EMAIL=you@example.com"; exit 1; }
+	$(DEV_GO) go run ./cmd/server create-admin "$(EMAIL)" "Admin"
+dev-server: .env.dev ; $(DEV_GO) go run ./cmd/server serve
+dev-web:
+	cd web && { test -d node_modules || npm ci; } && { test -d packages/webkit-ui/dist || npm run build:libs; } && npm run dev -w @hieunyit/webkit-demo
+
 # Go models (go/api/coreapi) and server types (go/internal/coreserver: chi + strict-server interfaces, not wired to
 # the handlers; DECISIONS N3) generated from api/core.openapi.yaml (oapi-codegen pinned in the gen.sh scripts).
 .PHONY: gen-api check-gen-api
