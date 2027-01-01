@@ -44,7 +44,7 @@ describe('O3 HubPage', () => {
     await userEvent.setup().click(screen.getByRole('tab', { name: 'Nhóm' }));
     expect(within(screen.getByTestId('wk-hub-actions')).getByRole('button', { name: 'Tạo nhóm' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Mời' })).toBeNull();
-    expect(screen.queryByRole('combobox', { name: 'Mở menu' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Chọn mục' })).not.toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
   });
 
@@ -71,14 +71,14 @@ describe('O3 HubPage', () => {
       Object.defineProperty(list, 'clientWidth', { get: () => width });
       Object.defineProperty(list, 'scrollWidth', { value: 880 });
       act(() => measure());
-      const picker = screen.getByRole('combobox', { name: 'Mở menu' });
+      const picker = screen.getByRole('combobox', { name: 'Chọn mục' });
       expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
       await userEvent.setup().selectOptions(picker, 'b');
       expect(picker).toHaveValue('b');
       expect(screen.getByRole('tabpanel')).toHaveTextContent('B');
       width = 1000;
       act(() => measure());
-      expect(screen.queryByRole('combobox', { name: 'Mở menu' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('combobox', { name: 'Chọn mục' })).not.toBeInTheDocument();
       expect(screen.getByRole('tab', { name: 'Người dùng' })).toHaveAttribute('aria-selected', 'true');
     } finally {
       vi.unstubAllGlobals();

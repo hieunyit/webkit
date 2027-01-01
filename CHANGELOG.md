@@ -34,6 +34,7 @@ How to upgrade and roll back for each breaking change: [upgrading](docs/en/guide
 ### Fixed
 
 - Shutdown: when workers used up their 15 s budget, the plugin database pools were closed without any wait. They are now closed together with the main pool, within its 5 s; the total shutdown budget is unchanged.
+- Web accessibility: the section selector that replaces a tab bar on narrow screens is now named "Select section" instead of "Open menu". In the sessions and API token tables of Personal Settings, screen readers now read the labels shown beside the values on narrow screens.
 - Deleting a group now also removes, in the same transaction, the role bindings on plugin scopes backed by that group (`module.GroupScope`), and audits each one (`role_binding.deleted`, cause `group_deleted`). Before, they kept granting access to the plugin data of the deleted group.
 - `scope` is now a reserved name: a plugin id or `capabilities.resources` entry `scope` is refused, so a plugin cannot publish `scope.deleted` or `scope.archived`, which drive the core's binding cleanup.
 - Scaffolding: reject Go keywords as module names before creating files. Plugin watch now suggests startup commands for the generated app or the framework demo, as appropriate.

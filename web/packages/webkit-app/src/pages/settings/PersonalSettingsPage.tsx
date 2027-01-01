@@ -544,11 +544,11 @@ function SecurityTab() {
                       </span>
                     </TableCell>
                     <TableCell>
-                      <span aria-hidden="true" className="mb-1 block text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] lg:hidden">{t('settings.ipAddress')}</span>
+                      <span className="mb-1 block text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] lg:hidden">{t('settings.ipAddress')}</span>
                       {s.ip ? <CopyableValue value={s.ip} /> : <span className="text-[var(--wk-muted-fg)]">—</span>}
                     </TableCell>
                     <TableCell className="text-[var(--wk-muted-fg)]">
-                      <span aria-hidden="true" className="mb-1 block text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] lg:hidden">{t('settings.activity')}</span>
+                      <span className="mb-1 block text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] lg:hidden">{t('settings.activity')}</span>
                       {s.is_current ? t('settings.activeNow') : <RelativeTime value={s.created_at} />}
                     </TableCell>
                     <TableCell className={s.is_current ? 'max-lg:hidden' : 'text-right'}>
@@ -970,7 +970,7 @@ function ApiTokensTab({
                   <TableRow key={tok.id} className="max-lg:grid max-lg:gap-3 max-lg:p-4 max-lg:[&>td]:min-w-0 max-lg:[&>td]:p-0 max-lg:[overflow-wrap:anywhere]">
                     <TableCell className="font-medium text-[var(--wk-fg)]">{tok.name}</TableCell>
                     <TableCell>
-                      <span aria-hidden="true" className="mb-1 block text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] lg:hidden">{t('settings.tokenPermissions')}</span>
+                      <span className="mb-1 block text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] lg:hidden">{t('settings.tokenPermissions')}</span>
                       <div className="flex flex-wrap gap-1">
                         {(tok.permissions ?? []).map((p) => (
                           <Badge key={p} className="h-auto min-h-6 max-w-full whitespace-normal [overflow-wrap:anywhere]">{p}</Badge>
@@ -978,7 +978,7 @@ function ApiTokensTab({
                       </div>
                     </TableCell>
                     <TableCell className="text-[var(--wk-muted-fg)]">
-                      <span aria-hidden="true" className="mb-1 block text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] lg:hidden">{t('settings.tokenExpiresAt')}</span>
+                      <span className="mb-1 block text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] lg:hidden">{t('settings.tokenExpiresAt')}</span>
                       <RelativeTime value={tok.expires_at} />
                     </TableCell>
                     <TableCell className="text-right">

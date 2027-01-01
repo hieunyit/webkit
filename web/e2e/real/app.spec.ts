@@ -398,7 +398,7 @@ test('390 px: chọn tab IAM và thao tác tài nguyên ngay trong vùng nhìn',
   try {
     await page.goto('/admin/iam');
     await expect(page.getByText('minh.anh@e2e.test')).toBeVisible();
-    const picker = page.locator('main').getByRole('combobox', { name: 'Mở menu' });
+    const picker = page.locator('main').getByRole('combobox', { name: 'Chọn mục' });
     await expect(picker).toBeInViewport();
     await picker.selectOption('service-accounts');
     await expect(picker).toHaveValue('service-accounts');
