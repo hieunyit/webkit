@@ -30,6 +30,9 @@ import (
 	"github.com/hieunyit/webkit/go/platform/db"
 )
 
+// statusClientClosedRequest is the non-standard 499 a handler answers when the client cancelled the request.
+const statusClientClosedRequest = 499
+
 const (
 	DefaultTTL   = 24 * time.Hour
 	DefaultLease = 90 * time.Second
@@ -477,7 +480,8 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 			// they are a decision about the caller at that moment, not the outcome of the operation. The client retries
 			// a 403 reauth_required with the same key right after re-authenticating; replaying the stored 403 would
 			// make every elevated write fail once. Nor 412/428/415: the request was refused because of its If-Match or
-			// Content-Type, which are not part of the fingerprint, so a retry with the corrected header must run.
+			// Content-Type, which are not part of the fingerprint, so a retry with the corrected header must run. Nor 499
+			// (client closed request): the client left before the answer, so its retry must run, not replay "you left".
 			finCtx, finCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 			defer finCancel()
 			completed = true
@@ -487,7 +491,7 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 			rec.header.Del(headerNotStored)
 			switch {
 			case status >= 500 || status == http.StatusUnauthorized || status == http.StatusForbidden ||
-				status == http.StatusTooManyRequests ||
+				status == http.StatusTooManyRequests || status == statusClientClosedRequest ||
 				status == http.StatusPreconditionFailed || status == http.StatusPreconditionRequired ||
 				status == http.StatusUnsupportedMediaType:
 				besteffort.Do(finCtx, besteffort.OpIdempotencyAbort, abort(finCtx, caller, key))

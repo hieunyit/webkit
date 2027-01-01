@@ -16,10 +16,10 @@ import (
 // TestP_5_ReauthRetryIsNotReplayed: a 403 reauth_required (or any 401/403/429) is a decision about the caller at that
 // moment, not the outcome of the operation. The web client retries it with the same Idempotency-Key right after the
 // user re-authenticated; the retry must run the handler, not replay the stored 403 (found by the P5 real e2e: every
-// elevated plugin :enable/:disable failed once).
+// elevated plugin :enable/:disable failed once). A 499 (the client closed the request) is not an outcome either.
 func TestP_5_ReauthRetryIsNotReplayed(t *testing.T) {
 	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
-	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests} {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests, statusClientClosedRequest} {
 		var calls atomic.Int32
 		h := Middleware(NewMemoryStore(), Options{Now: func() time.Time { return now }, CallerFn: testCaller})(
 			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
