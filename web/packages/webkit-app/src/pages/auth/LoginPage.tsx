@@ -6,6 +6,7 @@ import { KeyRound } from 'lucide-react';
 import {
   CreateSessionBodySchema,
   SSO_ERROR_CODES,
+  isApiError,
   useAuth,
   useTheme,
 } from '@hieunyit/webkit-core';
@@ -33,6 +34,13 @@ function safePrivacyUrl(raw: string | undefined): string | null {
 
 type LoginFormValues = z.infer<typeof loginSchema>;
 
+/** "m:ss" for the sign-in wait (at most 15 minutes). */
+function formatWait(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
 export default function LoginPage() {
   const { t } = useTranslation('core');
   const { api, login } = useAuth();
@@ -45,6 +53,18 @@ export default function LoginPage() {
   const providers = signIn?.providers ?? [];
   const [topErrors, setTopErrors] = useState<string[]>([]);
   const [showPassword, setShowPassword] = useState(false);
+  // 429 on sign-in (too many failed attempts for this account and address): wait out Retry-After before the next try.
+  const [waitUntil, setWaitUntil] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  const waitSeconds = Math.max(0, Math.ceil((waitUntil - now) / 1000));
+  useEffect(() => {
+    if (waitUntil <= Date.now()) return;
+    const id = window.setInterval(() => {
+      setNow(Date.now());
+      if (Date.now() >= waitUntil) window.clearInterval(id);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [waitUntil]);
 
   const errorSummary = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -79,6 +99,13 @@ export default function LoginPage() {
         await navigate({ to: safeReturn as any });
       }
     } catch (err) {
+      if (isApiError(err) && err.status === 429) {
+        const start = Date.now();
+        setNow(start);
+        setWaitUntil(start + Math.max(1, err.retryAfterSeconds ?? 60) * 1000);
+        setTopErrors([]);
+        return;
+      }
       const unmapped = applyProblemErrorsToForm(err, form.setError, ['email', 'password']);
       setTopErrors(unmapped);
       if (!unmapped.length) {
@@ -169,11 +196,17 @@ export default function LoginPage() {
             />
           </FormField>
 
+          {waitSeconds > 0 && (
+            <Alert variant="warning" role="status">
+              {t('auth.loginWait', { time: formatWait(waitSeconds) })}
+            </Alert>
+          )}
+
           <Button
             type="submit"
             size="lg"
             className="h-11 w-full"
-            disabled={form.formState.isSubmitting}
+            disabled={form.formState.isSubmitting || waitSeconds > 0}
             aria-busy={form.formState.isSubmitting || undefined}
           >
             {form.formState.isSubmitting ? t('app.loading') : t('auth.continue')}

@@ -94,6 +94,7 @@
     "email": "Email",
     "password": "Password",
     "continue": "Continue",
+    "loginWait": "Too many failed sign-in attempts. Try again in {{time}}.",
     "forgotPassword": "Forgot password?",
     "orSso": "Or sign in with SSO",
     "signInWith": "Sign in with {{provider}}",
