@@ -117,7 +117,7 @@ export function GroupDetail({ groupId, onClose }: { groupId: string; onClose: ()
     queryFn: () => api.GET('/groups/{group_id}/history', { path: { group_id: groupId } }),
   });
 
-  const form = useWebkitForm(editSchema, { defaultValues: { name: '', description: '' } });
+  const form = useWebkitForm(editSchema, { defaultValues: { name: '', description: '' }, draftKey: `group:${groupId}`, draftAfterReset: true });
   // UI-07: If-Match theo version người dùng đã thấy lúc mở form; 412 -> hộp so sánh chuẩn.
   const conflict = useConflict412({
     form,

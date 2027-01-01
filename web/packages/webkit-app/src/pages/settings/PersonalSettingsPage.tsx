@@ -144,6 +144,7 @@ function ProfileTab() {
   const [errors, setErrors] = useState<string[]>([]);
 
   const form = useWebkitForm(profileSchema, {
+    draftKey: `profile:${user?.id ?? ''}`,
     defaultValues: {
       name: user?.name ?? '',
       locale: (user?.locale === 'en' ? 'en' : 'vi') as 'vi' | 'en',

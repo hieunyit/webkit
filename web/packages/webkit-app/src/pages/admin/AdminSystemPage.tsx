@@ -193,7 +193,7 @@ function SystemSettingsSection() {
 
   // Bản mới nhất của server, kể cả bản nạp lại khi 412.
   const serverRef = useRef<SystemSettings>();
-  const form = useWebkitForm(settingsSchema, { defaultValues: DEFAULT_VALUES });
+  const form = useWebkitForm(settingsSchema, { defaultValues: DEFAULT_VALUES, draftKey: 'system-settings', draftAfterReset: true });
   const fe = form.formState.errors.core;
   // UI-07: 412 khi PATCH /settings -> hộp so sánh chuẩn (useConflict412); "Tải bản mới nhất" nạp lại form.
   const conflict = useConflict412<SettingsFormValues>({

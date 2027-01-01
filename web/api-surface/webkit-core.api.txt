@@ -508,6 +508,7 @@ member RunBulkOptions onProgress?: (p: BulkProgress) => void
 member RunBulkOptions params: P
 member RunBulkOptions rows: T[]
 member RunBulkOptions signal?: AbortSignal
+const SESSION_LOST_EVENT: "wk:session-lost"
 const SSO_ERROR_CODES: readonly [ "sso_state_mismatch", "sso_invalid_token", "sso_email_not_verified", "sso_not_provisioned", "sso_domain_not_allowed", "sso_mfa_not_satisfied", "sso_link_failed", "sso_idp_error" ]
 const SUPPORTED_LOCALES: readonly [ "vi", "en" ]
 type SavedFilter = S['SavedFilter']
