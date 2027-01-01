@@ -200,7 +200,7 @@ export function ServiceAccountTokensTab({ account }: { account: ServiceAccount }
           <Alert variant="warning" data-testid="wk-token-once">
             {t('admin.serviceAccounts.tokenOnce')}
           </Alert>
-          {created && <CopyableValue value={created} className="break-all text-[length:var(--wk-text-sm)]" />}
+          {created && <CopyableValue value={created} full className="break-all text-[length:var(--wk-text-sm)]" />}
         </div>
       </Dialog>
 

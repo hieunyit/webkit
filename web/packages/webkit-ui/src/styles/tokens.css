@@ -58,6 +58,20 @@
   --wk-danger-fg: #ffffff;
   --wk-danger-soft: #fdeeec;
 
+  /* Categorical accents: identity (avatars), never status */
+  --wk-accent-1: #1f56c4;
+  --wk-accent-1-soft: #e8effc;
+  --wk-accent-2: #6d3fc4;
+  --wk-accent-2-soft: #f1eafc;
+  --wk-accent-3: #0c6e69;
+  --wk-accent-3-soft: #e2f4f2;
+  --wk-accent-4: #9a4a07;
+  --wk-accent-4-soft: #fdf0dd;
+  --wk-accent-5: #b3285f;
+  --wk-accent-5-soft: #fceaf1;
+  --wk-accent-6: #2c6e2f;
+  --wk-accent-6-soft: #e8f4e6;
+
   /* Tier tokens (fixed by framework) */
   --wk-env-dev: #0e7c66;
   --wk-env-dev-bg: #e6f5f1;
@@ -181,6 +195,19 @@
   --wk-danger: #f0614f;
   --wk-danger-fg: #0d1015;
   --wk-danger-soft: #2c1614;
+
+  --wk-accent-1: #8fb6ff;
+  --wk-accent-1-soft: #1a2740;
+  --wk-accent-2: #c0a3ff;
+  --wk-accent-2-soft: #2a2140;
+  --wk-accent-3: #6ad4cb;
+  --wk-accent-3-soft: #12302e;
+  --wk-accent-4: #f3b566;
+  --wk-accent-4-soft: #33240f;
+  --wk-accent-5: #ff9dc0;
+  --wk-accent-5-soft: #381a27;
+  --wk-accent-6: #8fd58f;
+  --wk-accent-6-soft: #1a2f1b;
 
   --wk-env-dev: #3cc4a0;
   --wk-env-dev-bg: #112a24;

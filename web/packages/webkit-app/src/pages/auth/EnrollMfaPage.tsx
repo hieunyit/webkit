@@ -94,7 +94,7 @@ export default function EnrollMfaPage() {
               <span>{t('auth.enrollStep2')}</span>
               {secret && (
                 <div className="rounded-[var(--wk-r-1)] bg-[var(--wk-subtle)] px-2 py-1" data-testid="enroll-secret">
-                  <CopyableValue value={secret} className="break-all text-[var(--wk-fg)]" />
+                  <CopyableValue value={secret} full className="break-all text-[var(--wk-fg)]" />
                 </div>
               )}
             </div>

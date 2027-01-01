@@ -17,6 +17,7 @@
     "hiddenByScope": "{{count}} item(s) hidden by your permission scope",
     "copy": "Copy",
     "copied": "Copied",
+    "copyId": "Copy ID",
     "back": "Back",
     "wizardProgress": "Step progress",
     "next": "Next",

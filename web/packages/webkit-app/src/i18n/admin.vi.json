@@ -413,6 +413,7 @@
       "export": "Tệp xuất",
       "export_kind": "Loại dữ liệu xuất",
       "idp": "Nhà cung cấp SSO",
+      "machine": "Runner",
       "import": "Lượt nhập",
       "job": "Tác vụ",
       "plugin": "Plugin",

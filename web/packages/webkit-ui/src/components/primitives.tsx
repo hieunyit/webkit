@@ -248,6 +248,53 @@ export function Badge({ className, variant, dot = false, children, ...props }: B
   );
 }
 
+const AVATAR_TONES = [
+  'bg-[var(--wk-accent-1-soft)] text-[var(--wk-accent-1)]',
+  'bg-[var(--wk-accent-2-soft)] text-[var(--wk-accent-2)]',
+  'bg-[var(--wk-accent-3-soft)] text-[var(--wk-accent-3)]',
+  'bg-[var(--wk-accent-4-soft)] text-[var(--wk-accent-4)]',
+  'bg-[var(--wk-accent-5-soft)] text-[var(--wk-accent-5)]',
+  'bg-[var(--wk-accent-6-soft)] text-[var(--wk-accent-6)]',
+];
+
+const AVATAR_SIZES = {
+  sm: 'h-7 w-7 text-[length:var(--wk-text-xs)]',
+  md: 'h-9 w-9 text-[length:var(--wk-text-xs)]',
+  lg: 'h-12 w-12 text-[length:var(--wk-text-sm)]',
+};
+
+/** Initials of a person on a colour that is always the same for the same e-mail (or name). Decorative: put the name next to it. */
+export function Avatar({
+  name,
+  email,
+  size = 'md',
+  className,
+}: {
+  name?: string;
+  email?: string;
+  size?: 'sm' | 'md' | 'lg';
+  className?: string;
+}) {
+  const source = (name || email || 'U').trim();
+  const words = source.split(/\s+/).filter((w) => /^\p{L}/u.test(w));
+  const initials = words.length >= 2 ? `${words[0]![0]}${words[words.length - 1]![0]}` : source.slice(0, 2);
+  let hash = 0;
+  for (const ch of email || source) hash = (hash * 31 + ch.codePointAt(0)!) >>> 0;
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'inline-flex shrink-0 select-none items-center justify-center rounded-full font-semibold',
+        AVATAR_SIZES[size],
+        AVATAR_TONES[hash % AVATAR_TONES.length],
+        className,
+      )}
+    >
+      {initials.toUpperCase()}
+    </span>
+  );
+}
+
 export type StatusDotTone = 'success' | 'primary' | 'warning' | 'danger' | 'muted';
 
 export function StatusDot({
@@ -418,11 +465,22 @@ export function Separator({ className }: { className?: string }) {
   return <hr className={cn('border-0 border-t border-[var(--wk-border)]', className)} />;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function CopyableValue({
   value,
+  full = false,
+  iconOnly = false,
+  label,
   className,
 }: {
   value: string;
+  /** Show a UUID in full (e.g. the request id of an error, which people read out or screenshot). Default: its first 8 characters. */
+  full?: boolean;
+  /** Only the copy button; the value is in its tooltip. */
+  iconOnly?: boolean;
+  /** Text on the copy button, e.g. "Copy ID". */
+  label?: string;
   className?: string;
 }) {
   const { t } = useTranslation('core');
@@ -447,16 +505,24 @@ export function CopyableValue({
         className,
       )}
     >
-      <span className="min-w-0 [overflow-wrap:anywhere]">{value}</span>
+      {!iconOnly && (
+        <span title={value} className="min-w-0 [overflow-wrap:anywhere]">
+          {!full && UUID.test(value) ? `${value.slice(0, 8)}…` : value}
+        </span>
+      )}
       <button
         type="button"
         onClick={(e) => void handleCopy(e)}
         onKeyDown={(e) => e.stopPropagation()}
-        aria-label={copied ? t('app.copied') : `${t('app.copy')} ${value}`}
-        title={copied ? t('app.copied') : t('app.copy')}
-        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--wk-r-1)] text-[var(--wk-muted-fg)] hover:bg-[var(--wk-subtle)] hover:text-[var(--wk-fg)]"
+        aria-label={copied ? t('app.copied') : `${label ?? t('app.copy')} ${value}`}
+        title={copied ? t('app.copied') : iconOnly ? value : t('app.copy')}
+        className={cn(
+          'inline-flex h-6 shrink-0 items-center justify-center gap-1 rounded-[var(--wk-r-1)] font-sans text-[var(--wk-muted-fg)] hover:bg-[var(--wk-subtle)] hover:text-[var(--wk-fg)]',
+          label ? 'px-1.5' : 'w-6',
+        )}
       >
         {copied ? <Check className="h-3.5 w-3.5 text-[var(--wk-success)]" /> : <Copy className="h-3.5 w-3.5" />}
+        {label && <span>{copied ? t('app.copied') : label}</span>}
       </button>
     </span>
   );

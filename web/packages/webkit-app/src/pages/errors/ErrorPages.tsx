@@ -39,7 +39,7 @@ export function ErrorShell({
         {extra}
         {requestId && (
           <div className="flex items-center justify-center">
-            <CopyableValue value={requestId} />
+            <CopyableValue value={requestId} full />
           </div>
         )}
         {action && <div className="mt-1 flex flex-wrap items-center justify-center gap-3">{action}</div>}

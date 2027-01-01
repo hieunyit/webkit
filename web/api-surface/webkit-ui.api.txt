@@ -4,6 +4,12 @@ export-path "./styles.css"
 function Alert(_: React.HTMLAttributes<HTMLDivElement> & {…}): React.JSX.Element
 params Alert#0
 member Alert#0 variant?: 'default' | 'info' | 'danger' | 'warning' | 'success'
+function Avatar(_: {…}): React.JSX.Element
+params Avatar#0
+member Avatar#0 className?: string
+member Avatar#0 email?: string
+member Avatar#0 name?: string
+member Avatar#0 size?: 'sm' | 'md' | 'lg'
 function BackButton(_: {…}): React.JSX.Element
 params BackButton#0
 member BackButton#0 label?: string
@@ -98,6 +104,9 @@ member Conflict412Latest values: TValues
 function CopyableValue(_: {…}): React.JSX.Element
 params CopyableValue#0
 member CopyableValue#0 className?: string
+member CopyableValue#0 full?: boolean
+member CopyableValue#0 iconOnly?: boolean
+member CopyableValue#0 label?: string
 member CopyableValue#0 value: string
 function DataRegion(_: DataRegionProps): React.JSX.Element
 interface DataRegionProps

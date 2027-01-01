@@ -21,7 +21,9 @@ import {
   TableRow,
 } from '@hieunyit/webkit-ui';
 import { useBreadcrumbTail } from '../../../shell/BreadcrumbTail';
-import { ResultBadge } from './AuditSection';
+import { enumLabel } from '../../../lib/enumLabel';
+import { describeUserAgent } from '../../../lib/userAgent';
+import { ResultBadge, actorLabel } from './AuditSection';
 
 const MASK = '••••';
 const MASKED = /^(\*{2,}|•{2,}|\[?redacted\]?|<redacted>|\[masked\]|\{"?redacted"?:\s*true\})$/i;
@@ -101,6 +103,7 @@ export function AuditEventDetail({ eventId, onBack }: { eventId: string; onBack:
     );
   }
   const e = q.data;
+  const actor = actorLabel(e, t);
   const scope = e.scope ? `${e.scope.module}.${e.scope.type}:${e.scope.id}` : t('admin.scopeGlobal');
   return (
     <DetailPage
@@ -121,11 +124,19 @@ export function AuditEventDetail({ eventId, onBack }: { eventId: string; onBack:
               <RelativeTime value={e.occurred_at} />
             </Row>
             <Row label={t('admin.audit.actor')}>
-              {e.actor.name || e.actor.id || t('admin.audit.system')}
-              {e.actor.email ? ` (${e.actor.email})` : ''} <span className="text-[var(--wk-muted-fg)]">[{e.actor.type}]</span>
+              <span title={e.actor.id ?? undefined}>{actor}</span>
+              {e.actor.email && e.actor.email !== actor ? ` (${e.actor.email})` : ''}{' '}
+              <span className="text-[var(--wk-muted-fg)]">{enumLabel(t, 'subjectType', e.actor.type)}</span>
             </Row>
             <Row label={t('admin.audit.target')}>
-              {e.target ? `${e.target.type} / ${e.target.name || e.target.id}` : '—'}
+              {e.target ? (
+                <>
+                  <span title={e.target.id ?? undefined}>{e.target.name || e.target.id}</span>{' '}
+                  <span className="text-[var(--wk-muted-fg)]">{enumLabel(t, 'subjectType', e.target.type)}</span>
+                </>
+              ) : (
+                '—'
+              )}
             </Row>
             <Row label={t('admin.colResult')}>
               <ResultBadge result={e.result} />
@@ -133,8 +144,8 @@ export function AuditEventDetail({ eventId, onBack }: { eventId: string; onBack:
             <Row label={t('admin.rbac.colModule')}>{e.module}</Row>
             <Row label={t('admin.audit.scope')}>{scope}</Row>
             <Row label={t('admin.audit.ip')}>{e.ip || '—'}</Row>
-            <Row label={t('admin.audit.userAgent')}>{e.user_agent || '—'}</Row>
-            <Row label={t('app.requestId')}>{e.request_id ? <CopyableValue value={e.request_id} /> : '—'}</Row>
+            <Row label={t('admin.audit.userAgent')}>{e.user_agent ? <span title={e.user_agent}>{describeUserAgent(e.user_agent)}</span> : '—'}</Row>
+            <Row label={t('app.requestId')}>{e.request_id ? <CopyableValue value={e.request_id} full /> : '—'}</Row>
             {e.reason && <Row label={t('admin.audit.reason')}>{e.reason}</Row>}
             {e.batch_id && <Row label={t('admin.audit.batch')}>{e.batch_id}</Row>}
             {e.seq !== undefined && <Row label={t('admin.audit.seq')}>{e.seq}</Row>}

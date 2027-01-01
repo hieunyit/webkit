@@ -413,6 +413,7 @@
       "export": "Export",
       "export_kind": "Export kind",
       "idp": "SSO provider",
+      "machine": "Runner",
       "import": "Import",
       "job": "Job",
       "plugin": "Plugin",

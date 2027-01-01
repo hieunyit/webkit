@@ -28,6 +28,7 @@ import {
   useToast,
   useWebkitForm,
 } from '@hieunyit/webkit-ui';
+import { describeUserAgent } from '../../lib/userAgent';
 
 /** GET /me/login-history (30 ngày gần nhất), phân trang theo page_token. */
 export function LoginHistoryCard() {
@@ -68,7 +69,7 @@ export function LoginHistoryCard() {
                     <span className="font-mono text-[length:var(--wk-text-xs)]">{e.ip}</span>
                   </TableCell>
                   <TableCell className="max-w-[320px] truncate" title={e.user_agent}>
-                    {e.user_agent}
+                    {e.user_agent ? describeUserAgent(e.user_agent) : null}
                   </TableCell>
                 </TableRow>
               ))}

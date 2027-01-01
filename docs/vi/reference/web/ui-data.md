@@ -94,7 +94,8 @@ export function Panel({ items, loading, error }: { items: string[]; loading: boo
 | `StatusDot` | `tone` `success`\|`primary`\|`warning`\|`danger`\|`muted` (mặc định); kiểu `StatusDotTone` |
 | `EnvBadge` | `env`: `prod`/`production`, `staging`/`stg`, còn lại coi là `dev` (`TierEnvironment`) |
 | `PluginStateBadge` | `state` (`PluginState`, mọi giá trị ở `PLUGIN_STATES`), `label`, `title?` |
-| `CopyableValue` | `value`; bấm chép, không kích hoạt `onRowClick` |
+| `Avatar` | `name`, `email`, `size?`: chữ viết tắt trên nền màu cố định theo từng người |
+| `CopyableValue` | `value`; bấm chép, không kích hoạt `onRowClick`. UUID chỉ hiện 8 ký tự đầu; `full` hiện đủ, `iconOnly` (kèm `label?`) chỉ hiện nút. Trong bảng, cột id đặt `meta: { defaultHidden: true }` |
 | `RelativeTime` | `value`, `timeZone?`, `locale?`; rỗng hiện `—` |
 | `SafeExternalLink` | `href`; không phải `http`/`https` thì chỉ vẽ chữ. Kiểm riêng bằng `isSafeHttpUrl` |
 | `Card`, `CardHeader` (`bordered?`), `CardTitle` (`h2`), `CardDescription`, `CardContent`, `CardFooter` | Khối nội dung |

@@ -36,6 +36,8 @@ export const PAIRS = [
     ['fg', `${s}-soft`, TEXT_MIN, `chữ chính trong Alert ${s}`],
     ['muted-fg', `${s}-soft`, TEXT_MIN, `chữ phụ trong Alert ${s} (vd. ghi chú hộp xung đột 412)`],
   ]),
+  // Màu nhận diện (avatar): chữ 12px trên nền nhạt
+  ...[1, 2, 3, 4, 5, 6].map((n) => [`accent-${n}`, `accent-${n}-soft`, TEXT_MIN, `avatar ${n}`]),
   // Nhãn môi trường
   ...['dev', 'staging', 'prod'].flatMap((e) => [
     [`env-${e}`, `env-${e}-bg`, TEXT_MIN, `nhãn ${e}`],

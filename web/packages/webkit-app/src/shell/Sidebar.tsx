@@ -49,14 +49,19 @@ export function Sidebar({
         const active = isActive(pathname, to);
         return (
           <li key={to}>
-            <button
-              type="button"
-              onClick={() => onNavigate(to)}
+            {/* A real link: open in a new tab, copy the address. A plain click stays in the app. */}
+            <a
+              href={to}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                e.preventDefault();
+                onNavigate(to);
+              }}
               aria-current={active ? 'page' : undefined}
               aria-label={compact ? label : undefined}
               title={compact ? label : undefined}
               className={cn(
-                'relative flex min-h-11 lg:min-h-10 w-full items-center gap-3 rounded-[var(--wk-r-2)] px-3 text-left text-[length:var(--wk-text-sm)] transition-[background-color,color] duration-150 motion-reduce:transition-none',
+                'relative flex min-h-11 lg:min-h-10 w-full items-center gap-3 rounded-[var(--wk-r-2)] px-3 text-left text-[length:var(--wk-text-sm)] no-underline transition-[background-color,color] duration-150 motion-reduce:transition-none',
                 compact && 'justify-center px-0',
                 active
                   ? 'bg-[var(--wk-nav-selected)] font-semibold text-[var(--wk-nav-fg)] before:absolute before:bottom-2 before:left-0 before:top-2 before:w-[3px] before:rounded-full before:bg-[var(--wk-nav-accent)]'
@@ -71,7 +76,7 @@ export function Sidebar({
                 aria-hidden="true"
               />
               {!compact && <span className="truncate">{label}</span>}
-            </button>
+            </a>
           </li>
         );
       })}

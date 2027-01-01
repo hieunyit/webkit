@@ -11,6 +11,7 @@ How to upgrade and roll back for each breaking change: [upgrading](docs/en/guide
 
 ### Added
 
+- Web UI: `Avatar` (initials on a colour that stays the same per person, tokens `--wk-accent-1` to `--wk-accent-6` with `-soft` backgrounds) and the `CopyableValue` props `full`, `iconOnly` and `label`.
 - `module.GroupScope`, an optional extension of `ScopeProvider` for a scope kind whose ids are core group ids. Deleting such a group now revokes the `machine_tx` runners enrolled on it in the same transaction, a runner can no longer be enrolled on a missing group, and authentication and renewal refuse a credential whose group is gone. Deleting a group also publishes `scope.deleted` (`{module: "iam", kind: "group", id}`) so plugins can clean their own data. Migration `202612311000`.
 - Web API: add the opt-in `createStrictTypedClient` wrapper to require inputs declared by the core or plugin OpenAPI spec at compile time.
 - Config `policies.step_up` (env `WEBKIT_POLICIES_STEP_UP`): whether admin changes (settings, roles and role bindings, users, service accounts and tokens, SSO, privacy, email templates, your own MFA factors, plugin actions that require it) ask for the MFA code again and open a 15-minute window. `GET /auth/session` returns `is_step_up_required`; the web app hides the re-entry hint when it is false.
@@ -21,6 +22,7 @@ How to upgrade and roll back for each breaking change: [upgrading](docs/en/guide
 
 ### Changed
 
+- Admin UI: raw ids step back behind names. `CopyableValue` shows the first 8 characters of a UUID and still copies the whole value (request ids on errors, secrets and new tokens are shown in full), detail pages have a "Copy ID" button instead of the id, and audit events name the person and show the translated subject type. Browsers read like "Chrome 131 · Windows", with the full user agent on hover. People have avatars in their own colour.
 - Prefer Go 1.27.5 for local builds with automatic toolchain selection. The minimum supported Go version remains 1.26.0.
 
 - **Step-up re-authentication is now off by default** (`policies.step_up: false`): an active session, already signed in with MFA when `policies.mfa_required` is on, makes admin changes without entering the code again, and `403 reauthentication_required` is no longer returned. Set `policies.step_up: true` to keep the previous behaviour. It is a deployment setting only (webkit.yaml or env), not a runtime setting, so a hijacked session cannot change it.
@@ -34,6 +36,7 @@ How to upgrade and roll back for each breaking change: [upgrading](docs/en/guide
 
 ### Fixed
 
+- Web UI: sidebar items are links, so they can be opened in a new tab or have their address copied.
 - Shutdown: when workers used up their 15 s budget, the plugin database pools were closed without any wait. They are now closed together with the main pool, within its 5 s; the total shutdown budget is unchanged.
 - Web accessibility: the section selector that replaces a tab bar on narrow screens is now named "Select section" instead of "Open menu". In the sessions and API token tables of Personal Settings, screen readers now read the labels shown beside the values on narrow screens.
 - Deleting a group now also removes, in the same transaction, the role bindings on plugin scopes backed by that group (`module.GroupScope`), and audits each one (`role_binding.deleted`, cause `group_deleted`). Before, they kept granting access to the plugin data of the deleted group.

@@ -450,7 +450,7 @@ export function ScimSection({ createOpen, onCreateOpenChange }: HubCreateProps) 
       >
         {created?.token && (
           <div className="min-w-0 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-subtle)] p-3 [overflow-wrap:anywhere]">
-            <CopyableValue value={created.token} className="break-all text-[length:var(--wk-text-sm)]" />
+            <CopyableValue value={created.token} full className="break-all text-[length:var(--wk-text-sm)]" />
           </div>
         )}
       </Dialog>
