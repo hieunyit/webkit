@@ -2,8 +2,9 @@
 # Build two real servers and share only disposable PostgreSQL and Redis instances. The old server is the baseline
 # below, the new one is the working tree. Both are tools/contract/testdata/rolling-server (the core, inventory and a
 # fixture plugin with runner routes and a job). Check group CRUD, runner compatibility, job claim and lease takeover,
-# an idempotent retry of a route that must not replay its secret, and image rollback. Rehearse paused enrollment on a
-# separate database and Redis namespace.
+# an idempotent retry of a route that must not replay its secret, and image rollback. Then, on a separate database and
+# Redis namespace, check the fixture's own enrollment switch (ROLLING_ENROLLMENT_GATE) and legacy claim calls on old and
+# new pods. The switch is fixture code: this part does not test a way of pausing enrollment in the product.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # Baseline policy (docs/en/runbook.md): the latest release tag. ROLLING_BASELINE overrides it.
@@ -219,14 +220,14 @@ enroll_fresh() {
     fail "runner $fresh_runner does not have a fresh managed credential"
   echo "enrolled and issued managed credential for runner $fresh_runner on port $port"
 }
-check_paused() {
+check_switch_off() {
   local port=$1 status runner_id
   for runner_id in "$fresh_runner" "$runner"; do
     status=$(request_enrollment "$port" "$runner_id")
-    [[ $status == 503 ]] || fail "paused enrollment for $runner_id on port $port: expected 503, got $status"
+    [[ $status == 503 ]] || fail "fixture enrollment switch off, $runner_id on port $port: expected 503, got $status"
   done
   [[ $(runner_set) == "$saved_runners" && $(issued_count) == "$saved_issuance" ]] ||
-    fail "runner IDs, generations or successful issuance changed with enrollment paused on port $port"
+    fail "runner IDs, generations or successful issuance changed with the fixture enrollment switch off on port $port"
   echo "new enrollment and re-enrollment on port $port: 503, runner IDs and generations unchanged ($saved_runners)"
 }
 
@@ -355,9 +356,9 @@ wait_sql "$(job_state "$rolled")" "succeeded 1"
 [[ $(sql -c "$schema_version") == "$new_schema" ]] || fail "rollback changed the schema"
 stop_server "$old_pid"
 
-echo "== paused enrollment rehearsal: separate database and Redis namespace"
-sql -c 'CREATE DATABASE webkit_paused'
-database=webkit_paused
+echo "== fixture enrollment switch off, legacy claims: separate database and Redis namespace"
+sql -c 'CREATE DATABASE webkit_switch_off'
+database=webkit_switch_off
 redis_db=1
 seed_baseline
 saved_runners=$(runner_set)
@@ -365,35 +366,35 @@ saved_issuance=$(issued_count)
 [[ $saved_runners =~ ^${runner}:[0-9]+$ ]] || fail "unexpected baseline runner set: $saved_runners"
 start old "$old"
 old_pid=$pid
-echo "== paused before migration"
-check_paused "$old"
+echo "== switch off, before migration"
+check_switch_off "$old"
 claim "$old"
 stop_server "$old_pid"
 migrate new
-[[ $(sql -c "$schema_version") == "$new_schema" ]] || fail "paused upgrade did not reach $new_schema"
+[[ $(sql -c "$schema_version") == "$new_schema" ]] || fail "switch-off upgrade did not reach $new_schema"
 start new "$new"
 new_pid=$pid
 start old "$old"
 old_pid=$pid
-echo "== paused with mixed versions"
-check_paused "$new"
-check_paused "$old"
+echo "== switch off, mixed versions"
+check_switch_off "$new"
+check_switch_off "$old"
 claim "$new"
 claim "$old"
 stop_server "$old_pid"
 stop_server "$new_pid"
-echo "== paused after image rollback"
+echo "== switch off, after image rollback"
 start old "$old"
 old_pid=$pid
-check_paused "$old"
+check_switch_off "$old"
 claim "$old"
-[[ $(sql -c "$schema_version") == "$new_schema" ]] || fail "paused rollback changed the schema"
+[[ $(sql -c "$schema_version") == "$new_schema" ]] || fail "switch-off rollback changed the schema"
 stop_server "$old_pid"
 
 echo "== resume on the candidate after closing the $baseline rollback window"
 start new "$new"
 new_pid=$pid
-check_paused "$new"
+check_switch_off "$new"
 touch "$tmp/enrollment-new"
 enroll_fresh "$new"
 claim "$new" "$fresh_runner" "$fresh_token" fresh 204

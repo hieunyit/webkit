@@ -85,7 +85,8 @@ func (p *plugin) claim(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// enroll is the fixture's only issuance path. The script controls its availability on all replicas.
+// enroll is the fixture's only issuance path. The 503 below is a switch of this fixture, not a product feature: the
+// script turns it on and off for each server with the file named by ROLLING_ENROLLMENT_GATE.
 func (p *plugin) enroll(w http.ResponseWriter, r *http.Request) {
 	if _, err := os.Stat(os.Getenv("ROLLING_ENROLLMENT_GATE")); err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)

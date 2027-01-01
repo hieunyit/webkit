@@ -229,17 +229,21 @@ func TestPluginPoolDirectClose(t *testing.T) {
 	}
 }
 
-// Observe the exact context passed to the pool closer when the last module
-// has exhausted the worker budget. App.Close must not grant it another wait.
+// Observe the context passed to the pool closer when the last module has
+// exhausted the worker budget. App.Close must not drain a second time.
 type drainObserver struct {
 	plugins.SharedDeps
 	calls int
 	err   error
+	left  time.Duration // time left on the context; 0 without a deadline
 }
 
 func (d *drainObserver) Close(ctx context.Context) error {
 	d.calls++
 	d.err = ctx.Err()
+	if deadline, ok := ctx.Deadline(); ok {
+		d.left = time.Until(deadline)
+	}
 	return d.err
 }
 
@@ -249,9 +253,9 @@ func (slowCloser) Name() string                    { return "slowcloser" }
 func (slowCloser) Close(ctx context.Context) error { <-ctx.Done(); return nil }
 
 func TestPluginPoolExpiredWorkers(t *testing.T) {
-	old := workerShutdownTimeout
-	workerShutdownTimeout = 100 * time.Millisecond
-	t.Cleanup(func() { workerShutdownTimeout = old })
+	oldWorker, oldPool := workerShutdownTimeout, poolCloseTimeout
+	workerShutdownTimeout, poolCloseTimeout = 100*time.Millisecond, 2*time.Second
+	t.Cleanup(func() { workerShutdownTimeout, poolCloseTimeout = oldWorker, oldPool })
 	cfg := &config.Config{}
 	cfg.HTTP.Addr = "127.0.0.1:0"
 	a := New(cfg).Use(slowCloser{})
@@ -266,7 +270,10 @@ func TestPluginPoolExpiredWorkers(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.Close()
-	if observer.calls != 1 || !errors.Is(observer.err, context.DeadlineExceeded) {
-		t.Fatalf("plugin closes=%d, budget error=%v", observer.calls, observer.err)
+	if observer.calls != 1 || observer.err != nil {
+		t.Fatalf("plugin closes=%d, context error=%v, want one drain with a live context", observer.calls, observer.err)
+	}
+	if observer.left <= workerShutdownTimeout || observer.left > poolCloseTimeout {
+		t.Fatalf("plugin pool wait=%v, want its own budget of at most %v", observer.left, poolCloseTimeout)
 	}
 }
