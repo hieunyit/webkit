@@ -207,6 +207,30 @@ test('TestP_P3_sync_errors: schema, id, compat, requires (missing, cycle) are re
   }
 });
 
+test('TestP_P3_check_capabilities_snapshot: a stale or hand-edited plugins.capabilities.json fails the gate', () => {
+  // A deploy whose snapshot differs from the compiled manifest starts the plugin pending_approval with only the old
+  // capabilities; the gate must catch it before the build.
+  const root = makeRepo();
+  try {
+    newPlugin(root, 'notes');
+    sync(root, { genApi: false, log: quiet });
+    checkGenerated(root, { apiCheck: false });
+    const yml = 'plugins/notes/plugin.yaml';
+    const before = read(root, yml);
+    write(root, yml, before.replace('capabilities:\n', 'capabilities:\n  egress: [{ host: api.example.com, ports: [443] }]\n'));
+    assert.notEqual(read(root, yml), before);
+    assert.throws(() => checkGenerated(root, { apiCheck: false }), /plugins\.capabilities\.json is out of date/);
+    sync(root, { genApi: false, log: quiet });
+    checkGenerated(root, { apiCheck: false });
+    const caps = JSON.parse(read(root, 'plugins.capabilities.json'));
+    caps.plugins.notes.capabilities = { ...(caps.plugins.notes.capabilities || {}), egress: [{ host: 'evil.example.com', ports: [443] }] };
+    write(root, 'plugins.capabilities.json', JSON.stringify(caps, null, 2) + '\n');
+    assert.throws(() => checkGenerated(root, { apiCheck: false }), /plugins\.capabilities\.json is out of date/);
+  } finally {
+    rm(root);
+  }
+});
+
 test('TestP_P3_check_generated: stale generated files and tree changes fail the gate', () => {
   const root = makeRepo();
   try {
