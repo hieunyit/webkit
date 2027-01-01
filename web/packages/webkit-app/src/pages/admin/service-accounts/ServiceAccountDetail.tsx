@@ -61,7 +61,7 @@ export function ServiceAccountDetail({ accountId, onClose }: { accountId: string
   const refresh = () => qc.invalidateQueries({ queryKey: ['admin', 'service-accounts'] });
   const load = () => api.GET('/service-accounts/{service_account_id}', { path: { service_account_id: accountId } }); // nạp ETag cho If-Match
 
-  const editForm = useWebkitForm(editSchema, { defaultValues: { name: '', description: '' } });
+  const editForm = useWebkitForm(editSchema, { defaultValues: { name: '', description: '' }, draftKey: `service-account:${accountId}`, draftAfterReset: true });
   const disableForm = useWebkitForm(disableSchema, { defaultValues: { reason: '' } });
 
   // UI-07: SA không có trường version nên chụp ETag (cache của GET chi tiết) lúc mở form; 412 -> hộp so sánh chuẩn.

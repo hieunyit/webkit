@@ -7,6 +7,7 @@ export * from './api/errors';
 export * from './api/errorText';
 export * from './api/client';
 export * from './auth/AuthContext';
+export * from './auth/sessionEvents';
 export * from './permissions/PermissionContext';
 export * from './modules/types';
 export * from './modules/defineModule';

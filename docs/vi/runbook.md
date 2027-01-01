@@ -8,7 +8,7 @@ Tham chiếu: spec mục 3.11, 9.4, 9.5. Mọi lệnh dưới đây dùng binary
 | 8080 (`http`) | `/api/v1`, SPA, `/healthz`, `/api/docs` | Ingress |
 | 9090 (`ops`) | `/metrics`, `/readyz`, `/healthz` | Chỉ Prometheus + kubelet (NetworkPolicy); Ingress không route tới |
 
-Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-admin EMAIL [TÊN]` (hoặc `--name TÊN`), `reset-mfa EMAIL`, `anonymize-copy --confirm-database=TÊN_DB [--allow-quarantine-left]`, `maintenance on|off|status`, `audit-verify [--json] [--anchor SEQ:HASH] [--legacy-before SEQ] [--first-seq SEQ] [--accept-gap PREV:NEXT] [--accept-unchained N]` ([kiểm chuỗi hash audit](guides/audit-hash-chain.md#kiểm-chuỗi), chỉ đọc), `routes`.
+Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-admin EMAIL [TÊN]` (hoặc `--name TÊN`), `reset-mfa EMAIL`, `anonymize-copy --confirm-database=TÊN_DB [--allow-quarantine-left]`, `maintenance on|off|status`, `audit-verify [--json] [--anchor SEQ:HASH] [--legacy-before SEQ] [--first-seq SEQ] [--accept-gap PREV:NEXT] [--accept-unchained N]` ([kiểm chuỗi hash audit](guides/audit-hash-chain.md#kiểm-chuỗi), chỉ đọc), `budget [--offline] [--json]` (kế hoạch kết nối, [mục 10.1](#kiểm-ngân-sách-kết-nối-trước-khi-triển-khai)), `routes`.
 Đổi cổng ops bằng `WEBKIT_SERVER_OPS_ADDR` (`-` = gộp vào cổng chính, chỉ dùng khi dev).
 
 **Chế độ bảo trì (`core.maintenance`):** khi bật, mọi request ghi trả 503 `is_maintenance: true`, trừ super admin đã đăng nhập. Request đọc (GET, HEAD, dataset query) **không** bị chặn, kể cả của user thường đang có phiên. Chỉ super admin đăng nhập được trong lúc bảo trì. Các bước đăng nhập và đăng xuất được middleware cho qua để super admin chưa có phiên đăng nhập được: `POST /auth/sessions`, `POST /auth/sessions/current:verifyMfa|enrollMfa|confirmMfa|webauthnChallenge`, `DELETE /auth/sessions/current`, `POST /auth/sso/{id}/backchannel-logout`. Danh sách so khớp đúng method và path đã escape, phân biệt hoa thường. Cách viết khác (mã hoá `%xx`, chữ hoa, `//`) không được miễn. Sau khi mật khẩu đúng, user không phải super admin nhận 503 `is_maintenance`. Sai mật khẩu vẫn trả 401 như thường, nên câu trả lời không lộ ai là super admin. User bị từ chối không được tạo phiên, không ghi `login_events`, `last_login_at` hay MFA factor. Các bước MFA kiểm cùng quy tắc. SSO callback (`GET /auth/sso/{id}/callback`) cũng chỉ cho super admin: user khác về `/login?error=unavailable`, không tạo tài khoản JIT, không tạo phiên hay liên kết danh tính. Mọi đường `/auth` khác vẫn bị chặn: đặt lại mật khẩu, lời mời, đổi email, reauthenticate, xác nhận liên kết SSO, machine enrollment/renewal.
@@ -367,6 +367,34 @@ Xử lý `WebkitDBPoolWaiting`:
 3. Nếu tải thật sự tăng: tăng `config.db.max_conns` hoặc `replicaCount`. Tổng kết nối là `(replicaCount + 1) x (max_conns + LISTEN + pool privacy + Σ pool plugin) + db.reserved_conns`, phải nhỏ hơn `max_connections` của Postgres (hoặc pool PgBouncer), chừa khoảng 20%. Server tự tính lúc khởi động (`webkit_db_connection_budget_ratio`, alert WebkitDBConnectionBudgetHigh) và từ chối chạy khi vượt 100% trừ khi `db.allow_overcommit`. Xem docs/PERF.md mục "Sizing"; quá trần thì dùng PgBouncer (docs/en/guides/pgbouncer.md).
 4. Nếu chỉ pool của một plugin chờ (`webkit_db_pool_wait_*{plugin="<id>"}`): tăng `limits.db_pool` trong plugin.yaml (trần `plugins.max_db_pool`) hoặc tối ưu truy vấn của plugin; tải DB theo role xem trong `pg_stat_statements` (docs/en/guides/pgbouncer.md mục Observability).
 5. `canceled_acquire` tăng mà DB vẫn rảnh: kiểm `statement_timeout` và mạng tới DB (health check `db.health_check_period`).
+
+#### Kiểm ngân sách kết nối trước khi triển khai
+`webkit budget` in đúng kế hoạch mà `serve` kiểm lúc khởi động, theo cấu hình của bản mới (`webkit.yaml`, env và các
+plugin được biên dịch vào), để bắt được lần triển khai sẽ không khởi động nổi trước khi rollout:
+
+```sh
+webkit budget            # đọc max_connections và CONNECTION LIMIT của role app, chỉ đọc
+webkit budget --offline  # không kết nối: chỉ in tổng dự kiến
+webkit budget --json     # một object JSON: per_pod, total, server_limit, role_total, ratio, result
+```
+
+Lệnh trả lỗi khi kế hoạch vượt 100% và `db.allow_overcommit` tắt, giống `serve`; trên 80% thì in cảnh báo và thoát 0.
+Đặt `db.expected_replicas` (env `WEBKIT_DB_EXPECTED_REPLICAS`) bằng số pod lớn nhất có thể chạy cùng lúc. Chart Helm đặt nó bằng
+`replicaCount + 1` (pod tăng thêm khi rolling update) nếu không đặt `config.db.expected_replicas`; khi bật autoscaling, đặt
+giá trị đó bằng `maxReplicas + 1`.
+
+Pool mặc định của mỗi plugin theo `tier` (`limits.db_pool` trong `plugin.yaml` ghi đè; cả hai bị kẹp ở
+`plugins.max_db_pool`, mặc định 8). Plugin `remote` không mở pool trong app:
+
+| `tier` | `db_pool` mặc định |
+|---|---|
+| `light` | 2 |
+| `standard` (mặc định) | 4 |
+| `heavy` | `plugins.max_db_pool` (8) |
+
+Mỗi pod: `db.max_conns` (10) + LISTEN (1, hoặc 2 khi có plugin) + pool privacy (khi đặt `db.privacy_url`) + pool của các
+plugin. Ví dụ: 3 pod, pool lõi mặc định và hai plugin `standard` cho 3 × (10 + 2 + 4 + 4) + `db.reserved_conns` (3) = 63
+kết nối, tức 65% của một Postgres có `max_connections` 100 và 3 kết nối dành cho superuser.
 
 ### Plugin bị ngắt hoặc lỗi
 Trạng thái plugin xem ở trang Quản trị › Hệ thống › Plugin, hoặc gọi `GET /api/v1/plugins`. Metric nằm ở hàng "Plugin" của dashboard. Lõi luôn tiếp tục chạy; plugin chỉ bị chặn (route trả 404 `plugin_disabled`, job và event được giữ lại).

@@ -8,7 +8,7 @@ Reference: spec sections 3.11, 9.4, 9.5. Every command below uses the binary in 
 | 8080 (`http`) | `/api/v1`, SPA, `/healthz`, `/api/docs` | Ingress |
 | 9090 (`ops`) | `/metrics`, `/readyz`, `/healthz` | Only Prometheus + kubelet (NetworkPolicy); the Ingress does not route to it |
 
-CLI commands: `serve` (default), `migrate`, `partitions [--drop]`, `create-admin EMAIL [NAME]` (or `--name NAME`), `reset-mfa EMAIL`, `anonymize-copy --confirm-database=DB_NAME [--allow-quarantine-left]`, `maintenance on|off|status`, `audit-verify [--json] [--anchor SEQ:HASH] [--legacy-before SEQ] [--first-seq SEQ] [--accept-gap PREV:NEXT] [--accept-unchained N]` ([checking the audit hash chain](guides/audit-hash-chain.md#checking-the-chain), read-only), `routes`.
+CLI commands: `serve` (default), `migrate`, `partitions [--drop]`, `create-admin EMAIL [NAME]` (or `--name NAME`), `reset-mfa EMAIL`, `anonymize-copy --confirm-database=DB_NAME [--allow-quarantine-left]`, `maintenance on|off|status`, `audit-verify [--json] [--anchor SEQ:HASH] [--legacy-before SEQ] [--first-seq SEQ] [--accept-gap PREV:NEXT] [--accept-unchained N]` ([checking the audit hash chain](guides/audit-hash-chain.md#checking-the-chain), read-only), `budget [--offline] [--json]` (the connection plan, [section 10.1](#checking-the-connection-budget-before-a-deploy)), `routes`.
 Change the ops port with `WEBKIT_SERVER_OPS_ADDR` (`-` = merge it into the main port, for dev only).
 
 **Maintenance mode (`core.maintenance`):** while it is on, every write request returns 503 `is_maintenance: true`, except for a signed-in super admin. Read requests (GET, HEAD, dataset query) are **not** blocked, even for normal users with a session. Only super admins can sign in during maintenance. The middleware lets the sign-in and sign-out steps through so that a super admin without a session can sign in: `POST /auth/sessions`, `POST /auth/sessions/current:verifyMfa|enrollMfa|confirmMfa|webauthnChallenge`, `DELETE /auth/sessions/current`, `POST /auth/sso/{id}/backchannel-logout`. The list matches the exact method and escaped path, case-sensitively. Other spellings (`%xx` encoding, upper case, `//`) are not exempt. After a correct password, a user who is not a super admin gets 503 `is_maintenance`. A wrong password still returns 401 as usual, so the answer does not reveal who is a super admin. A refused user gets no session, and no `login_events`, `last_login_at` or MFA factor is written. The MFA steps apply the same rule. The SSO callback (`GET /auth/sso/{id}/callback`) is also for super admins only: other users go to `/login?error=unavailable`, and no JIT account, session or identity link is created. Every other `/auth` path stays blocked: password reset, invitations, email change, reauthenticate, SSO link confirmation, machine enrollment/renewal.
@@ -367,6 +367,34 @@ Handling `WebkitDBPoolWaiting`:
 3. When the load really has grown: raise `config.db.max_conns` or `replicaCount`. The total is `(replicaCount + 1) x (max_conns + LISTEN + privacy pool + Σ plugin pools) + db.reserved_conns`, and must stay below Postgres's `max_connections` (or the PgBouncer pool), with about 20% to spare. The server computes this at startup (`webkit_db_connection_budget_ratio`, alert WebkitDBConnectionBudgetHigh) and refuses to run above 100% unless `db.allow_overcommit` is set. See "Sizing" in docs/PERF.md; past the ceiling, use PgBouncer (docs/en/guides/pgbouncer.md).
 4. When only one plugin's pool is waiting (`webkit_db_pool_wait_*{plugin="<id>"}`): raise `limits.db_pool` in plugin.yaml (up to `plugins.max_db_pool`) or optimize the plugin's queries; see the DB load per role in `pg_stat_statements` (docs/en/guides/pgbouncer.md, Observability).
 5. When `canceled_acquire` rises while the DB is idle: check `statement_timeout` and the network to the DB (health check `db.health_check_period`).
+
+#### Checking the connection budget before a deploy
+`webkit budget` prints the same plan that `serve` checks at start, with the configuration of the new release (its
+`webkit.yaml`, env and compiled plugins), so a deploy that would not start can be caught before it is rolled out:
+
+```sh
+webkit budget            # reads max_connections and the app role's CONNECTION LIMIT, read-only
+webkit budget --offline  # no connection: only the planned total
+webkit budget --json     # one JSON object: per_pod, total, server_limit, role_total, ratio, result
+```
+
+It exits with an error when the plan is above 100% and `db.allow_overcommit` is off, like `serve`; above 80% it prints a
+warning and exits 0. Set `db.expected_replicas` (env `WEBKIT_DB_EXPECTED_REPLICAS`) to the largest number of pods that
+can run at once. The Helm chart sets it to `replicaCount + 1` (the rolling-update surge) unless
+`config.db.expected_replicas` is given; with autoscaling, give `maxReplicas + 1` there.
+
+Default pool per plugin by `tier` (`limits.db_pool` in `plugin.yaml` overrides it; both are capped by
+`plugins.max_db_pool`, default 8). A `remote` plugin opens no pool in the app:
+
+| `tier` | Default `db_pool` |
+|---|---|
+| `light` | 2 |
+| `standard` (default) | 4 |
+| `heavy` | `plugins.max_db_pool` (8) |
+
+Per pod: `db.max_conns` (10) + LISTEN (1, or 2 with plugins) + privacy pool (when `db.privacy_url` is set) + the plugin
+pools. Example: 3 pods, the default core pool and two `standard` plugins give 3 × (10 + 2 + 4 + 4) + `db.reserved_conns`
+(3) = 63 connections, 65% of a Postgres with `max_connections` 100 and 3 superuser connections reserved.
 
 ### A plugin is tripped or failed
 See a plugin's state on the page Administration › System › Plugins, or call `GET /api/v1/plugins`. The metrics are in the "Plugin" row of the dashboard. The core always keeps running; only the plugin is blocked (its routes return 404 `plugin_disabled`, jobs and events are kept).

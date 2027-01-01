@@ -1,5 +1,5 @@
 import type { AnyRouter } from '@tanstack/react-router';
-import type { createWebkitI18n, WebkitApiClient } from '@hieunyit/webkit-core';
+import { SESSION_LOST_EVENT, type createWebkitI18n, type WebkitApiClient } from '@hieunyit/webkit-core';
 import { pushResolver } from '../lib/resolverQueue';
 import type { SessionState } from './sessionState';
 
@@ -22,6 +22,8 @@ export function installApiHooks({
     onUnauthenticated: () => {
       const loc = router.state.location;
       if (!loc.pathname.startsWith('/login') && !loc.pathname.startsWith('/session-expired')) {
+        // Forms with a draftKey keep their unsaved edits for after the new sign-in (useWebkitForm).
+        window.dispatchEvent(new Event(SESSION_LOST_EVENT));
         void router.navigate({
           to: session.unauthTarget(),
           search: { return_to: `${loc.pathname}${loc.searchStr ?? ''}` } as any,

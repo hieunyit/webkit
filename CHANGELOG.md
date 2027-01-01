@@ -12,6 +12,7 @@ How to upgrade and roll back for each breaking change: [upgrading](docs/en/guide
 ### Added
 
 - Helm PrometheusRule: `WebkitPluginPendingApproval` (warning) when a compiled plugin has waited 15 minutes for approval of new capabilities; runbook entry in en/vi.
+- `webkit budget [--offline] [--json]` prints the Postgres connection plan that `serve` checks at start, so a deploy that would not start is caught first; the runbook (section 10.1) gains a default pool table per plugin tier.
 - Web UI: `Avatar` (initials on a colour that stays the same per person, tokens `--wk-accent-1` to `--wk-accent-6` with `-soft` backgrounds) and the `CopyableValue` props `full`, `iconOnly` and `label`.
 - `module.GroupScope`, an optional extension of `ScopeProvider` for a scope kind whose ids are core group ids. Deleting such a group now revokes the `machine_tx` runners enrolled on it in the same transaction, a runner can no longer be enrolled on a missing group, and authentication and renewal refuse a credential whose group is gone. Deleting a group also publishes `scope.deleted` (`{module: "iam", kind: "group", id}`) so plugins can clean their own data. Migration `202612311000`.
 - Web API: add the opt-in `createStrictTypedClient` wrapper to require inputs declared by the core or plugin OpenAPI spec at compile time.
