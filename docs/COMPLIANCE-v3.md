@@ -1,7 +1,7 @@
 # Báo cáo tuân thủ thiết kế webkit 1.0 — lần 3 (C3)
 
 - Ngày kiểm: 2026-12-11, sau đợt F (F1–F4) và G (G1a–G7c). Bản trước: `docs/COMPLIANCE-v1.md` (63,7 %), `docs/COMPLIANCE-v2.md` (75,8 %).
-- Kiểm toán **chỉ đọc**, độc lập. `docs/internal/progress/*.md`, `SECURITY-REVIEW.md`, `PERF.md`, `CONVENTIONS.md` chỉ dùng để biết agent tuyên bố gì; mọi mục đổi điểm đã được đối chiếu lại bằng file:dòng.
+- Kiểm toán **chỉ đọc**, độc lập. ghi chú tiến độ nội bộ, `SECURITY-REVIEW.md`, `PERF.md`, `CONVENTIONS.md` chỉ dùng để biết agent tuyên bố gì; mọi mục đổi điểm đã được đối chiếu lại bằng file:dòng.
 - Chấm lại **đúng 333 hạng mục của v2**, cùng cấu trúc, ký hiệu và trọng số. **Đ** = Đạt (1), **MP** = Một phần (0,5), **T** = Thiếu, **S** = Sai (0). Một mục chỉ Đ khi đáp ứng đủ đặc tả; thiếu một phần nêu trong spec thì giữ MP.
 - Cách đánh số: v1/v2 tái dựng một số bảng (td). Các hàng gộp (ví dụ "IAM-01..07, 09, 10") giữ nguyên gộp như v2; số mục theo bảng tóm tắt.
 

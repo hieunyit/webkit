@@ -85,6 +85,4 @@ Quyết định, số đo và lịch sử của dự án. Mỗi file chỉ có m
 | [Quyết định còn mở của plan v2](../architecture/v2-open-decisions.md) | tiếng Việt |
 | [Kế hoạch thiết kế](../plans/README.md) | có file tiếng Việt, có file tiếng Anh |
 | [Kế hoạch cải tiến](../improvement/README.md) | tiếng Việt |
-| [Nhật ký công việc](../internal/progress/README.md) | tiếng Việt |
-| [Ghi chú review ngoài](../internal/review-ext/README.md) | tiếng Việt |
 | [Lưu trữ](../archive/README.md) | tiếng Việt |
