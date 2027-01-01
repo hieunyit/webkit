@@ -259,6 +259,9 @@ func (a *App) applyLimits() { pagination.SetMaxPageSize(a.cfg.Limits.PageSizeMax
 
 // Close stops app-lifetime tasks and releases the DB pool. It waits at most
 // poolCloseTimeout in total for plugin and main pool connections.
+//
+// Close is final: only the first call releases anything. Do not call Build, Start or Serve again on a closed App:
+// a later Close does nothing, so whatever they opened would stay open. Create another App with New instead.
 func (a *App) Close() {
 	a.closeOnce.Do(a.closeResources)
 }
@@ -294,8 +297,9 @@ func (a *App) Deps() module.Deps { return a.deps }
 func (a *App) Registry() module.Registry { return a.reg }
 
 // Shutdown budget after SIGTERM, each step bounded on its own: server.shutdown_delay (/readyz 503, still serving), then
-// requests, workers, the bulk-read flush (5s), the pool and the trace exporter (5s). Delay + shutdownBudget must fit
-// terminationGracePeriodSeconds (Helm checks it: deploy/helm/webkit/templates/_helpers.tpl).
+// requests, workers (the plugin pool drain shares this step; with less than poolCloseTimeout left it moves to the
+// pool step), the bulk-read flush (5s), the pool and the trace exporter (5s). Delay + shutdownBudget
+// must fit terminationGracePeriodSeconds (Helm checks it: deploy/helm/webkit/templates/_helpers.tpl).
 var (
 	httpShutdownTimeout   = 15 * time.Second
 	workerShutdownTimeout = 15 * time.Second
@@ -406,7 +410,11 @@ func (a *App) Serve(ctx context.Context) error {
 			}
 		}
 	}
-	a.closePlugins(workerCtx) // share the remaining worker budget, even if already exhausted
+	// The plugin pools share the worker budget. With less than poolCloseTimeout of it left, leave them to Close (serve
+	// defers it): it drains them together with the main pool within poolCloseTimeout, so the total budget is unchanged.
+	if deadline, ok := workerCtx.Deadline(); !ok || time.Until(deadline) >= poolCloseTimeout {
+		a.closePlugins(workerCtx)
+	}
 	return runErr
 }
 
