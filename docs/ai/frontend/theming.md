@@ -16,6 +16,7 @@ Dạng đầu dùng [preset Tailwind](../../../web/tailwind.preset.js) (`bg-wk-s
 | Nền, chữ | `--wk-bg`, `--wk-surface`, `--wk-subtle`, `--wk-fg`, `--wk-muted-fg` |
 | Viền | `--wk-border` (trang trí), `--wk-control-border` (ô nhập, đủ tương phản) |
 | Ý nghĩa | `primary`, `success`, `warning`, `danger`, mỗi loại có `-fg` và `-soft` |
+| Nhận diện | `--wk-accent-1` đến `--wk-accent-6`, mỗi màu có `-soft` (`<Avatar>`); không dùng để chỉ trạng thái |
 | Môi trường | `--wk-env-dev`, `-staging`, `-prod` (dùng `<EnvBadge>`) |
 | Chữ | `--wk-text-xs` (12px) đến `--wk-text-3xl`, `--wk-font-sans`, `--wk-font-mono` |
 

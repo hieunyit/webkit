@@ -31,6 +31,7 @@ import {
 import {
   Button,
   EnvBadge,
+  Avatar,
   PageContainer,
 } from '@hieunyit/webkit-ui';
 import { ADMIN_ACCESS } from './adminAccess';
@@ -53,15 +54,13 @@ function SidebarFallback({ collapsed }: { collapsed: boolean }) {
   );
 }
 
-function UserMenuTrigger({ initials, label }: { initials: string; label: string }) {
+function UserMenuTrigger({ name, email, label }: { name?: string; email?: string; label: string }) {
   return (
     <button
       type="button"
       className="inline-flex h-9 items-center gap-2 rounded-[var(--wk-r-2)] pl-1 pr-2 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)]"
     >
-      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--wk-primary-soft)] text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-primary)]">
-        {initials}
-      </span>
+      <Avatar name={name} email={email} size="sm" />
       <span className="sr-only">{label}</span>
       <ChevronDown className="h-3.5 w-3.5 text-[var(--wk-muted-fg)]" aria-hidden="true" />
     </button>
@@ -166,15 +165,6 @@ function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName.toLowerCase();
   return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
-}
-
-function getInitials(name?: string, email?: string): string {
-  const source = (name || email || 'U').trim();
-  const parts = source.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
-  }
-  return source.slice(0, 2).toUpperCase();
 }
 
 export function AppShell({
@@ -377,7 +367,6 @@ export function AppShell({
     return routeTitles.get(parts.join('/'));
   };
   const segments = location.pathname.split('/').filter(Boolean);
-  const initials = getInitials(user?.name, user?.email);
   const brandLetter = (brand.name || 'W').trim().charAt(0).toUpperCase();
   const breadcrumbItems: BreadcrumbItem[] = segments.map((seg, index) => {
     const path = `/${segments.slice(0, index + 1).join('/')}`;
@@ -444,8 +433,8 @@ export function AppShell({
         }
         actionsSlot={<Slot name="topbar.actions" />}
         userMenu={
-          <Suspense fallback={<UserMenuTrigger initials={initials} label={t('nav.userMenu')} />}>
-            <UserMenu initials={initials} />
+          <Suspense fallback={<UserMenuTrigger name={user?.name} email={user?.email} label={t('nav.userMenu')} />}>
+            <UserMenu />
           </Suspense>
         }
         onHome={() => void navigate({ to: '/' })}

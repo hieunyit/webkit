@@ -145,7 +145,7 @@ function setup(
   return { calls, container: r.container, i18n };
 }
 
-const helloLinks = () => screen.queryAllByRole('button', { name: 'Hello' });
+const helloLinks = () => screen.queryAllByRole('link', { name: 'Hello' });
 
 afterEach(() => {
   vi.restoreAllMocks();

@@ -74,10 +74,10 @@ describe('inventory module with @hieunyit/webkit-testkit', () => {
     expect(await screen.findByRole('heading', { name: item.name })).toBeInTheDocument();
     expect(breadcrumb()).toHaveTextContent('Chi tiết tài nguyên');
     expect(screen.getByText('Cơ sở dữ liệu')).toBeInTheDocument();
-    expect(screen.getByText(item.id)).toBeInTheDocument();
+    expect(screen.queryByText(item.id)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sửa tài nguyên' })).not.toBeInTheDocument();
     expect(r.api.calls).toEqual(expect.arrayContaining([expect.objectContaining({ method: 'GET', path: `/resources/${item.id}` })]));
-    await user.click(screen.getByRole('button', { name: new RegExp(item.id) }));
+    await user.click(screen.getByRole('button', { name: `Sao chép ID ${item.id}` }));
     expect(await navigator.clipboard.readText()).toBe(item.id);
 
     await user.click(screen.getByRole('button', { name: 'Về danh sách tài nguyên' }));

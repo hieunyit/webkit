@@ -70,7 +70,7 @@ Query key `detail` và `list` cùng bắt đầu bằng `['tickets']`, nên mộ
 |---|---|
 | `title`, `subtitle`, `avatar`, `statusBadge`, `banner` | Phần đầu trang |
 | `onBack`, `backLabel` | Nút quay lại (bắt buộc có `onBack`) |
-| `copyableId` | Hiện id kèm nút chép |
+| `copyableId` | Nút "Sao chép ID"; id không hiện trên trang |
 | `actions`, `aside` | Nút thao tác và cột phụ |
 | `children` hoặc `tabs` | Một phần, hoặc nhiều tab (`TabItem[]`); `activeTab`, `onTabChange` để giữ tab trên URL |
 | `history` | `{ events, isLoading, error, onRetry, actionLabel }`: dòng thời gian audit |

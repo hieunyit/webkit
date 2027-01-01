@@ -506,7 +506,7 @@ export function DetailPage({
                           {ev.actor.name || (ev.actor.id ? `${ev.actor.id.slice(0, 8)}…` : '') || t('admin.audit.system', { defaultValue: 'system' })}
                         </span>
                       </div>
-                      {ev.request_id && <CopyableValue value={ev.request_id} />}
+                      {ev.request_id && <CopyableValue value={ev.request_id} iconOnly />}
                     </div>
                     <RelativeTime value={ev.occurred_at} className="text-[length:var(--wk-text-xs)]" />
                   </div>
@@ -538,7 +538,7 @@ export function DetailPage({
             <div className="flex flex-wrap items-center gap-2 text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
               {subtitle && <span className="[overflow-wrap:anywhere]">{subtitle}</span>}
               {subtitle && copyableId && <span aria-hidden="true" className="max-sm:hidden">·</span>}
-              {copyableId && <CopyableValue value={copyableId} />}
+              {copyableId && <CopyableValue value={copyableId} iconOnly label={t('app.copyId')} />}
             </div>
           )}
         </div>

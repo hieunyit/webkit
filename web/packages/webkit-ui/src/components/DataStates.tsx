@@ -152,7 +152,7 @@ export function ErrorState({ error, title, onRetry, compact = false }: ErrorStat
       )}
       {requestId && (
         <div className="flex items-center gap-1.5 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
-          <CopyableValue value={requestId} />
+          <CopyableValue value={requestId} full />
         </div>
       )}
       {onRetry && (

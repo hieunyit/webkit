@@ -171,11 +171,21 @@ function TargetCell({ event }: { event: AuditEvent }) {
   );
 }
 
-/** Người thực hiện: tên lúc xảy ra sự kiện; tên đã bị xoá (ẩn danh hoá) thì 8 ký tự đầu của id. */
+/**
+ * Tên người thực hiện. Sự kiện có thể thiếu tên (đăng nhập thất bại, tên đã ẩn danh hoá): khi đó dùng tên đối tượng nếu
+ * chính họ là đối tượng, rồi email, cuối cùng mới tới loại chủ thể kèm 8 ký tự đầu của id.
+ */
+export function actorLabel(event: AuditEvent, t: Parameters<typeof enumLabel>[0]): string {
+  const { name, id, email, type } = event.actor;
+  if (name) return name;
+  if (!id) return String(t('admin.audit.system'));
+  const self = event.target?.id === id ? event.target.name : undefined;
+  return (self && !UUID_RE.test(self) ? self : undefined) || email || `${enumLabel(t, 'subjectType', type)} ${id.slice(0, 8)}…`;
+}
+
 function ActorCell({ event }: { event: AuditEvent }) {
   const { t } = useTranslation('core');
-  const { name, id } = event.actor;
-  return <span title={id ?? undefined}>{name || (id ? `${id.slice(0, 8)}…` : t('admin.audit.system'))}</span>;
+  return <span title={event.actor.id ?? undefined}>{actorLabel(event, t)}</span>;
 }
 
 export function AuditSection() {

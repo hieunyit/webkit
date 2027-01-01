@@ -31,6 +31,7 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  Avatar,
   ConfirmDialog,
   CopyableValue,
   DetailPage,
@@ -72,15 +73,6 @@ import { EffectivePermissionsTab, OwnershipsCard, UserOverviewTab, UserSessionsT
 const inviteSchema = UserInviteRequestSchema.pick({ email: true, name: true });
 const groupSchema = CreateGroupBodySchema;
 const saSchema = CreateServiceAccountBodySchema;
-
-function getInitials(name?: string, email?: string): string {
-  const source = (name || email || 'U').trim();
-  const parts = source.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
-  }
-  return source.slice(0, 2).toUpperCase();
-}
 
 function userStatusMeta(status: string, t: (k: string) => string): { label: string; tone: StatusDotTone; badgeVariant: 'success' | 'primary' | 'warning' | 'default' } {
   switch (status) {
@@ -346,9 +338,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
           const u = row.original;
           return (
             <div className="flex items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-primary-soft)] text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-primary)]">
-                {getInitials(u.name, u.email)}
-              </span>
+              <Avatar name={u.name} email={u.email} className="rounded-[var(--wk-r-2)] border border-[var(--wk-border)]" />
               <span className="flex min-w-0 flex-col">
                 <span className="font-semibold text-[var(--wk-fg)]">{u.name}</span>
                 <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] [overflow-wrap:anywhere]">{u.email}</span>
@@ -456,9 +446,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
           subtitle={selectedUser.email}
           copyableId={selectedUser.id}
           avatar={
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-primary-soft)] text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-primary)]">
-              {getInitials(selectedUser.name, selectedUser.email)}
-            </span>
+            <Avatar name={selectedUser.name} email={selectedUser.email} size="lg" className="rounded-[var(--wk-r-3)] border border-[var(--wk-border)]" />
           }
           statusBadge={
             <Badge variant={statusInfo.badgeVariant} dot>
