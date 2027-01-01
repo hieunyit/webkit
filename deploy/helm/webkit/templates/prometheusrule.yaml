@@ -206,6 +206,17 @@ spec:
           annotations:
             summary: "Plugin {{ "{{ $labels.plugin }}" }} không khởi động được trên {{ include "webkit.fullname" . }}"
             runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
+        # A compiled plugin whose capabilities differ from the approved ones (a first install without a snapshot entry,
+        # or an upgrade that asks for more): it runs with what was approved, or nothing, until a super admin approves.
+        # Warn rather than block readiness: with one replica a not-ready pod would leave no one able to approve.
+        - alert: WebkitPluginPendingApproval
+          expr: max by (plugin) (webkit_plugin_state{state="pending_approval"}) > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Plugin {{ "{{ $labels.plugin }}" }} đang chờ duyệt quyền trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
         # P1: events and jobs held back while a plugin is not enabled (they run after it is enabled again).
         - alert: WebkitPluginBacklog
           expr: max by (plugin) (webkit_plugin_backlog) > {{ .Values.metrics.prometheusRule.thresholds.pluginBacklog | default 1000 }}

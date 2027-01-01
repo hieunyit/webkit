@@ -179,7 +179,7 @@ deps := k.Deps() // module.Deps với các bản giả đó, logger bỏ qua m�
 1. Thêm id vào `pluginDB.ids` của Helm (chart tham chiếu có sẵn `[inventory]`); chart sinh và giữ mỗi plugin một mật khẩu trong `<release>-plugin-db`, hoặc đặt `pluginDB.existingSecret` (bắt buộc với Argo CD và các công cụ `helm template` khác: chart từ chối sinh mật khẩu khi không đọc được cluster).
 2. Role migrate cần `CREATEROLE` và quyền sở hữu database (không cần superuser; trên PostgreSQL 16+, role plugin đã tồn tại từ trước cần `GRANT webkit_plugin_<id> TO <migrate> WITH ADMIN OPTION` một lần, Job migrate in ra đúng câu lệnh).
 3. Cộng số kết nối của role vào bảng tính kích thước: `CONNECTION LIMIT = db_pool × plugins.max_pods + 2`. Server kiểm toàn bộ ngân sách lúc khởi động (`db.expected_replicas` × số kết nối mỗi pod, docs/PERF.md) và cảnh báo khi `db.expected_replicas` vượt `plugins.max_pods`.
-4. Sau khi rollout, xem Admin › System › Plugins (trạng thái, capability) và hàng "Plugin" trên dashboard Grafana; các alert `WebkitPluginFailed`, `WebkitPluginTripped`, `WebkitPluginBacklog` nằm trong PrometheusRule.
+4. Sau khi rollout, xem Admin › System › Plugins (trạng thái, capability) và hàng "Plugin" trên dashboard Grafana; các alert `WebkitPluginFailed`, `WebkitPluginTripped`, `WebkitPluginBacklog`, `WebkitPluginPendingApproval` nằm trong PrometheusRule.
 
 ## CLI: `webkit-plugin`
 

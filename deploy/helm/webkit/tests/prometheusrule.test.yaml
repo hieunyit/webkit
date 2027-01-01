@@ -113,6 +113,8 @@ tests:
         values: '0 0 0 1x40'
       - series: 'webkit_plugin_state{plugin="hello",state="failed",pod="a"}'
         values: '1x40'
+      - series: 'webkit_plugin_state{plugin="cron",state="pending_approval",pod="a"}'
+        values: '0 0 1x40'
       - series: 'webkit_plugin_backlog{plugin="inventory",pod="a"}'
         values: '0 0 5000x60'
     alert_rule_test:
@@ -155,6 +157,14 @@ tests:
         exp_alerts:
           - exp_labels: {plugin: hello, severity: warning}
             exp_annotations: {summary: "Plugin hello không khởi động được trên w-webkit", runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+      - eval_time: 10m
+        alertname: WebkitPluginPendingApproval
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: WebkitPluginPendingApproval
+        exp_alerts:
+          - exp_labels: {plugin: cron, severity: warning}
+            exp_annotations: {summary: "Plugin cron đang chờ duyệt quyền trên w-webkit", runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
       - eval_time: 20m
         alertname: WebkitPluginBacklog
         exp_alerts: []
