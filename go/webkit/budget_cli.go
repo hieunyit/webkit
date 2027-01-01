@@ -91,14 +91,17 @@ func (a *App) budgetTo(ctx context.Context, args []string, out io.Writer) error 
 	if *offline { // no server limits: drop the "of 0 usable server connections" comparison
 		line = strings.TrimSuffix(line, fmt.Sprintf(" = %d of 0 usable server connections", b.Total()))
 	}
-	fmt.Fprintln(out, line)
+	text := line + "\n"
 	switch rep.Result {
 	case "unknown":
-		fmt.Fprintf(out, "planned %d connections (%d per pod); server limits not read (--offline)\n", rep.Total, rep.PerPod)
+		text += fmt.Sprintf("planned %d connections (%d per pod); server limits not read (--offline)\n", rep.Total, rep.PerPod)
 	case "ok":
-		fmt.Fprintf(out, "ok: %.0f%% of the limit\n", 100**rep.Ratio)
+		text += fmt.Sprintf("ok: %.0f%% of the limit\n", 100**rep.Ratio)
 	case "warn":
-		fmt.Fprintln(out, "warning:", rep.Message)
+		text += "warning: " + rep.Message + "\n"
+	}
+	if _, err := io.WriteString(out, text); err != nil {
+		return err
 	}
 	return checkErr
 }
