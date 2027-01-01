@@ -41,6 +41,7 @@ import {
 import { datePlus, toIso } from '../../../lib/formDates';
 import { DateInput } from '../../../lib/DateInput';
 import { PermissionPicker } from '../rbac/PermissionPicker';
+import { usePermissionName } from '../rbac/permissions';
 
 
 // name lấy từ schema sinh (POST /service-accounts/{id}/tokens); expires_on (ngày, đổi sang Timestamp khi gửi)
@@ -51,6 +52,7 @@ const createSchema = CreateServiceAccountTokenBodySchema.pick({ name: true }).ex
 
 /** Tab "Token" của service account: liệt kê, tạo (token chỉ hiện MỘT lần), thu hồi có xác nhận. */
 export function ServiceAccountTokensTab({ account }: { account: ServiceAccount }) {
+  const permissionName = usePermissionName();
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
@@ -105,7 +107,7 @@ export function ServiceAccountTokensTab({ account }: { account: ServiceAccount }
   });
 
   const items = query.data?.items ?? [];
-  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'member:manage' });
+  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: permissionName('member:manage') });
   const createDenied = denied ?? (account.status === 'disabled' ? t('admin.serviceAccounts.disabledNoToken') : undefined);
 
   return (

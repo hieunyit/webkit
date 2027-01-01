@@ -239,6 +239,20 @@ describe('J2: thao tác hàng loạt trên trang quản trị', () => {
     expect(within(bar()).getAllByText('Cần quyền user:manage').length).toBeGreaterThan(0);
   });
 
+  it('lý do thiếu quyền dùng tên quyền trong danh mục, kèm mã', async () => {
+    setup({
+      entry: '/admin/iam?tab=users&q=u2x',
+      permissions: ['group:manage', 'audit:read'],
+      extra: {
+        'GET /permissions': () =>
+          json({ items: [{ code: 'user:manage', module: 'core', is_global_only: false, description: { vi: 'Quản lý người dùng', en: 'Manage users' } }] }),
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByLabelText('Chọn dòng u2@x.io'));
+    expect((await within(bar()).findAllByText('Cần quyền Quản lý người dùng (user:manage)')).length).toBeGreaterThan(0);
+  });
+
   it('TestJ_J2_jobsPerItem: chạy lại job (per_item) — dòng không áp dụng bị bỏ, dòng lỗi hiện lý do', async () => {
     const { calls } = setup({
       entry: '/admin/system?tab=jobs',

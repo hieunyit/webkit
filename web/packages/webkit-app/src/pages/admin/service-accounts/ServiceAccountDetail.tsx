@@ -29,6 +29,7 @@ import {
 } from '@hieunyit/webkit-ui';
 import { useBreadcrumbTail } from '../../../shell/BreadcrumbTail';
 import { ServiceAccountTokensTab } from './ServiceAccountTokensTab';
+import { usePermissionName } from '../rbac/permissions';
 
 // Schema sinh từ OpenAPI (PATCH /service-accounts/{id}, :disable).
 const editSchema = UpdateServiceAccountBodySchema.pick({ name: true, description: true }).required({ name: true });
@@ -36,6 +37,7 @@ const disableSchema = DisableServiceAccountBodySchema;
 
 /** Chi tiết service account: sửa (PATCH), bật/tắt (:enable/:disable, If-Match), tab Token và Lịch sử. */
 export function ServiceAccountDetail({ accountId, onClose }: { accountId: string; onClose: () => void }) {
+  const permissionName = usePermissionName();
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
@@ -132,7 +134,7 @@ export function ServiceAccountDetail({ accountId, onClose }: { accountId: string
       />
     );
   }
-  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'member:manage' });
+  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: permissionName('member:manage') });
   const active = account.status === 'active';
 
   return (

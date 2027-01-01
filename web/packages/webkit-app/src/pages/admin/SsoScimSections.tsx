@@ -38,6 +38,7 @@ import {
   useToast,
   useWebkitForm,
 } from '@hieunyit/webkit-ui';
+import { usePermissionName } from './rbac/permissions';
 
 // Schema sinh từ OpenAPI (POST /sso-group-mappings, /scim-tokens); expires_on (ngày) là trường chỉ có ở UI.
 const mappingSchema = CreateSsoGroupMappingBodySchema.extend({
@@ -54,6 +55,7 @@ interface HubCreateProps {
 }
 
 export function SsoSection() {
+  const permissionName = usePermissionName();
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
@@ -216,7 +218,7 @@ export function SsoSection() {
             size="sm"
             variant="danger"
             disabledReason={
-              canGroup.allowed ? undefined : t('admin.requiresPermission', { permission: 'group:manage' })
+              canGroup.allowed ? undefined : t('admin.requiresPermission', { permission: permissionName('group:manage') })
             }
             onClick={() => setDeleteTarget(row.original)}
           >
@@ -225,7 +227,7 @@ export function SsoSection() {
         ),
       },
     ],
-    [t, canGroup.allowed, providerName, groupNames],
+    [t, canGroup.allowed, providerName, groupNames, permissionName],
   );
 
   return (
@@ -320,6 +322,7 @@ export function SsoSection() {
 
 /** Token SCIM: danh sách, tạo (giá trị token hiện đúng một lần), thu hồi. */
 export function ScimSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
+  const permissionName = usePermissionName();
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
@@ -331,7 +334,7 @@ export function ScimSection({ createOpen, onCreateOpenChange }: HubCreateProps) 
   const [revokeTarget, setRevokeTarget] = useState<ScimToken | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const idem = useIdempotencyKey(openCreate);
-  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'system:manage' });
+  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: permissionName('system:manage') });
   const [token, setToken] = useState('');
 
   const query = useQuery({

@@ -33,6 +33,7 @@ import {
 import { useBreadcrumbTail } from '../../../shell/BreadcrumbTail';
 import { formatScope } from '../../../lib/scope';
 import { GroupMembersTab } from './GroupMembersTab';
+import { usePermissionName } from '../rbac/permissions';
 
 // Schema sinh từ OpenAPI (PATCH /groups/{id}).
 const editSchema = UpdateGroupBodySchema.pick({ name: true, description: true }).required({ name: true });
@@ -93,6 +94,7 @@ function GroupRoleBindingsTab({ groupId }: { groupId: string }) {
 
 /** Chi tiết nhóm: sửa (PATCH + If-Match), xoá (DELETE + If-Match, có xác nhận), tab Thành viên / Role binding / Lịch sử. */
 export function GroupDetail({ groupId, onClose }: { groupId: string; onClose: () => void }) {
+  const permissionName = usePermissionName();
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
@@ -174,7 +176,7 @@ export function GroupDetail({ groupId, onClose }: { groupId: string; onClose: ()
       />
     );
   }
-  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'group:manage' });
+  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: permissionName('group:manage') });
 
   return (
     <div className="space-y-4">

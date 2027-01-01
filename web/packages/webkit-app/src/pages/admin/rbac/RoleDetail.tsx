@@ -32,7 +32,7 @@ import {
 } from '@hieunyit/webkit-ui';
 import { useBreadcrumbTail } from '../../../shell/BreadcrumbTail';
 import { PermissionPicker } from './PermissionPicker';
-import { groupPermissionTree, useLocalized, usePermissionCatalog, useRoleDescription } from './permissions';
+import { groupPermissionTree, useLocalized, usePermissionCatalog, useRoleDescription, usePermissionName } from './permissions';
 import { VisibleMenuPreview } from './VisibleMenuPreview';
 import { errorText } from './RolesSection';
 
@@ -273,6 +273,7 @@ function RoleHistory({ roleId }: { roleId: string }) {
 }
 
 export function RoleDetail({ roleId, onBack }: { roleId: string; onBack: () => void }) {
+  const permissionName = usePermissionName();
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
@@ -306,7 +307,7 @@ export function RoleDetail({ roleId, onBack }: { roleId: string; onBack: () => v
     ? t('admin.rbac.role.systemReadonly')
     : canManage.allowed
       ? undefined
-      : t('admin.requiresPermission', { permission: 'role:manage' });
+      : t('admin.requiresPermission', { permission: permissionName('role:manage') });
   const byCode = new Map((catalog.data ?? []).map((p) => [p.code, p]));
   const groups = groupPermissionTree(role.permissions.map((c) => byCode.get(c) ?? { code: c, module: '—', description: { vi: '', en: '' }, is_global_only: false }));
 

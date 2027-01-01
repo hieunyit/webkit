@@ -25,6 +25,7 @@ import {
 import { formatScope } from '../../lib/scope';
 import { describeUserAgent } from '../../lib/userAgent';
 import { AuthMethodsCell } from './UserCells';
+import { usePermissionName } from './rbac/permissions';
 
 /** Tab "Quyền hiệu lực": GET /users/{id}/effective-permissions (nguồn cấp quyền: vai trò, phạm vi, đường cấp). */
 export function EffectivePermissionsTab({ userId }: { userId: string }) {
@@ -77,6 +78,7 @@ export function EffectivePermissionsTab({ userId }: { userId: string }) {
 
 /** Tab "Phiên": GET /users/{id}/sessions và thu hồi toàn bộ (:revokeAll). */
 export function UserSessionsTab({ user }: { user: User }) {
+  const permissionName = usePermissionName();
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
@@ -96,7 +98,7 @@ export function UserSessionsTab({ user }: { user: User }) {
     },
   });
   const items = query.data?.items ?? [];
-  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'user:manage' });
+  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: permissionName('user:manage') });
   return (
     <Card>
       <CardHeader bordered className="flex-row items-center justify-between gap-3">
@@ -281,6 +283,7 @@ export function OwnershipsCard({ userId }: { userId: string }) {
 
 /** Tab "Token": GET /users/{id}/api-tokens (chỉ metadata, không có bí mật) và thu hồi có xác nhận (DELETE + If-Match). */
 export function UserTokensTab({ user }: { user: User }) {
+  const permissionName = usePermissionName();
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
@@ -304,7 +307,7 @@ export function UserTokensTab({ user }: { user: User }) {
     },
   });
   const items = query.data?.items ?? [];
-  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'user:manage' });
+  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: permissionName('user:manage') });
   return (
     <Card>
       <CardHeader bordered>
