@@ -230,7 +230,8 @@ func TestPluginPoolDirectClose(t *testing.T) {
 }
 
 // Observe the context passed to the pool closer when the last module has
-// exhausted the worker budget. App.Close must not drain a second time.
+// exhausted the worker budget. Serve leaves the drain to App.Close, which
+// gives it the pool step's budget, once.
 type drainObserver struct {
 	plugins.SharedDeps
 	calls int
@@ -268,6 +269,9 @@ func TestPluginPoolExpiredWorkers(t *testing.T) {
 	cancel()
 	if err := a.Serve(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if observer.calls != 0 {
+		t.Fatalf("Serve drained the plugin pools with %v of worker budget left", observer.left)
 	}
 	a.Close()
 	if observer.calls != 1 || observer.err != nil {

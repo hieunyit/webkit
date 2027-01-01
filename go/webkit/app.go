@@ -297,8 +297,8 @@ func (a *App) Deps() module.Deps { return a.deps }
 func (a *App) Registry() module.Registry { return a.reg }
 
 // Shutdown budget after SIGTERM, each step bounded on its own: server.shutdown_delay (/readyz 503, still serving), then
-// requests, workers (the plugin pool drain shares this step; with less than poolCloseTimeout left it gets
-// poolCloseTimeout of its own), the bulk-read flush (5s), the pool and the trace exporter (5s). Delay + shutdownBudget
+// requests, workers (the plugin pool drain shares this step; with less than poolCloseTimeout left it moves to the
+// pool step), the bulk-read flush (5s), the pool and the trace exporter (5s). Delay + shutdownBudget
 // must fit terminationGracePeriodSeconds (Helm checks it: deploy/helm/webkit/templates/_helpers.tpl).
 var (
 	httpShutdownTimeout   = 15 * time.Second
@@ -410,15 +410,11 @@ func (a *App) Serve(ctx context.Context) error {
 			}
 		}
 	}
-	// The plugin pools share the worker budget. If the workers used (nearly) all of it, the drain still gets a bounded
-	// wait of its own: this is the only wait for those pools, a later Close does not repeat it.
-	pluginCtx := workerCtx
-	if deadline, ok := workerCtx.Deadline(); ok && time.Until(deadline) < poolCloseTimeout {
-		var pluginCancel context.CancelFunc
-		pluginCtx, pluginCancel = context.WithTimeout(context.Background(), poolCloseTimeout)
-		defer pluginCancel()
+	// The plugin pools share the worker budget. With less than poolCloseTimeout of it left, leave them to Close (serve
+	// defers it): it drains them together with the main pool within poolCloseTimeout, so the total budget is unchanged.
+	if deadline, ok := workerCtx.Deadline(); !ok || time.Until(deadline) >= poolCloseTimeout {
+		a.closePlugins(workerCtx)
 	}
-	a.closePlugins(pluginCtx)
 	return runErr
 }
 
