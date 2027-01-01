@@ -182,7 +182,8 @@
   },
   "home": {
     "greeting": "Hello, {{name}}",
-    "noDashboards": "You do not have access to dashboards yet. Ask an administrator for reports:read if you need it."
+    "noDashboards": "You do not have access to dashboards yet. Ask an administrator for reports:read if you need it.",
+    "shortcuts": "Shortcuts"
   },
   "builtinReports": {
     "01900000-0000-7000-8000-00000000a001": {

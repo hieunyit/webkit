@@ -1,8 +1,10 @@
 import React, { lazy, Suspense } from 'react';
+import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { Slot, useAuth, usePermission } from '@hieunyit/webkit-core';
+import { Slot, useAuth, useHasAnyPermission, usePermission } from '@hieunyit/webkit-core';
 import { LoadingState, PageContainer, PageHeader } from '@hieunyit/webkit-ui';
 import { RequireBundle } from '../i18n/lazyBundles';
+import { ADMIN_ACCESS } from '../shell/adminAccess';
 
 const ReportsHome = lazy(() => import('./reports/ReportsHome'));
 
@@ -38,6 +40,39 @@ function Greeting() {
   return (
     <PageContainer>
       <PageHeader title={t('home.greeting', { name: user?.name || user?.email || '' })} description={t('home.noDashboards')} />
+      <Shortcuts />
     </PageContainer>
+  );
+}
+
+/** Links to the core pages the user can open, so a home without dashboards still leads somewhere. */
+function Shortcuts() {
+  const { t } = useTranslation('reports');
+  const canIam = useHasAnyPermission([...ADMIN_ACCESS.iam]);
+  const canRbac = useHasAnyPermission([...ADMIN_ACCESS.rbac]);
+  const canSecurity = useHasAnyPermission([...ADMIN_ACCESS.security]);
+  const canSystem = useHasAnyPermission([...ADMIN_ACCESS.system]);
+  const items: Array<{ to: string; label: string }> = [
+    ...(canIam ? [{ to: '/admin/iam', label: t('core:nav.adminIam') }] : []),
+    ...(canRbac ? [{ to: '/admin/rbac', label: t('core:nav.adminRbac') }] : []),
+    ...(canSecurity ? [{ to: '/admin/security', label: t('core:nav.adminSecurity') }] : []),
+    ...(canSystem ? [{ to: '/admin/system', label: t('core:nav.adminSystem') }] : []),
+    { to: '/settings/profile', label: t('core:nav.personalSettings') },
+  ];
+  return (
+    <nav aria-label={t('home.shortcuts')} className="mt-4">
+      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {items.map((item) => (
+          <li key={item.to}>
+            <Link
+              to={item.to}
+              className="flex min-h-11 items-center rounded-[var(--wk-radius-md)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-4 py-3 font-medium text-[var(--wk-fg)] hover:bg-[var(--wk-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]"
+            >
+              {item.label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }

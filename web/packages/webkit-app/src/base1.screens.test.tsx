@@ -227,6 +227,14 @@ describe('Trang chủ', () => {
     expect(screen.getByText(/chưa có quyền xem bảng báo cáo/)).toBeInTheDocument();
     expect(calls.filter((c) => c.path.startsWith('/reports'))).toEqual([]);
   });
+
+  it('không có reports:read: lối tắt chỉ tới trang người dùng được mở', async () => {
+    start('/', ['role:manage']);
+    const nav = await screen.findByRole('navigation', { name: 'Lối tắt' }, { timeout: 5000 });
+    expect(within(nav).getByRole('link', { name: 'Cài đặt cá nhân' })).toHaveAttribute('href', '/settings/profile');
+    expect(within(nav).getByRole('link', { name: /Vai trò|Phân quyền/ })).toHaveAttribute('href', '/admin/rbac');
+    expect(within(nav).queryByRole('link', { name: 'Người dùng và nhóm' })).toBeNull();
+  });
 });
 
 describe('Đăng nhập', () => {
