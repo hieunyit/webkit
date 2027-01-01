@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   useForm,
   type DefaultValues,
@@ -17,6 +17,7 @@ import {
   isApiError,
   type ApiProblem,
   type ErrorTranslate,
+  SESSION_LOST_EVENT,
 } from '@hieunyit/webkit-core';
 import { Alert } from './primitives';
 import type { Conflict412DialogProps } from './Conflict412Dialog';
@@ -74,16 +75,97 @@ export function applyProblemErrorsToForm<TFieldValues extends FieldValues>(
   return unmapped;
 }
 
+const DRAFT_PREFIX = 'wk:draft:';
+/** Field names never written to a draft: credentials, one-time codes and secrets. */
+const SENSITIVE_FIELD = /pass|secret|token|code|otp|key|pin/i;
+
+function withoutSensitive(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutSensitive);
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) if (!SENSITIVE_FIELD.test(k)) out[k] = withoutSensitive(v);
+    return out;
+  }
+  return value;
+}
+
+function readDraft(key: string): Record<string, unknown> | null {
+  try {
+    const raw = sessionStorage.getItem(DRAFT_PREFIX + key);
+    if (raw === null) return null;
+    sessionStorage.removeItem(DRAFT_PREFIX + key);
+    const v = JSON.parse(raw) as unknown;
+    return v && typeof v === 'object' ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function useWebkitForm<TFieldValues extends FieldValues>(
   schema: ZodType<TFieldValues, any>,
   options?: {
     defaultValues?: NoInfer<DefaultValues<TFieldValues>>;
+    /**
+     * Keeps unsaved edits across a lost session: when the app dispatches SESSION_LOST_EVENT and the form is dirty, its
+     * values (without credential, code, token or secret fields) go to sessionStorage under this key, and the next form
+     * mounted with the same key restores them once. Use a key unique to the edited object, e.g. `group:${id}`.
+     */
+    draftKey?: string;
+    /** With draftKey: the form loads server data with reset(), so restore over that first reset instead of on mount. */
+    draftAfterReset?: boolean;
   },
 ): UseFormReturn<TFieldValues> {
-  return useForm<TFieldValues>({
+  const form = useForm<TFieldValues>({
     resolver: zodResolver(schema as ZodType<TFieldValues, FieldValues>) as unknown as Resolver<TFieldValues>,
     defaultValues: options?.defaultValues,
   });
+  const draftKey = options?.draftKey;
+  // formState is a proxy: reading isDirty during render subscribes to it, so the session-lost handler sees it.
+  if (draftKey) void form.formState.isDirty;
+  const pending = useRef<Record<string, unknown> | null | undefined>(undefined);
+  if (pending.current === undefined) pending.current = draftKey ? readDraft(draftKey) : null;
+  const formRef = useRef(form);
+  formRef.current = form;
+
+  useEffect(() => {
+    if (!draftKey) return undefined;
+    const save = () => {
+      const f = formRef.current;
+      if (!f.formState.isDirty) return;
+      try {
+        sessionStorage.setItem(DRAFT_PREFIX + draftKey, JSON.stringify(withoutSensitive(f.getValues())));
+      } catch {
+        // storage full or disabled: the edits are lost as before
+      }
+    };
+    window.addEventListener(SESSION_LOST_EVENT, save);
+    return () => window.removeEventListener(SESSION_LOST_EVENT, save);
+  }, [draftKey]);
+
+  const apply = useCallback((reset: UseFormReturn<TFieldValues>['reset']) => {
+    const draft = pending.current;
+    if (!draft) return;
+    pending.current = null;
+    reset({ ...(formRef.current.getValues() as Record<string, unknown>), ...draft } as TFieldValues, { keepDefaultValues: true });
+  }, []);
+
+  const afterReset = Boolean(options?.draftAfterReset);
+  useEffect(() => {
+    if (!afterReset) apply(form.reset);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
+  }, []);
+
+  // react-hook-form keeps one form object and refreshes its formState on every render, so wrap reset in place
+  // (a copy of the object would freeze formState). The original reset is kept from the first render.
+  const originalReset = useRef(form.reset);
+  if (draftKey && afterReset && form.reset === originalReset.current) {
+    const reset = originalReset.current;
+    form.reset = ((values, keep) => {
+      reset(values, keep);
+      apply(reset);
+    }) as UseFormReturn<TFieldValues>['reset'];
+  }
+  return form;
 }
 
 export function useIdempotencyKey(resetTrigger?: unknown): {

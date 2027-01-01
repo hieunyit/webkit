@@ -599,6 +599,8 @@ function useUnsavedChangesWarning(isDirty: boolean): void
 function useWebkitForm<TFieldValues extends FieldValues>(schema: ZodType<TFieldValues, any>, options?: {…}): UseFormReturn<TFieldValues>
 params useWebkitForm#1
 member useWebkitForm#1 defaultValues?: NoInfer<DefaultValues<TFieldValues>>
+member useWebkitForm#1 draftAfterReset?: boolean
+member useWebkitForm#1 draftKey?: string
 function versionIfMatch(version: number | null | undefined): string | undefined
 type ~I18nText = {…}
 member ~I18nText en?: string
