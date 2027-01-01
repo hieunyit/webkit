@@ -298,6 +298,7 @@
     "colOwner": "Chủ sở hữu",
     "colType": "Loại",
     "colPermissions": "Quyền",
+    "allPermissions": "Toàn quyền",
     "colSubjectType": "Loại chủ thể",
     "colSubjectId": "Mã chủ thể",
     "colRole": "Vai trò",

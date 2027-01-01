@@ -182,7 +182,8 @@
   },
   "home": {
     "greeting": "Xin chào, {{name}}",
-    "noDashboards": "Bạn chưa có quyền xem bảng báo cáo. Hãy nhờ quản trị viên cấp quyền reports:read nếu cần."
+    "noDashboards": "Bạn chưa có quyền xem bảng báo cáo. Hãy nhờ quản trị viên cấp quyền reports:read nếu cần.",
+    "shortcuts": "Lối tắt"
   },
   "builtinReports": {
     "01900000-0000-7000-8000-00000000a001": {

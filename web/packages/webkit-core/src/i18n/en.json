@@ -298,6 +298,7 @@
     "colOwner": "Owner",
     "colType": "Type",
     "colPermissions": "Permissions",
+    "allPermissions": "All permissions",
     "colSubjectType": "Subject Type",
     "colSubjectId": "Subject ID",
     "colRole": "Role",

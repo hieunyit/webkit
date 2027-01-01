@@ -120,11 +120,14 @@ export function RolesSection({
         id: 'permissions',
         accessorKey: 'permissions',
         header: t('admin.colPermissions'),
-        cell: ({ getValue }) => (
-          <span className="tabular-nums text-[var(--wk-fg)]">
-            {((getValue() as string[]) ?? []).length}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const perms = row.original.permissions ?? [];
+          // super_admin holds every permission by its code, not through role_permissions, so a count is misleading.
+          if (row.original.code === 'super_admin' || perms.includes('*')) {
+            return <Badge variant="primary">{t('admin.allPermissions')}</Badge>;
+          }
+          return <span className="tabular-nums text-[var(--wk-fg)]">{perms.length}</span>;
+        },
       },
     ],
     [t, onOpen, roleDescription],

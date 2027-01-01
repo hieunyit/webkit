@@ -78,6 +78,15 @@ describe('I2b: RBAC', () => {
     expect(screen.queryByText('Toàn quyền hệ thống')).toBeNull();
   });
 
+  it('cột Quyền: super_admin hiện "Toàn quyền", role thường hiện số quyền', async () => {
+    setup('/admin/rbac');
+    const superRow = (await screen.findByText('Toàn quyền hệ thống')).closest('tr')!;
+    expect(within(superRow).getByText('Toàn quyền')).toBeInTheDocument();
+    expect(within(superRow).queryByText('1')).toBeNull();
+    const customRow = screen.getAllByText('Vận hành')[0]!.closest('tr')!;
+    expect(within(customRow).getByText('2')).toBeInTheDocument();
+  });
+
   it('role hệ thống: chỉ xem, nút sửa/xoá bị khoá', async () => {
     setup('/admin/rbac?role=r1');
     expect(await screen.findByRole('heading', { name: 'Super admin' })).toBeInTheDocument();
