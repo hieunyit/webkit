@@ -43,7 +43,7 @@ A module can still recognize those errors with `apierr.As/HasCode`, because the 
 
 - The sample plugin `plugins/inventory` imports only the public packages above (checked by `webkit-plugin check`, the analyzer). Its own packages
   (`plugins/inventory`, `plugins/inventory/backend`, `.../store`) are application code, not framework API.
-- `go/platform/idempotency` does not store (and so does not replay) 401, 403 and 429 responses, like 5xx. A client that sends the same
+- `go/platform/idempotency` does not store (and so does not replay) 401, 403, 429 and 499 responses, like 5xx. A client that sends the same
   `Idempotency-Key` again after re-authenticating (403 `reauthentication_required`) now runs the real handler. This only adds behavior; no signature changed.
 - A plugin's `Deps.Events` also has `SetBatchHandler(name, size, maxAttempts, fn)` (by type assertion, like the audit forwarder),
   for the plugin's own subscriptions only. `Deps.Users` of a plugin that declares `core_read: [users_contact]` also returns the email.

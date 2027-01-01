@@ -36,6 +36,7 @@ How to upgrade and roll back for each breaking change: [upgrading](docs/en/guide
 
 ### Fixed
 
+- Idempotency: a 499 (the client closed the request) is no longer stored, so a retry with the same `Idempotency-Key` runs the handler instead of replaying the 499. Routes with transactional replay were not affected.
 - Web UI: sidebar items are links, so they can be opened in a new tab or have their address copied.
 - Shutdown: when workers used up their 15 s budget, the plugin database pools were closed without any wait. They are now closed together with the main pool, within its 5 s; the total shutdown budget is unchanged.
 - Web accessibility: the section selector that replaces a tab bar on narrow screens is now named "Select section" instead of "Open menu". In the sessions and API token tables of Personal Settings, screen readers now read the labels shown beside the values on narrow screens.
