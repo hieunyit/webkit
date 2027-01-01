@@ -68,6 +68,7 @@ import { enumLabel } from '../../lib/enumLabel';
 import { UnusedTokensSection } from './system/UnusedTokensSection';
 import { useAuditActionLabel } from './audit/AuditSection';
 import { EffectivePermissionsTab, OwnershipsCard, UserOverviewTab, UserSessionsTab, UserTokensTab } from './UserDetailPanels';
+import { usePermissionName } from './rbac/permissions';
 
 // Schema sinh từ OpenAPI (POST /users, /groups, /service-accounts), spec §5 #31.
 const inviteSchema = UserInviteRequestSchema.pick({ email: true, name: true });
@@ -120,6 +121,7 @@ const USERS_URL_SPEC = {
 } as const;
 
 function UsersSection({ dialog, setDialog }: IamSectionProps) {
+  const permissionName = usePermissionName();
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
@@ -475,7 +477,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
                 disabledReason={
                   canManage.allowed
                     ? undefined
-                    : t('admin.requiresPermission', { permission: 'user:manage' })
+                    : t('admin.requiresPermission', { permission: permissionName('user:manage') })
                 }
                 onClick={() => setDisableTargets([selectedUser])}
               >
@@ -834,6 +836,7 @@ function ServiceAccountsSection({ dialog, setDialog }: IamSectionProps) {
 }
 
 export default function AdminIamPage() {
+  const permissionName = usePermissionName();
   const { t } = useTranslation('core');
   // Tab mặc định theo quyền: user chỉ có group:manage rơi vào tab Nhóm (GET danh sách vẫn mở cho mọi user đăng nhập).
   const canUsers = useHasAnyPermission(['user:manage']);
@@ -852,7 +855,7 @@ export default function AdminIamPage() {
   const groupsCount = useTabCount('/groups', 'groups', canUsers || canGroups || canMembers);
   const saCount = useTabCount('/service-accounts', 'service-accounts', canMembers);
   const denied = (allowed: boolean, permission: string) =>
-    allowed ? undefined : t('admin.requiresPermission', { permission });
+    allowed ? undefined : t('admin.requiresPermission', { permission: permissionName(permission) });
   const sectionProps = { dialog, setDialog };
   const tabs: HubTab[] = [
     {

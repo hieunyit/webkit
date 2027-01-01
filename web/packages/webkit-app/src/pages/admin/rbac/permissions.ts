@@ -30,6 +30,23 @@ export function useLocalized() {
   return useCallback((v?: { vi: string; en: string }) => (v ? v[lang] || v.vi || v.en : ''), [lang]);
 }
 
+/**
+ * Readable name of a permission for "requires permission" hints: its catalog description with the code in brackets,
+ * e.g. "Quản lý người dùng (user:manage)". Falls back to the bare code while the catalog loads or when it is unknown.
+ * GET /permissions only needs a session, so this works for the users who lack the permission.
+ */
+export function usePermissionName() {
+  const { data } = usePermissionCatalog();
+  const localized = useLocalized();
+  return useCallback(
+    (code: string) => {
+      const name = localized(data?.find((p) => p.code === code)?.description);
+      return name && name !== code ? `${name} (${code})` : code;
+    },
+    [data, localized],
+  );
+}
+
 /** Mô tả vai trò: vai trò hệ thống dùng bản dịch theo `code` (DB seed tiếng Việt), vai trò tuỳ chỉnh giữ nguyên. */
 export function useRoleDescription() {
   const { t, i18n } = useTranslation('core');

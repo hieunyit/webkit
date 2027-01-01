@@ -8,8 +8,10 @@ import { BindingsSection } from './rbac/BindingsSection';
 import { PermissionsCatalog } from './rbac/PermissionsCatalog';
 import { RoleDetail } from './rbac/RoleDetail';
 import { RolesSection } from './rbac/RolesSection';
+import { usePermissionName } from './rbac/permissions';
 
 export default function AdminRbacPage() {
+  const permissionName = usePermissionName();
   const { t } = useTranslation('core');
   const [urlState, setUrl] = useUrlState({
     tab: { default: 'roles', oneOf: ['roles', 'permissions', 'bindings'] },
@@ -19,7 +21,7 @@ export default function AdminRbacPage() {
   const canMembers = usePermission('member:manage').allowed;
   const [dialog, setDialog] = useState<'role' | 'binding' | null>(null);
   const denied = (allowed: boolean, permission: string) =>
-    allowed ? undefined : t('admin.requiresPermission', { permission });
+    allowed ? undefined : t('admin.requiresPermission', { permission: permissionName(permission) });
   return (
     <HubPage
       title={t('admin.rbacTitle')}

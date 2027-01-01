@@ -19,9 +19,11 @@ import {
   TableRow,
   useToast,
 } from '@hieunyit/webkit-ui';
+import { usePermissionName } from '../rbac/permissions';
 
 /** Tab "Liên kết SSO": GET /users/{id}/identities; gỡ liên kết = DELETE kèm If-Match (version của identity). */
 export function UserIdentitiesTab({ user }: { user: User }) {
+  const permissionName = usePermissionName();
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
@@ -46,7 +48,7 @@ export function UserIdentitiesTab({ user }: { user: User }) {
     },
   });
   const items = query.data?.items ?? [];
-  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'user:manage' });
+  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: permissionName('user:manage') });
   return (
     <Card>
       <CardHeader bordered>

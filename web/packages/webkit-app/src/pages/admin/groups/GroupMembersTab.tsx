@@ -25,6 +25,7 @@ import { freshGroupIfMatch } from '../../../lib/concurrency';
 import { DateInput } from '../../../lib/DateInput';
 import { toIso, toLocalInput } from '../../../lib/formDates';
 import { enumLabel } from '../../../lib/enumLabel';
+import { usePermissionName } from '../rbac/permissions';
 
 /** Hộp thoại thêm thành viên: tìm user (GET /users?q=), chọn một, đặt hạn tuỳ chọn. 403 (chặn leo thang quyền) hiện rõ trong hộp thoại. */
 type PickedUser = { id: string; name: string; email: string };
@@ -247,6 +248,7 @@ type MemberRow = GroupMember & { id: string };
 
 /** Tab "Thành viên" của nhóm: GET /groups/{id}/members, thêm, sửa hạn, gỡ (group:manage). */
 export function GroupMembersTab({ groupId, groupName }: { groupId: string; groupName: string }) {
+  const permissionName = usePermissionName();
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
@@ -276,7 +278,7 @@ export function GroupMembersTab({ groupId, groupName }: { groupId: string; group
   });
 
   const items = useMemo<MemberRow[]>(() => (query.data?.items ?? []).map((m) => ({ ...m, id: m.user.id })), [query.data]);
-  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'group:manage' });
+  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: permissionName('group:manage') });
   const sourceLocked = useCallback(
     (m: GroupMember) => (m.source === 'manual' ? undefined : t('admin.groups.member.sourceLocked', { source: enumLabel(t, 'groupSource', m.source) })),
     [t],

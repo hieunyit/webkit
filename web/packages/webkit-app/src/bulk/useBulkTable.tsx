@@ -8,6 +8,7 @@ import {
   type BulkLoadResult,
 } from '@hieunyit/webkit-core';
 import type { BulkAction, TableSelection } from '@hieunyit/webkit-ui';
+import { usePermissionName } from '../pages/admin/rbac/permissions';
 
 // Hộp xác nhận/tiến độ/kết quả nằm ở chunk riêng: chỉ tải khi người dùng bấm một action.
 const BulkRunDialog = lazy(() => import('./BulkRunDialog'));
@@ -61,6 +62,7 @@ export function useBulkTable<T extends { id: string }>(opts: UseBulkTableOptions
   start: (action: BulkActionDefinition<T>, rows: T[]) => void;
 } {
   const { t } = useTranslation('core');
+  const permissionName = usePermissionName();
   const { hasPermission } = usePermissions();
   const slotActions = useBulkActionSlot(opts.tableId);
   const [pending, setPending] = useState<PendingBulk<T> | null>(null);
@@ -96,7 +98,7 @@ export function useBulkTable<T extends { id: string }>(opts: UseBulkTableOptions
         supportsFilter: Boolean(a.supportsFilter && loadAll),
         disabledReason:
           a.permission && !hasPermission(a.permission, opts.scope)
-            ? t('bulk.requiresPermission', { permission: a.permission })
+            ? t('bulk.requiresPermission', { permission: permissionName(a.permission) })
             : undefined,
         onAction: (rows, ctx) =>
           setPending({
@@ -109,7 +111,7 @@ export function useBulkTable<T extends { id: string }>(opts: UseBulkTableOptions
             clear: ctx.clear,
           }),
       })),
-    [all, hasPermission, opts.scope, t, labelOf, loadAll, reloadRows],
+    [all, hasPermission, opts.scope, t, labelOf, loadAll, reloadRows, permissionName],
   );
 
   const start = useCallback(

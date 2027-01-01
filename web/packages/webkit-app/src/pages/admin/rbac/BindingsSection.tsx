@@ -27,6 +27,7 @@ import { errorText } from './RolesSection';
 import { toLocalInput } from '../../../lib/formDates';
 import { SubjectPicker } from '../../../lib/SubjectPicker';
 import { enumLabel } from '../../../lib/enumLabel';
+import { usePermissionName } from './permissions';
 
 const SUBJECTS = ['user', 'group', 'service_account'] as const;
 type SubjectType = (typeof SUBJECTS)[number];
@@ -50,6 +51,7 @@ interface HubCreateProps {
 }
 
 export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
+  const permissionName = usePermissionName();
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
@@ -205,7 +207,7 @@ export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreatePro
     }
   };
 
-  const reason = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'member:manage' });
+  const reason = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: permissionName('member:manage') });
   const columns = useMemo<ColumnDef<RoleBinding, any>[]>(
     () => [
       {

@@ -22,6 +22,7 @@ import {
   versionIfMatch,
 } from '@hieunyit/webkit-ui';
 import { useUserLifecycle } from './users/UserLifecycle';
+import { usePermissionName } from './rbac/permissions';
 
 // Schema sinh từ OpenAPI (PATCH /users/{id}; :lock và :resetMfa cùng body {reason}).
 const editSchema = UpdateUserBodySchema.pick({ name: true, locale: true }).required();
@@ -35,13 +36,14 @@ type Dialogs = 'edit' | 'lock' | 'unlock' | 'resetMfa' | null;
  * Các thao tác ghi cần If-Match nên GET /users/{id} trước để nạp ETag.
  */
 export function UserActions({ user, onChanged }: { user: User; onChanged: () => void }) {
+  const permissionName = usePermissionName();
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const { toast } = useToast();
   const canManage = usePermission('user:manage');
   const [open, setOpen] = useState<Dialogs>(null);
   const [errors, setErrors] = useState<string[]>([]);
-  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'user:manage' });
+  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: permissionName('user:manage') });
 
   const editForm = useWebkitForm(editSchema, {
     defaultValues: { name: user.name, locale: user.locale === 'en' ? 'en' : 'vi' },
