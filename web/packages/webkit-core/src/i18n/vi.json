@@ -28,6 +28,7 @@
     "typeToConfirm": "Nhập chính xác \"{{value}}\" để xác nhận",
     "affectedCount": "Thao tác này ảnh hưởng đến {{count}} đối tượng",
     "actions": "Thao tác",
+    "selectSection": "Chọn mục",
     "selectedCount": "{{count}} đã chọn",
     "columns": "Cột",
     "resetColumns": "Đặt lại cột",

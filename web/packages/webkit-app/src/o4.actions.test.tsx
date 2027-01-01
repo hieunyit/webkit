@@ -234,3 +234,33 @@ describe('O4 C1: cỡ trang của danh sách', () => {
     await waitFor(() => expect(calls.filter((c) => c.path === '/users' && !c.search.has('include_total')).at(-1)!.search.get('page_size')).toBe('100'));
   });
 });
+
+// Dưới lg bảng đổi sang dạng khối/lưới: nhãn cạnh giá trị phải tới được trình đọc màn hình (lg:hidden đã bỏ nó ở desktop).
+describe('nhãn giá trị của bảng ở Cài đặt cá nhân', () => {
+  const expectLabelled = (row: HTMLElement, label: string, value: string) => {
+    const cell = within(row).getByRole('cell', { name: new RegExp(`^${label}.*${value}`) });
+    const visibleLabel = within(cell).getByText(label);
+    expect(visibleLabel).not.toHaveAttribute('aria-hidden');
+    expect(visibleLabel).toHaveClass('lg:hidden');
+  };
+
+  it('bảng phiên đăng nhập: IP và hoạt động', async () => {
+    setup('/settings/security', {
+      'GET /me/sessions': () =>
+        json({ items: [{ id: 's1', user_agent: 'Chrome', ip: '203.0.113.7', is_current: true, created_at: '2026-01-01T00:00:00Z' }] }),
+    });
+    const row = (await screen.findByText('Chrome')).closest('tr')!;
+    expectLabelled(row, 'IP', '203\\.0\\.113\\.7');
+    expectLabelled(row, 'Hoạt động', 'Đang dùng');
+  });
+
+  it('bảng token API: quyền và ngày hết hạn', async () => {
+    setup('/settings/tokens', {
+      'GET /me/api-tokens': () =>
+        json({ items: [{ id: 't1', name: 'ci-token', permissions: ['user:read'], expires_at: '2030-01-01T00:00:00Z', created_at: '2026-01-01T00:00:00Z' }] }),
+    });
+    const row = (await screen.findByText('ci-token')).closest('tr')!;
+    expectLabelled(row, 'Quyền của token', 'user:read');
+    expectLabelled(row, 'Ngày hết hạn', 'năm');
+  });
+});

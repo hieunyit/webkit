@@ -81,7 +81,7 @@ export function Tabs({
           ))}
         </TabsPrimitive.List>
         {overflow && (
-          <Select aria-label={t('nav.openMenu')} className="min-h-11" value={currentId} onChange={(e) => setCurrent(e.target.value)}>
+          <Select aria-label={t('app.selectSection')} className="min-h-11" value={currentId} onChange={(e) => setCurrent(e.target.value)}>
             {tabs.map((tab) => (
               <option key={tab.id} value={tab.id}>
                 {tab.label}{tab.badge === undefined ? '' : ` (${tab.badge})`}

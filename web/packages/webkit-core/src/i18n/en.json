@@ -28,6 +28,7 @@
     "typeToConfirm": "Type \"{{value}}\" exactly to confirm",
     "affectedCount": "This action affects {{count}} item(s)",
     "actions": "Actions",
+    "selectSection": "Select section",
     "selectedCount": "{{count}} selected",
     "columns": "Columns",
     "resetColumns": "Reset columns",
