@@ -747,6 +747,7 @@ params formatRelativeTime#1
 member formatRelativeTime#1 locale?: string
 member formatRelativeTime#1 now?: Date
 function generateIdempotencyKey(): string
+function getDraftOwner(): string | null
 function getWebkitI18n(): I18nInstance
 function isApiError(value: unknown): value is ApiError
 function isHexColor(v: unknown): v is string
@@ -768,6 +769,7 @@ function routeConflictKey(path: string): string
 function rowVersion(row: unknown): number | undefined
 function runBulk<T, P>(opts: RunBulkOptions<T, P>): Promise<BulkRunSummary>
 function serializeQuery(query?: ListQueryParams): string
+function setDraftOwner(userId: string | null): void
 function setErrorTranslator(t: ErrorTranslate | null): void
 function summarize(items: BulkItemResult[]): BulkRunSummary
 function translateErrorCode(code: string, params?: Record<string, unknown>, t?: ErrorTranslate): string | undefined

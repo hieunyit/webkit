@@ -1,4 +1,5 @@
 import { readPrefCache } from '../prefs/prefCache';
+import { getDraftOwner, setDraftOwner } from './sessionEvents';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { WebkitApiClient } from '../api/client';
 import { isApiError } from '../api/errors';
@@ -95,6 +96,7 @@ export function AuthProvider({
   const epochRef = useRef(0);
   const csrfRef = useRef<string | null>((initialSession as SessionInfo | null)?.csrf_token ?? null);
   const userIdRef = useRef<string | null>((initialUser as User | null)?.id ?? null);
+  if (userIdRef.current !== null && getDraftOwner() !== userIdRef.current) setDraftOwner(userIdRef.current);
   const onSessionClearRef = useRef(onSessionClear);
   onSessionClearRef.current = onSessionClear;
 
@@ -103,6 +105,7 @@ export function AuthProvider({
     epochRef.current += 1;
     csrfRef.current = null;
     userIdRef.current = null;
+    setDraftOwner(null);
     api.setCsrfToken(null);
     api.clearEtagCache();
     setUser(null);
@@ -144,6 +147,7 @@ export function AuthProvider({
     if (meRes.status === 'fulfilled') {
       setUser(meRes.value);
       userIdRef.current = meRes.value.id;
+      setDraftOwner(meRes.value.id);
     }
     if (metaRes.status === 'fulfilled') setMeta(metaRes.value as AppMeta);
     if (prefRes.status === 'fulfilled') setPreferences(prefRes.value);

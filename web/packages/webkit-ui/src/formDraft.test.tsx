@@ -1,9 +1,9 @@
 import React, { useEffect } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { z } from 'zod';
-import { SESSION_LOST_EVENT } from '@hieunyit/webkit-core';
+import { SESSION_LOST_EVENT, setDraftOwner } from '@hieunyit/webkit-core';
 import { useWebkitForm } from './components/Form';
 
 const schema = z.object({ name: z.string(), password: z.string(), note: z.object({ text: z.string(), otp_code: z.string() }) });
@@ -24,7 +24,11 @@ function Editor({ draftKey, server }: { draftKey?: string; server?: typeof defau
   );
 }
 
-afterEach(() => sessionStorage.clear());
+beforeEach(() => setDraftOwner('u1'));
+afterEach(() => {
+  sessionStorage.clear();
+  setDraftOwner(null);
+});
 
 describe('useWebkitForm draftKey', () => {
   it('lưu bản nháp khi mất phiên, bỏ trường nhạy cảm, khôi phục một lần khi mở lại', async () => {
@@ -38,7 +42,7 @@ describe('useWebkitForm draftKey', () => {
       window.dispatchEvent(new Event(SESSION_LOST_EVENT));
     });
     const stored = JSON.parse(sessionStorage.getItem('wk:draft:k1')!);
-    expect(stored).toEqual({ name: 'Alice', note: { text: 'hello' } });
+    expect(stored).toEqual({ owner: 'u1', values: { name: 'Alice', note: { text: 'hello' } } });
     unmount();
 
     const again = render(<Editor draftKey="k1" />);
@@ -60,9 +64,32 @@ describe('useWebkitForm draftKey', () => {
   });
 
   it('draftAfterReset: bản nháp đè lên dữ liệu server nạp bằng reset()', async () => {
-    sessionStorage.setItem('wk:draft:k3', JSON.stringify({ name: 'Draft name' }));
+    sessionStorage.setItem('wk:draft:k3', JSON.stringify({ owner: 'u1', values: { name: 'Draft name' } }));
     render(<Editor draftKey="k3" server={{ name: 'Server name', password: '', note: { text: 'server text', otp_code: '' } }} />);
     expect(await screen.findByDisplayValue('Draft name')).toBeInTheDocument();
     expect(screen.getByLabelText('text')).toHaveValue('server text');
+  });
+
+  it('một trường con bị bỏ khỏi nháp vẫn giữ giá trị hiện tại (gộp sâu)', async () => {
+    sessionStorage.setItem('wk:draft:k4', JSON.stringify({ owner: 'u1', values: { note: { text: 'draft text' } } }));
+    render(<Editor draftKey="k4" server={{ name: 'S', password: '', note: { text: 'server text', otp_code: '999' } }} />);
+    expect(await screen.findByDisplayValue('draft text')).toBeInTheDocument();
+    expect(screen.getByLabelText('otp')).toHaveValue('999');
+    expect(screen.getByLabelText('name')).toHaveValue('S');
+  });
+
+  it('người khác đăng nhập trên cùng tab thì không khôi phục và bỏ nháp; chưa biết người dùng thì không lưu', async () => {
+    sessionStorage.setItem('wk:draft:k5', JSON.stringify({ owner: 'someone-else', values: { name: 'Their edits' } }));
+    render(<Editor draftKey="k5" />);
+    expect(screen.getByLabelText('name')).toHaveValue('');
+    expect(sessionStorage.getItem('wk:draft:k5')).toBeNull();
+
+    setDraftOwner(null);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('name'), 'x');
+    act(() => {
+      window.dispatchEvent(new Event(SESSION_LOST_EVENT));
+    });
+    expect(sessionStorage.getItem('wk:draft:k5')).toBeNull();
   });
 });
