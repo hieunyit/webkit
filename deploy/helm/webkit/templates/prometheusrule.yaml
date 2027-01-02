@@ -206,12 +206,13 @@ spec:
           annotations:
             summary: "Plugin {{ "{{ $labels.plugin }}" }} không khởi động được trên {{ include "webkit.fullname" . }}"
             runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
-        # A compiled plugin whose capabilities differ from the approved ones (a first install without a snapshot entry,
-        # or an upgrade that asks for more): it runs with what was approved, or nothing, until a super admin approves.
+        # A compiled plugin whose approval hash differs from the approved one (a first install without a snapshot entry,
+        # or an upgrade that changed its capabilities, limits, requires or webkit_compat). pending_approval is gated: its
+        # routes, jobs and event handlers stop until a super admin approves, so this is an outage of that plugin.
         # Warn rather than block readiness: with one replica a not-ready pod would leave no one able to approve.
         - alert: WebkitPluginPendingApproval
           expr: max by (plugin) (webkit_plugin_state{state="pending_approval"}) > 0
-          for: 15m
+          for: 5m
           labels:
             severity: warning
           annotations:

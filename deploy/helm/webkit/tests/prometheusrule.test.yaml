@@ -157,10 +157,10 @@ tests:
         exp_alerts:
           - exp_labels: {plugin: hello, severity: warning}
             exp_annotations: {summary: "Plugin hello không khởi động được trên w-webkit", runbook: "docs/vi/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
-      - eval_time: 10m
+      - eval_time: 5m
         alertname: WebkitPluginPendingApproval
         exp_alerts: []
-      - eval_time: 20m
+      - eval_time: 8m
         alertname: WebkitPluginPendingApproval
         exp_alerts:
           - exp_labels: {plugin: cron, severity: warning}
