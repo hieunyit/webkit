@@ -53,7 +53,7 @@ export default function LoginPage() {
   const providers = signIn?.providers ?? [];
   const [topErrors, setTopErrors] = useState<string[]>([]);
   const [showPassword, setShowPassword] = useState(false);
-  // 429 on sign-in (too many failed attempts for this account and address): wait out Retry-After before the next try.
+  // 429 on sign-in (too many attempts from this address, or failed ones for this account): wait out Retry-After.
   const [waitUntil, setWaitUntil] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const waitSeconds = Math.max(0, Math.ceil((waitUntil - now) / 1000));
