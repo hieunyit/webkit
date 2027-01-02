@@ -7,7 +7,7 @@ webkit is a framework for building internal admin web applications as a **modula
 your business modules, plus a React shell (`@hieunyit/webkit-*`) with a ready-made admin UI. A new project writes business
 modules (their own Postgres schema, routes, permissions and UI pages) without changing the core.
 
-> Release: **1.1.0** (tag `v1.1.0`; the Go module and the image `ghcr.io/hieunyit/webkit`). The npm packages and the Helm chart are **not published yet**, so a
+> Release: **1.1.1** (tag `v1.1.1`; the Go module and the image `ghcr.io/hieunyit/webkit`). The npm packages and the Helm chart are **not published yet**, so a
 > new project needs a checkout of this repository (`--webkit-path` of `create-webkit-app`). Changes: [CHANGELOG](CHANGELOG.md); process: [releasing](docs/en/RELEASING.md).
 
 ## Features
@@ -164,7 +164,7 @@ Optional flags: `--go-module example.com/my-app`, `--base-url https://my-app.exa
 (full list: `--help`).
 
 It generates a repository with `cmd/`, `modules/orders`, `web/`, `deploy/`, `api/`, `webkit.yaml` and `README.md`. Its
-`go.mod` requires `github.com/hieunyit/webkit v1.1.0`, but the npm packages `@hieunyit/webkit-*` are **not published yet**, so for now
+`go.mod` requires `github.com/hieunyit/webkit v1.1.1`, but the npm packages `@hieunyit/webkit-*` are **not published yet**, so for now
 you must pass `--webkit-path` with the path of this checkout (it writes a `replace` for Go and `file:` dependencies for npm; run
 `npm run build:libs` in the checkout's `web/` first). For the first run, follow the first-run section of the generated
 `README.md` (`make env db migrate`, `make admin EMAIL=you@example.com`, `make dev-server`, `make dev-web`).

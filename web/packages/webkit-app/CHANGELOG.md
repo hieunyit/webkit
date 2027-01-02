@@ -1,5 +1,13 @@
 # @hieunyit/webkit-app
 
+## 1.1.1
+
+### Patch Changes
+
+- Updated dependencies
+  - @hieunyit/webkit-core@1.1.1
+  - @hieunyit/webkit-ui@1.1.1
+
 ## 1.1.0
 
 ### Patch Changes
