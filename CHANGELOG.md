@@ -9,6 +9,10 @@ How to upgrade and roll back for each breaking change: [upgrading](docs/en/guide
 
 ## [Unreleased]
 
+### Changed
+
+- `WebkitPluginPendingApproval` fires after 5 minutes instead of 15, and the runbook now says that `pending_approval` is gated: an upgraded plugin waiting for approval serves no routes, jobs or events (it does not keep running on its old approval), and that any field of the approval hash (limits, `requires`, `webkit_compat`...) triggers it, not only capabilities.
+
 ## [1.1.0] - 2027-01-02
 
 ### Added
