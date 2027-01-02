@@ -104,12 +104,12 @@ Steps for each breaking change: [upgrade guide](guides/upgrading.md).
 
 | | Commitment | Tested |
 |---|---|---|
-| Upgrade | From the schema at tag `v1.0.0` to the current version, in one step, keeping data and plugin approvals | `TestR10_UpgradeFromFirstRelease` (`go/internal/platform/pluginiso/schema_upgrade_test.go`) goes from an older schema, before plugins existed (every migration before `202612201000_plugins.sql`), to the current version. The CI job `rolling-upgrade` runs the server of `v1.0.0` and then upgrades to the version under test |
+| Upgrade | From the schema at tag `v1.0.0` to the current version, in one step, keeping data and plugin approvals | `TestR10_UpgradeFromFirstRelease` (`go/internal/platform/pluginiso/schema_upgrade_test.go`) goes from an older schema, before plugins existed (every migration before `202612201000_plugins.sql`), to the current version, stopping at the schema released as `v1.0.0`; `TestR10_ReleasedSchemasArePrefixes` fails when a migration is added at or below a released version. The CI job `rolling-upgrade` runs the server of the latest tag and then upgrades to the version under test |
 | Image rollback | Only when the new version has expand migrations only; the old version's migrate Job runs on the new schema and changes nothing | the same test, last step. CI also checks group reads/writes with the old binary after the migration and on restart ([runbook section 2.0b](runbook.md#20b-upgrades-rollback-and-multiple-replicas)) |
 | `goose down` | Not supported on a released database | no |
 | Multiple replicas | Concurrent migration, plugin state notifications, a plugin missing on one pod; a workspace on a shared volume shares deletes (one volume per pod) | `go/webkit/replicas_test.go`, `go/internal/platform/workspace/shared_volume_test.go`; details in `docs/en/runbook.md` section 2.0b |
 
-The schema the Go test starts from was never released: tag `v1.0.0` already contains `202612201000_plugins.sql` and the migrations after it. When a new tag exists, add the schema of the latest tag to the upgrade test.
+The schema the Go test starts from was never released: tag `v1.0.0` already contains `202612201000_plugins.sql` and the migrations after it. Each released schema is listed in `r10Releases` (newest core migration and count); add the new tag there when it is created.
 
 ### Stability of the public API
 

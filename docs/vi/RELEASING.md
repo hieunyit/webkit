@@ -172,6 +172,8 @@ Mọi PR thêm mục `### Breaking` vào CHANGELOG phải cập nhật [guides/u
 6. Kiểm: `go list -m github.com/hieunyit/webkit@vX.Y.Z`, `npm view @hieunyit/webkit-core@X.Y.Z`,
    `helm show chart oci://ghcr.io/hieunyit/charts/webkit --version X.Y.Z`, rồi sinh một dự án bằng
    `create-webkit-app` và build thử.
+7. Sau khi gắn tag, trong một PR: đổi `baseline` mặc định của `tools/contract/rolling-upgrade.sh` sang tag mới, và thêm
+   migration core mới nhất cùng số migration của tag đó vào `r10Releases` trong `go/internal/platform/pluginiso/schema_upgrade_test.go`.
 
 ### Xác minh bản phát hành
 
