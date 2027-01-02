@@ -7,7 +7,7 @@ webkit là khung (framework) dựng ứng dụng web quản trị nội bộ the
 nạp các module nghiệp vụ của bạn, cộng một shell React (`@hieunyit/webkit-*`) dựng sẵn giao diện quản trị theo mockup
 chuẩn. Dự án mới viết module nghiệp vụ (schema Postgres riêng, route, quyền, trang UI) mà không phải sửa lõi.
 
-> Bản phát hành: **1.0.0** (tag `v1.0.0`; Go module và image `ghcr.io/hieunyit/webkit`). Gói npm và Helm chart **chưa publish**, nên
+> Bản phát hành: **1.1.0** (tag `v1.1.0`; Go module và image `ghcr.io/hieunyit/webkit`). Gói npm và Helm chart **chưa publish**, nên
 > dự án mới cần một checkout của repo này (`--webkit-path` cho `create-webkit-app`). Thay đổi: [CHANGELOG](CHANGELOG.md); quy trình: [phát hành](docs/vi/RELEASING.md).
 
 ## Tính năng
@@ -160,7 +160,7 @@ Cờ tuỳ chọn: `--go-module example.com/my-app`, `--base-url https://my-app.
 (danh sách đầy đủ: `--help`).
 
 Sinh repo theo spec mục 2: `cmd/`, `modules/orders`, `web/`, `deploy/`, `api/`, `webkit.yaml`, `README.md`.
-`go.mod` require `github.com/hieunyit/webkit v1.0.0`, nhưng gói npm `@hieunyit/webkit-*` **chưa publish**: hiện phải dùng `--webkit-path` trỏ tới checkout này
+`go.mod` require `github.com/hieunyit/webkit v1.1.0`, nhưng gói npm `@hieunyit/webkit-*` **chưa publish**: hiện phải dùng `--webkit-path` trỏ tới checkout này
 (sinh `replace` cho Go và dependency `file:` cho npm; chạy `npm run build:libs` trong `web/` của checkout trước).
 Chạy lần đầu: làm theo mục "Chạy lần đầu" trong `README.md` của dự án sinh ra (`make env db migrate`, `make admin EMAIL=you@example.com`, `make dev-server`, `make dev-web`).
 

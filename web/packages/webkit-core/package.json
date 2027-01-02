@@ -1,6 +1,6 @@
 {
   "name": "@hieunyit/webkit-core",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "webkit core: API client, auth/session, i18n, preferences, bulk and shared types",
   "license": "MIT",
   "repository": {
