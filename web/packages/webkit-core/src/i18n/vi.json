@@ -94,7 +94,7 @@
     "email": "Email",
     "password": "Mật khẩu",
     "continue": "Đăng nhập",
-    "loginWait": "Đăng nhập sai quá nhiều lần. Hãy thử lại sau {{time}}.",
+    "loginWait": "Đã thử đăng nhập quá nhiều lần. Hãy thử lại sau {{time}}.",
     "forgotPassword": "Quên mật khẩu?",
     "orSso": "hoặc",
     "signInWith": "Đăng nhập bằng {{provider}}",
