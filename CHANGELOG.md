@@ -9,6 +9,8 @@ How to upgrade and roll back for each breaking change: [upgrading](docs/en/guide
 
 ## [Unreleased]
 
+## [1.1.0] - 2027-01-02
+
 ### Added
 
 - Helm PrometheusRule: `WebkitPluginPendingApproval` (warning) when a compiled plugin has waited 15 minutes for approval of new capabilities; runbook entry in en/vi.
@@ -379,5 +381,6 @@ bea38c9 Wave I+K: external review fixes, real e2e, ops hardening
 94ba38f webkit 1.0: modular monolith framework (Go + React)
 ```
 
-[Unreleased]: https://github.com/hieunyit/webkit/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/hieunyit/webkit/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/hieunyit/webkit/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/hieunyit/webkit/tree/v1.0.0
