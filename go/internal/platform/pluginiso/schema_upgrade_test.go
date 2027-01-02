@@ -19,7 +19,7 @@ import (
 )
 
 // Review R-10. docs/en/COMPATIBILITY.md promises the upgrade from the schema at tag v1.0.0. This test starts from an older
-// one, never released: tag v1.0.0 already holds the plugin migrations. The sets are cut from the embedded migrations
+// one, never released (tag v1.0.0 already holds the plugin migrations), and stops at the v1.0.0 schema on the way. The sets are cut from the embedded migrations
 // by file name:
 //
 //	r10First = every file before 202612201000_plugins.sql: the schema before plugins existed
@@ -29,6 +29,66 @@ const (
 	r10First = "202612201000"
 	r10Mid   = "202612281000"
 )
+
+// r10Releases are the released core schemas: the newest core migration of each tag and the number of core migrations
+// up to it, read from the tag. Add a line when a tag is created (docs/en/RELEASING.md). TestR10_ReleasedSchemasArePrefixes
+// fails when a migration is added with a version at or below a released one: an upgraded database would skip it.
+var r10Releases = []struct {
+	tag, newest string
+	count       int
+}{
+	{"v1.0.0", "202612291500_audit_append_changes_cap.sql", 77},
+	{"v1.1.0", "202612311000_machine_group_scopes.sql", 80},
+}
+
+// r10Release is the migration set of a released tag (every file up to its newest core migration).
+func r10Release(t *testing.T, tag string) fstest.MapFS {
+	t.Helper()
+	for _, r := range r10Releases {
+		if r.tag == tag {
+			all := migrations.Core()
+			entries, err := fs.ReadDir(all, ".")
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := fstest.MapFS{}
+			for _, e := range entries {
+				if e.Name() > r.newest || !strings.HasSuffix(e.Name(), ".sql") {
+					continue
+				}
+				b, err := fs.ReadFile(all, e.Name())
+				if err != nil {
+					t.Fatal(err)
+				}
+				out[e.Name()] = &fstest.MapFile{Data: b}
+			}
+			return out
+		}
+	}
+	t.Fatalf("no released schema %s", tag)
+	return nil
+}
+
+// Every released schema is still a prefix of the embedded migrations: same newest file, same number of files up to it.
+func TestR10_ReleasedSchemasArePrefixes(t *testing.T) {
+	entries, err := fs.ReadDir(migrations.Core(), ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range r10Releases {
+		n, found := 0, false
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), ".sql") && e.Name() <= r.newest {
+				n++
+				found = found || e.Name() == r.newest
+			}
+		}
+		if !found || n != r.count {
+			t.Errorf("%s: newest %s found=%v, %d migrations up to it, want %d: a migration was added at or below a released version",
+				r.tag, r.newest, found, n, r.count)
+		}
+	}
+}
 
 func r10Before(t *testing.T, limit string) fstest.MapFS {
 	t.Helper()
@@ -186,7 +246,15 @@ func TestR10_UpgradeFromFirstRelease(t *testing.T) {
 	}
 	privs0 := pr15eDump(ctx, t, conn.Conn(), roles)
 
-	// stage 3: HEAD
+	// stage 3: the schema released as v1.0.0, the start of the committed upgrade path (docs/en/COMPATIBILITY.md)
+	if err := migrations.Up(ctx, sdb, "core", r10Release(t, "v1.0.0")); err != nil {
+		t.Fatalf("plugin schema -> v1.0.0: %v", err)
+	}
+	if d, p, g, _ := snapshot(); !slices.Equal(d, data0) || !slices.Equal(p, plug0) || !slices.Equal(g, grants0) {
+		t.Fatalf("plugin schema -> v1.0.0 changed data, approvals or grants:\n%v\n%v\n%v", d, p, g)
+	}
+
+	// stage 4: HEAD
 	if err := migrations.Up(ctx, sdb, "core", migrations.Core()); err != nil {
 		t.Fatalf("plugin schema -> HEAD: %v", err)
 	}
@@ -231,11 +299,13 @@ func TestR10_UpgradeFromFirstRelease(t *testing.T) {
 	// Rollback of the image (helm rollback re-runs the migrate Job of the OLDER build against the NEWER schema): the
 	// older migration set finds the database ahead of it. It must neither fail nor change anything; goose down is not
 	// part of the supported rollback (docs/en/runbook.md, section 2.0b).
-	if err := migrations.Up(ctx, sdb, "core", r10Before(t, r10Mid)); err != nil {
-		t.Fatalf("older build's migrate against the newer schema: %v", err)
-	}
-	if err := conn.QueryRow(ctx, `SELECT count(*) FROM core.goose_db_version`).Scan(&after); err != nil || before != after {
-		t.Fatalf("older build's migrate changed the version table: %d -> %d (%v)", before, after, err)
+	for name, set := range map[string]fstest.MapFS{"pre-v1.0.0": r10Before(t, r10Mid), "v1.0.0": r10Release(t, "v1.0.0")} {
+		if err := migrations.Up(ctx, sdb, "core", set); err != nil {
+			t.Fatalf("%s build's migrate against the newer schema: %v", name, err)
+		}
+		if err := conn.QueryRow(ctx, `SELECT count(*) FROM core.goose_db_version`).Scan(&after); err != nil || before != after {
+			t.Fatalf("%s build's migrate changed the version table: %d -> %d (%v)", name, before, after, err)
+		}
 	}
 	data2, plug2, grants2, _ := snapshot()
 	if !slices.Equal(data1, data2) || !slices.Equal(plug1, plug2) || !slices.Equal(grants1, grants2) {

@@ -172,6 +172,8 @@ Every PR that adds a `### Breaking` section to the CHANGELOG must update [guides
 6. Check: `go list -m github.com/hieunyit/webkit@vX.Y.Z`, `npm view @hieunyit/webkit-core@X.Y.Z`,
    `helm show chart oci://ghcr.io/hieunyit/charts/webkit --version X.Y.Z`, then generate a project with
    `create-webkit-app` and build it.
+7. After the tag, in a PR: set the default `baseline` of `tools/contract/rolling-upgrade.sh` to the new tag, and add the
+   tag's newest core migration and migration count to `r10Releases` in `go/internal/platform/pluginiso/schema_upgrade_test.go`.
 
 ### Verifying release artifacts
 

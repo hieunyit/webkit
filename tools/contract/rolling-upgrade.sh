@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # Baseline policy (docs/en/runbook.md): the latest release tag. ROLLING_BASELINE overrides it.
-baseline=${ROLLING_BASELINE:-v1.0.0}
+baseline=${ROLLING_BASELINE:-v1.1.0}
 tmp=$(mktemp -d)
 cleanup() {
   status=$?
