@@ -18,6 +18,7 @@ import {
   type ApiProblem,
   type ErrorTranslate,
   SESSION_LOST_EVENT,
+  getDraftOwner,
 } from '@hieunyit/webkit-core';
 import { Alert } from './primitives';
 import type { Conflict412DialogProps } from './Conflict412Dialog';
@@ -81,7 +82,7 @@ const SENSITIVE_FIELD = /pass|secret|token|code|otp|key|pin/i;
 
 function withoutSensitive(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withoutSensitive);
-  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+  if (isPlainObject(value)) {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value)) if (!SENSITIVE_FIELD.test(k)) out[k] = withoutSensitive(v);
     return out;
@@ -89,13 +90,31 @@ function withoutSensitive(value: unknown): unknown {
   return value;
 }
 
-function readDraft(key: string): Record<string, unknown> | null {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype;
+}
+
+/** Draft over current values, object by object: a subtree left out of the draft (a sensitive name) keeps its value. */
+function mergeDraft(current: unknown, draft: unknown): unknown {
+  if (!isPlainObject(current) || !isPlainObject(draft)) return draft;
+  const out: Record<string, unknown> = { ...current };
+  for (const [k, v] of Object.entries(draft)) out[k] = mergeDraft(current[k], v);
+  return out;
+}
+
+interface StoredDraft {
+  owner: string;
+  values: Record<string, unknown>;
+}
+
+function readDraft(key: string): StoredDraft | null {
   try {
     const raw = sessionStorage.getItem(DRAFT_PREFIX + key);
     if (raw === null) return null;
     sessionStorage.removeItem(DRAFT_PREFIX + key);
     const v = JSON.parse(raw) as unknown;
-    return v && typeof v === 'object' ? (v as Record<string, unknown>) : null;
+    if (!isPlainObject(v) || typeof v.owner !== 'string' || !isPlainObject(v.values)) return null;
+    return { owner: v.owner, values: v.values };
   } catch {
     return null;
   }
@@ -107,8 +126,9 @@ export function useWebkitForm<TFieldValues extends FieldValues>(
     defaultValues?: NoInfer<DefaultValues<TFieldValues>>;
     /**
      * Keeps unsaved edits across a lost session: when the app dispatches SESSION_LOST_EVENT and the form is dirty, its
-     * values (without credential, code, token or secret fields) go to sessionStorage under this key, and the next form
-     * mounted with the same key restores them once. Use a key unique to the edited object, e.g. `group:${id}`.
+     * values (without credential, code, token or secret fields) go to sessionStorage under this key with the signed-in
+     * user's id (getDraftOwner), and the next form mounted with the same key restores them once, only for that user.
+     * Use a key unique to the edited object, e.g. `group:${id}`.
      */
     draftKey?: string;
     /** With draftKey: the form loads server data with reset(), so restore over that first reset instead of on mount. */
@@ -122,7 +142,7 @@ export function useWebkitForm<TFieldValues extends FieldValues>(
   const draftKey = options?.draftKey;
   // formState is a proxy: reading isDirty during render subscribes to it, so the session-lost handler sees it.
   if (draftKey) void form.formState.isDirty;
-  const pending = useRef<Record<string, unknown> | null | undefined>(undefined);
+  const pending = useRef<StoredDraft | null | undefined>(undefined);
   if (pending.current === undefined) pending.current = draftKey ? readDraft(draftKey) : null;
   const formRef = useRef(form);
   formRef.current = form;
@@ -131,9 +151,11 @@ export function useWebkitForm<TFieldValues extends FieldValues>(
     if (!draftKey) return undefined;
     const save = () => {
       const f = formRef.current;
-      if (!f.formState.isDirty) return;
+      const owner = getDraftOwner();
+      if (!f.formState.isDirty || owner === null) return;
       try {
-        sessionStorage.setItem(DRAFT_PREFIX + draftKey, JSON.stringify(withoutSensitive(f.getValues())));
+        const draft: StoredDraft = { owner, values: withoutSensitive(f.getValues()) as Record<string, unknown> };
+        sessionStorage.setItem(DRAFT_PREFIX + draftKey, JSON.stringify(draft));
       } catch {
         // storage full or disabled: the edits are lost as before
       }
@@ -146,7 +168,8 @@ export function useWebkitForm<TFieldValues extends FieldValues>(
     const draft = pending.current;
     if (!draft) return;
     pending.current = null;
-    reset({ ...(formRef.current.getValues() as Record<string, unknown>), ...draft } as TFieldValues, { keepDefaultValues: true });
+    if (draft.owner !== getDraftOwner()) return; // someone else signed in on this tab: drop the draft
+    reset(mergeDraft(formRef.current.getValues(), draft.values) as TFieldValues, { keepDefaultValues: true });
   }, []);
 
   const afterReset = Boolean(options?.draftAfterReset);
