@@ -28,7 +28,7 @@ export function parseArgs(argv) {
     goModule: '',
     baseUrl: '',
     primary: '#2563eb',
-    webkitVersion: 'v1.1.0',
+    webkitVersion: 'v1.1.1',
     webkitPath: '',
     webkitRef: '',
     allowUnpublished: false,
@@ -1006,7 +1006,7 @@ Options:
   --base-url <url>         app.base_url (default: https://<app-name>.example.internal)
   --primary <#rrggbb>      brand color (default: #2563eb)
   --owner <@org/team>      CODEOWNERS owner (default: derived from --go-module)
-  --webkit-version <tag>   webkit release to depend on (default: v1.1.0)
+  --webkit-version <tag>   webkit release to depend on (default: v1.1.1)
   --webkit-path <dir>      local webkit checkout: go.mod replace and file: web dependencies (dev/CI).
                            Written relative to the generated files unless --absolute-paths is set.
   --webkit-ref <commit>    webkit commit without a release tag (resolved with go get)

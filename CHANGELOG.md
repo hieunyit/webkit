@@ -9,6 +9,12 @@ How to upgrade and roll back for each breaking change: [upgrading](docs/en/guide
 
 ## [Unreleased]
 
+## [1.1.1] - 2027-01-02
+
+### Fixed
+
+- Release workflow: the `v1.1.0` tag published **no container image**. Current runner images build in Docker's containerd image store, where the image id is the digest of the pushed manifest, and the publish job only accepted a config digest, so it stopped after pushing the candidate (nothing was tagged or signed). It now accepts either id as long as it is the scanned image. Use `ghcr.io/hieunyit/webkit:1.1.1`; 1.1.1 has the same code as 1.1.0 apart from the changes below. The npm packages move to 1.1.1 with the rest of the repository and have no change.
+
 ### Changed
 
 - `WebkitPluginPendingApproval` fires after 5 minutes instead of 15, and the runbook now says that `pending_approval` is gated: an upgraded plugin waiting for approval serves no routes, jobs or events (it does not keep running on its old approval), and that any field of the approval hash (limits, `requires`, `webkit_compat`...) triggers it, not only capabilities.
@@ -385,6 +391,7 @@ bea38c9 Wave I+K: external review fixes, real e2e, ops hardening
 94ba38f webkit 1.0: modular monolith framework (Go + React)
 ```
 
-[Unreleased]: https://github.com/hieunyit/webkit/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/hieunyit/webkit/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/hieunyit/webkit/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/hieunyit/webkit/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/hieunyit/webkit/tree/v1.0.0

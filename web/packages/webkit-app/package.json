@@ -1,6 +1,6 @@
 {
   "name": "@hieunyit/webkit-app",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "webkit admin app shell: routes, pages (IAM, RBAC, audit, system) and module registry",
   "license": "MIT",
   "repository": {
@@ -38,8 +38,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@hieunyit/webkit-core": "1.1.0",
-    "@hieunyit/webkit-ui": "1.1.0",
+    "@hieunyit/webkit-core": "1.1.1",
+    "@hieunyit/webkit-ui": "1.1.1",
     "@tanstack/react-query": "^5.62.7",
     "@tanstack/react-router": "^1.93.2",
     "@tanstack/react-table": "^8.20.6",

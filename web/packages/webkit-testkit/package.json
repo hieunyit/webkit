@@ -1,6 +1,6 @@
 {
   "name": "@hieunyit/webkit-testkit",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "webkit test helpers for React apps built on @hieunyit/webkit-app",
   "license": "MIT",
   "repository": {
@@ -37,8 +37,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@hieunyit/webkit-app": "1.1.0",
-    "@hieunyit/webkit-core": "1.1.0",
+    "@hieunyit/webkit-app": "1.1.1",
+    "@hieunyit/webkit-core": "1.1.1",
     "@tanstack/react-router": "^1.93.2"
   },
   "peerDependencies": {

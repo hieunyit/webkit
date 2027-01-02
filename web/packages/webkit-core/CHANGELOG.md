@@ -1,5 +1,11 @@
 # @hieunyit/webkit-core
 
+## 1.1.1
+
+### Patch Changes
+
+- No package change: released together with Webkit 1.1.1 (publishing of the container image, pending-approval alert and runbook).
+
 ## 1.1.0
 
 ### Minor Changes
