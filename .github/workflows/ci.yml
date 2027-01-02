@@ -736,7 +736,8 @@ jobs:
           fi
 
       # The base images from the Actions cache: public.ecr.aws limits anonymous pulls. Not for a tag: this switches Docker
-      # to the containerd image store, and the image that is pushed and signed keeps being built in the default one.
+      # to the containerd image store, and the image that is pushed and signed keeps being built in the runner's default
+      # one (classic on older runner images, containerd on current ones: the publish job accepts both ids).
       - uses: ./.github/actions/docker-images
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         with:
@@ -846,7 +847,8 @@ jobs:
           echo "$CHECKSUMS  SHA256SUMS" | sha256sum --check -
           sha256sum --check SHA256SUMS
           docker load -i image.tar
-          # build-image builds a tag in Docker's classic image store and anything else in the containerd store; this
+          # build-image builds a tag in the runner's default image store (classic or containerd) and anything else in the
+          # containerd store; this
           # job is always in the containerd store (docker-images above). The stores give an image different ids: the
           # config digest (classic) or the index digest (containerd). Accept either, both read from the tarball whose
           # checksum was verified above.
@@ -1022,7 +1024,11 @@ jobs:
           digest=$pushed
           ref="$repo@$digest"
           echo "Image $IMAGE_ID uploaded as $ref" >> "$GITHUB_STEP_SUMMARY"
-          docker manifest inspect "$ref" | jq -e --arg id "$IMAGE_ID" '.config.digest == $id'
+          # The registry must hold the scanned image. The image id is the digest of the pushed manifest in Docker's
+          # containerd image store (the default on current runners, also for a tag build) and that manifest's config
+          # digest in the classic store; accept either, nothing else.
+          [[ "$digest" == "$IMAGE_ID" ]] ||
+            docker manifest inspect "$ref" | jq -e --arg id "$IMAGE_ID" '.config.digest == $id'
 
           cosign sign --yes "$ref"
           cosign attest --yes --predicate sbom.spdx.json --type spdxjson "$ref"
